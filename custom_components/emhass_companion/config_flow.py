@@ -100,6 +100,7 @@ from .const import (
     CONF_MAIN_FUSE_A,
     CONF_MAX_STARTUPS,
     CONF_MAX_TEMPERATURE,
+    CONF_MAX_THERMAL_POWER,
     CONF_METERING,
     CONF_METERING_ENABLED,
     CONF_MINIMUM_OFF_TIME,
@@ -1086,7 +1087,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         profile = self._profiles[PROFILE_KEY_LOAD_SENSOR]
-        schema = profile.selector_schema(skip={"entity"})
+        schema = profile.selector_schema(hass=self.hass, skip={"entity"})
 
         user_input = _flatten_sections(user_input) if user_input is not None else None
         if user_input is not None or not schema:
@@ -1222,7 +1223,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
             last_step=False,
             step_id="inverter_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(_suggested_entities(self.hass, profile), profile.advanced_keys),
             ),
             description_placeholders={"profile": profile.name, "notes": _profile_notes(profile)},
@@ -1374,7 +1375,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             last_step=False,
             step_id=step_id,
-            data_schema=vol.Schema(profile.selector_schema()),
+            data_schema=vol.Schema(profile.selector_schema(hass=self.hass)),
             description_placeholders={
                 "profile": profile.name,
                 "notes": _profile_notes(profile),
@@ -2029,6 +2030,9 @@ def heat_pump_room_schema(
                     unit_of_measurement="h",
                 ),
                 optional_number(CONF_WINDOW_AREA, min=0, max=1000, unit_of_measurement="m²"),
+                optional_number(
+                    CONF_MAX_THERMAL_POWER, min=100, max=100000, unit_of_measurement="W"
+                ),
                 number(CONF_SHGC, DEFAULT_SHGC, min=0, max=1),
             )
         ),
@@ -2424,6 +2428,7 @@ class ThermalLoadSubentryFlow(DeferrableLoadSubentryFlow):
                     CONF_CONSTANT_COP,
                     CONF_SOURCE_TEMPERATURE,
                     CONF_WINDOW_AREA,
+                    CONF_MAX_THERMAL_POWER,
                 ):
                     if key not in data:
                         merged.pop(key, None)
@@ -3735,7 +3740,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         profile = self._load_profiles[PROFILE_KEY_LOAD_SENSOR]
-        schema = profile.selector_schema(skip={"entity"})
+        schema = profile.selector_schema(hass=self.hass, skip={"entity"})
 
         options = dict(self.config_entry.options)
         options[CONF_HOUSE_LOAD_TOTAL_ENTITY] = self._house_load_total_entity
@@ -3781,7 +3786,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="load_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(stored, profile.advanced_keys),
             ),
             description_placeholders={
@@ -3856,7 +3861,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="pv_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(stored, profile.advanced_keys),
             ),
             description_placeholders={
@@ -3927,7 +3932,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="temperature_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(stored, profile.advanced_keys),
             ),
             description_placeholders={
@@ -3996,7 +4001,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="network_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(stored, profile.advanced_keys),
             ),
             description_placeholders={
@@ -4064,7 +4069,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="inverter_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema()),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(prefill, profile.advanced_keys),
             ),
             description_placeholders={

@@ -1814,6 +1814,7 @@
                 "annual_reference_hdd": "Årliga graddagar",
                 "thermal_inertia_time_constant": "Termisk tröghet",
                 "window_area": "Fönsteryta",
+                "max_thermal_power": "Maximal värmeeffekt",
                 "shgc": "Solvärmefaktor (SHGC)"
               },
               "data_description": {
@@ -1824,6 +1825,7 @@
                 "annual_reference_hdd": "Graddagar för det år som det specifika värmebehovet avser.",
                 "thermal_inertia_time_constant": "Timmar innan levererad värme syns i rumstemperaturen, till exempel för golvvärme. 0 betyder direkt.",
                 "window_area": "Valfritt. Effektiv glasyta i m², främst fönster mot söder, öster och väster. Med en fönsteryta angiven lägger EMHASS till fönsteryta × solvärmefaktor × solinstrålning till värmen rummet får, så en solig dag behöver mindre uppvärmning. Kräver EMHASS solinstrålningsprognos (den hämtas av EMHASS själv, med solprognos aktiverad). Lämna tomt för ingen solvärme.",
+                "max_thermal_power": "Valfritt. Tak för värmen pumpen kan leverera, i termiska watt (inte elektriska). EMHASS håller COP × eleffekt under taket, så ett begränsande tak sänker effekten pumpen går på i stället för att stänga av den; ett steg där den hamnar under minimieffekten ger ingen värme. Hittas i manualen, eller flöde × ΔT × 1,163 (m³/h och K ger kW; × 1000 för W). Kräver en EMHASS-version med detta tak (efter 0.18.11); äldre versioner ignorerar det. Lämna tomt för inget tak.",
                 "shgc": "Andel av solens värme som kommer in genom glaset, 0 till 1. 0,6 passar modern tvåglasruta. Används bara med en fönsteryta."
               }
             }
@@ -1863,6 +1865,7 @@
                 "annual_reference_hdd": "Årliga graddagar",
                 "thermal_inertia_time_constant": "Termisk tröghet",
                 "window_area": "Fönsteryta",
+                "max_thermal_power": "Maximal värmeeffekt",
                 "shgc": "Solvärmefaktor (SHGC)"
               },
               "data_description": {
@@ -1873,6 +1876,7 @@
                 "annual_reference_hdd": "Graddagar för det år som det specifika värmebehovet avser.",
                 "thermal_inertia_time_constant": "Timmar innan levererad värme syns i rumstemperaturen, till exempel för golvvärme. 0 betyder direkt.",
                 "window_area": "Valfritt. Effektiv glasyta i m², främst fönster mot söder, öster och väster. Med en fönsteryta angiven lägger EMHASS till fönsteryta × solvärmefaktor × solinstrålning till värmen rummet får, så en solig dag behöver mindre uppvärmning. Kräver EMHASS solinstrålningsprognos (den hämtas av EMHASS själv, med solprognos aktiverad). Lämna tomt för ingen solvärme.",
+                "max_thermal_power": "Valfritt. Tak för värmen pumpen kan leverera, i termiska watt (inte elektriska). EMHASS håller COP × eleffekt under taket, så ett begränsande tak sänker effekten pumpen går på i stället för att stänga av den; ett steg där den hamnar under minimieffekten ger ingen värme. Hittas i manualen, eller flöde × ΔT × 1,163 (m³/h och K ger kW; × 1000 för W). Kräver en EMHASS-version med detta tak (efter 0.18.11); äldre versioner ignorerar det. Lämna tomt för inget tak.",
                 "shgc": "Andel av solens värme som kommer in genom glaset, 0 till 1. 0,6 passar modern tvåglasruta. Används bara med en fönsteryta."
               }
             }
