@@ -338,3 +338,53 @@ def test_without_a_reading_floors_are_held_to_emhass_default_start():
     assert best[0] == 20.0
     floors = room.to_emhass(NOW, STEP, 48)["min_temperatures"]
     assert all(floor <= reach for floor, reach in zip(floors[1:], best[1:], strict=True))
+
+
+def test_no_cap_sends_no_max_thermal_power():
+    assert "max_thermal_power" not in _room().to_emhass(NOW, STEP, 4)
+
+
+def test_cap_is_sent_and_validated():
+    entry = _room(model=_model(max_thermal_power_w=6000.0)).to_emhass(NOW, STEP, 4)
+    assert entry["max_thermal_power"] == 6000.0
+    for bad in (0.0, -5.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            _model(max_thermal_power_w=bad)
+
+
+def test_from_data_reads_the_cap_and_blank_means_unset():
+    base = {"thermal_mass_m3": 10, "floor_area_m2": 150, "specific_heating_demand": 100}
+    assert HeatPumpModel.from_data({**base, "max_thermal_power": 5000}).max_thermal_power_w == 5000
+    assert HeatPumpModel.from_data({**base, "max_thermal_power": ""}).max_thermal_power_w is None
+    assert HeatPumpModel.from_data(base).max_thermal_power_w is None
+
+
+def test_a_binding_cap_slows_the_best_case_and_floors_follow():
+    free = _room(current_temperature=15.0, model=_model(constant_cop=4.0))
+    capped = _room(
+        current_temperature=15.0, model=_model(constant_cop=4.0, max_thermal_power_w=3000.0)
+    )
+    free_best = free.best_case(STEP, 12, [23.0] * 12)
+    capped_best = capped.best_case(STEP, 12, [23.0] * 12)
+    assert capped_best[-1] < free_best[-1]
+    # 2000 W x COP 4 = 8 kW free; the cap leaves 3 kW of heat.
+    assert capped.electrical_power_w(0.0) == pytest.approx(750.0)
+    assert capped.heating_rate < free.heating_rate
+    floors = capped.to_emhass(NOW, STEP, 12)["min_temperatures"]
+    assert all(
+        floor <= best + 1e-9 for floor, best in zip(floors[1:], capped_best[1:], strict=True)
+    )
+
+
+def test_a_loose_cap_changes_nothing():
+    base = _room(model=_model(constant_cop=3.0))
+    loose = _room(model=_model(constant_cop=3.0, max_thermal_power_w=50000.0))
+    assert loose.best_case(STEP, 12, [23.0] * 12) == base.best_case(STEP, 12, [23.0] * 12)
+
+
+def test_a_step_below_the_minimum_power_gives_no_heat():
+    model = _model(constant_cop=4.0, max_thermal_power_w=1200.0)  # ON power 300 W
+    runs = _room(model=model, minimum_power_w=500.0)
+    assert runs.electrical_power_w(0.0) == 0.0
+    allowed = _room(model=model, minimum_power_w=200.0)
+    assert allowed.electrical_power_w(0.0) == pytest.approx(300.0)

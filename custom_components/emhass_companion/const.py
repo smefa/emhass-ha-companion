@@ -384,6 +384,8 @@ CONF_INERTIA_TIME_CONSTANT: Final = "thermal_inertia_time_constant"
 # Optional passive solar gain: EMHASS adds window_area * shgc * GHI to the room's heat.
 CONF_WINDOW_AREA: Final = "window_area"
 CONF_SHGC: Final = "shgc"
+# Optional hard ceiling on delivered heat (W thermal); EMHASS thermal_battery max_thermal_power.
+CONF_MAX_THERMAL_POWER: Final = "max_thermal_power"
 CONF_TANK_VOLUME: Final = "tank_volume_litres"
 # A common domestic hot-water cylinder; only the form's starting value.
 DEFAULT_TANK_VOLUME: Final = 200

@@ -69,6 +69,7 @@ for step-by-step setup.
 | Annual heating degree days (*Advanced*) | `annual_reference_hdd` | Default 3000. |
 | Thermal inertia (*Advanced*, h) | `thermal_inertia_time_constant` | Default 0, and then omitted. |
 | Window area (*Advanced*, m²) | `window_area` | Optional passive solar gain. Effective glazing area, mainly south, east and west windows. EMHASS subtracts `window_area × shgc × GHI` from the heat demand. Empty or 0 sends nothing. |
+| Maximum heat output (*Advanced*, W) | `max_thermal_power` | Optional ceiling on delivered **heat** (thermal W, not electrical): EMHASS holds `COP × electrical power` at or below it. A binding cap lowers the ON power to `cap / COP`; a step where that is below the minimum power gets no heat. The comfort-floor reachability check applies the same cap. Empty sends nothing. **Needs an EMHASS build with emhass#1369 (merged to master, not in v0.18.11); older builds ignore the key.** Flow-based estimate: `1.163 × m³/h × ΔT` gives kW, × 1000 for W. |
 | Solar heat gain coefficient (*Advanced*) | `shgc` | Default 0.6, 0–1. Sent only with a window area. |
 
 **Solar gain needs irradiance.** EMHASS gets the solar irradiance (GHI, on a

@@ -1469,6 +1469,7 @@ class DeferrableRuntime:
                 comfort_start=self.comfort_start,
                 comfort_end=self.comfort_end,
                 current_temperature=current_temperature,
+                minimum_power_w=min(self.minimum_power_w, self.nominal_power_w),
             )
         return ThermalConfig(
             sense=self.sense,
