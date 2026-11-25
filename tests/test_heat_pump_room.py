@@ -398,7 +398,8 @@ def test_running_threshold_follows_capped_electrical_power():
     from custom_components.emhass_companion.deferrable import DeferrableRuntime
 
     # 5000 W nominal would normally have a 500 W (10%) running threshold; with
-    # a 1600 W thermal cap at COP 4, ON power is 400 W and must count as running.
+    # a 1600 W thermal cap at COP 4 on EMHASS 0.19+, ON power is 400 W and must
+    # count as running.
     capped = DeferrableRuntime(
         subentry_id="hp1",
         name="House",
@@ -406,12 +407,27 @@ def test_running_threshold_follows_capped_electrical_power():
         load_type=LOAD_TYPE_THERMAL,
         thermal_model=THERMAL_MODEL_HEAT_PUMP_ROOM,
         heat_pump_model=_model(constant_cop=4.0, max_thermal_power_w=1600.0),
+        max_thermal_power_supported=True,
     )
     assert capped.running_threshold_w == pytest.approx(40.0)
     assert capped.plan_runs_at(400.0) is True
     assert capped.plan_runs_at(10.0) is False
 
-    # Variable Carnot COP uses MAX_COP (8.0) as the floor reference.
+    # On an older/unknown backend the cap is omitted from the payload, so the
+    # running threshold stays at the uncapped 10% of nominal power.
+    unsupported = DeferrableRuntime(
+        subentry_id="hp1b",
+        name="House",
+        nominal_power_w=5000.0,
+        load_type=LOAD_TYPE_THERMAL,
+        thermal_model=THERMAL_MODEL_HEAT_PUMP_ROOM,
+        heat_pump_model=_model(constant_cop=4.0, max_thermal_power_w=1600.0),
+        max_thermal_power_supported=False,
+    )
+    assert unsupported.running_threshold_w == pytest.approx(500.0)
+
+    # Variable Carnot COP uses the highest forecast COP over the horizon rather
+    # than blindly dividing by MAX_COP (8.0).
     carnot = DeferrableRuntime(
         subentry_id="hp2",
         name="House",
@@ -419,9 +435,11 @@ def test_running_threshold_follows_capped_electrical_power():
         load_type=LOAD_TYPE_THERMAL,
         thermal_model=THERMAL_MODEL_HEAT_PUMP_ROOM,
         heat_pump_model=_model(max_thermal_power_w=1600.0),
+        max_thermal_power_supported=True,
+        max_forecast_cop=4.0,
     )
-    assert carnot.running_threshold_w == pytest.approx(20.0)
-    assert carnot.plan_runs_at(200.0) is True
+    assert carnot.running_threshold_w == pytest.approx(40.0)
+    assert carnot.plan_runs_at(400.0) is True
 
     # Uncapped room keeps the standard 10% of nominal threshold.
     uncapped = DeferrableRuntime(
@@ -431,6 +449,7 @@ def test_running_threshold_follows_capped_electrical_power():
         load_type=LOAD_TYPE_THERMAL,
         thermal_model=THERMAL_MODEL_HEAT_PUMP_ROOM,
         heat_pump_model=_model(),
+        max_thermal_power_supported=True,
     )
     assert uncapped.running_threshold_w == pytest.approx(500.0)
 
@@ -443,6 +462,8 @@ def test_running_threshold_follows_capped_electrical_power():
         load_type=LOAD_TYPE_THERMAL,
         thermal_model=THERMAL_MODEL_HEAT_PUMP_ROOM,
         heat_pump_model=_model(max_thermal_power_w=3000.0),
+        max_thermal_power_supported=True,
+        max_forecast_cop=5.0,
     )
     assert with_min.running_threshold_w == pytest.approx(100.0)
 

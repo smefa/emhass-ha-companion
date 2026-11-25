@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from math import isfinite
+from math import ceil, isfinite
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -103,6 +103,46 @@ class BatteryReserve:
             "end_at": self.end_at.isoformat(),
             "reason": self.reason,
         }
+
+
+def lead_in_start_time(
+    start_at: datetime,
+    end_at: datetime,
+    *,
+    step: timedelta,
+    row_zero: datetime,
+    current_soc: float | None,
+    target_soc_pct: float,
+    hours_to_charge: float,
+    charge_efficiency: float = 1.0,
+) -> datetime:
+    """Shift an immediate start past step 0 when the battery needs to charge up.
+
+    EMHASS 0.19.0 holds ``soc_init`` rather than charging whenever step 0
+    carries a floor above the current SoC. Leaving ``None`` lead-in steps lets
+    EMHASS charge up to ``target_soc_pct`` before the floor engages.
+    """
+    start_utc = _ensure_utc(start_at)
+    end_utc = _ensure_utc(end_at)
+    origin = _ensure_utc(row_zero)
+    step_end = origin + step
+    if start_utc >= step_end:
+        return start_utc
+    target_frac = target_soc_pct / 100.0
+    if current_soc is None or current_soc >= target_frac:
+        return start_utc
+    eff = max(charge_efficiency, 0.1)
+    if isfinite(hours_to_charge) and hours_to_charge > 0:
+        lead_seconds = (hours_to_charge / eff) * 3600.0
+        lead_steps = max(1, ceil(lead_seconds / step.total_seconds()))
+    else:
+        lead_steps = 1
+    candidate = origin + step * lead_steps
+    if candidate < end_utc:
+        return candidate
+    if step_end < end_utc:
+        return step_end
+    return start_utc
 
 
 def from_json(raw: Any) -> BatteryReserve | None:

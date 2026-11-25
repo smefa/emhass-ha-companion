@@ -286,18 +286,30 @@ class HeatPumpModel:
         return self._carnot_cop(outdoor, self.supply_temperature_at(outdoor))
 
     def min_capped_electrical_power_w(
-        self, nominal_power_w: float, minimum_power_w: float = 0.0
+        self,
+        nominal_power_w: float,
+        minimum_power_w: float = 0.0,
+        *,
+        max_cop: float | None = None,
     ) -> float:
         """Lowest electrical power EMHASS can schedule when ON under ``max_thermal_power_w``.
 
         Used by the running-threshold check so a cap that throttles the ON level
         below 10% of nominal power is still recognised as running, without
         dropping below ``minimum_power_w`` (which EMHASS will never schedule under).
+        ``max_cop`` should be the highest COP actually forecast over the horizon;
+        when absent, falls back to the COP at ``base_temperature``.
         """
         if self.max_thermal_power_w is None:
             return nominal_power_w
-        max_cop = self.fixed_cop() or MAX_COP
-        capped = min(nominal_power_w, self.max_thermal_power_w / max_cop)
+        fixed = self.fixed_cop()
+        if fixed is not None:
+            peak_cop = fixed
+        elif max_cop is not None:
+            peak_cop = min(MAX_COP, max(MIN_COP, max_cop))
+        else:
+            peak_cop = self.cop(self.base_temperature)
+        capped = min(nominal_power_w, self.max_thermal_power_w / peak_cop)
         return max(capped, min(minimum_power_w, nominal_power_w))
 
     def _carnot_cop(self, cold_side: float, supply_temperature: float | None = None) -> float:

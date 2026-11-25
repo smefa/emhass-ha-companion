@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -21,10 +23,13 @@ import voluptuous as vol
 from . import battery_reserve, snow_cover
 from .const import ACTION_DAYAHEAD, ACTION_MPC, DOMAIN, PROFILE_KIND_NETWORK
 from .hot_water_plan import async_set_plan
+from .models import row_zero_start
 from .network_calendar import HolidayCache, NetworkCalendar, NetworkCalendarError
 from .profiles import ProfileError, async_resolve_series, resolve_network, resolve_settings
 from .profiles.schema import humanize_error
 from .typical_load import typical_day_records
+
+_LOGGER = logging.getLogger(__name__)
 
 SERVICE_RUN_DAYAHEAD = "run_dayahead"
 SERVICE_RUN_MPC = "run_mpc"
@@ -301,14 +306,37 @@ def async_register_services(hass: HomeAssistant) -> None:
         target_soc = float(call.data["target_soc"])
         soc_min_pct = round(battery.soc_min * 100.0, 1)
         soc_max_pct = round(battery.soc_max * 100.0, 1)
-        if not soc_min_pct <= target_soc <= soc_max_pct:
+        if not soc_min_pct < target_soc <= soc_max_pct:
             raise ServiceValidationError(
-                f"target_soc ({target_soc:g}%) must be between the configured battery "
-                f"limits ({soc_min_pct:g}% and {soc_max_pct:g}%)"
+                f"target_soc ({target_soc:g}%) must be above the configured battery "
+                f"minimum ({soc_min_pct:g}%) and at most {soc_max_pct:g}%"
             )
         now = dt_util.utcnow()
-        start_time = call.data.get("start_time") or now
+        raw_start = call.data.get("start_time") or now
         end_time = call.data["end_time"]
+        step = timedelta(minutes=coordinator.config.time_step_minutes)
+        current_soc = coordinator.current_battery_soc()
+        start_time = battery_reserve.lead_in_start_time(
+            raw_start,
+            end_time,
+            step=step,
+            row_zero=row_zero_start(now, step, coordinator.row_zero_mode),
+            current_soc=current_soc,
+            target_soc_pct=target_soc,
+            hours_to_charge=(
+                battery.hours_to_charge(current_soc, target_soc / 100.0)
+                if current_soc is not None
+                else 0.0
+            ),
+            charge_efficiency=battery.charge_efficiency,
+        )
+        if start_time != battery_reserve._ensure_utc(raw_start):
+            _LOGGER.info(
+                "Shifted battery reserve start to %s to allow charging from %.0f%% to %.0f%%",
+                start_time.isoformat(),
+                (current_soc or 0.0) * 100.0,
+                target_soc,
+            )
         try:
             reserve = battery_reserve.BatteryReserve(
                 target_soc_pct=target_soc,

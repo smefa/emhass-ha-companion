@@ -49,10 +49,58 @@ function roundToQuarterHour(date) {
   return new Date(Math.ceil(date.getTime() / ms) * ms);
 }
 
-function nextClockTime(hour, minute = 0) {
+function zonedParts(date, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const map = {};
+  for (let i = 0; i < parts.length; i += 1) {
+    map[parts[i].type] = Number(parts[i].value);
+  }
+  return map;
+}
+
+function zonedClockToDate(year, month, day, hour, minute, timeZone) {
+  const targetUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let guess = targetUtc;
+  for (let i = 0; i < 2; i += 1) {
+    const p = zonedParts(new Date(guess), timeZone);
+    const seenUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+    guess += targetUtc - seenUtc;
+  }
+  return new Date(guess);
+}
+
+function nextClockTime(hour, minute, timeZone) {
   const now = new Date();
+  if (timeZone) {
+    try {
+      const p = zonedParts(now, timeZone);
+      let target = zonedClockToDate(p.year, p.month, p.day, hour, minute || 0, timeZone);
+      if (target.getTime() <= now.getTime() + 10 * 60 * 1000) {
+        const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+        target = zonedClockToDate(
+          nextDay.getUTCFullYear(),
+          nextDay.getUTCMonth() + 1,
+          nextDay.getUTCDate(),
+          hour,
+          minute || 0,
+          timeZone
+        );
+      }
+      return target;
+    } catch (_err) {
+      // Fall back to the browser's local timezone if timeZone is unsupported.
+    }
+  }
   const target = new Date(now);
-  target.setHours(hour, minute, 0, 0);
+  target.setHours(hour, minute || 0, 0, 0);
   if (target.getTime() <= now.getTime() + 10 * 60 * 1000) {
     target.setDate(target.getDate() + 1);
   }
@@ -121,14 +169,17 @@ class EmhassReserveCard extends LiveCard {
       this._fillForm(80, start, end, "Storm prep");
     });
     this._addPreset(presets, "Tonight (20:00 → 08:00)", () => {
-      const start = nextClockTime(20, 0);
+      const tz =
+        this._hass && this._hass.config && this._hass.config.time_zone
+          ? this._hass.config.time_zone
+          : null;
+      const start = nextClockTime(20, 0, tz);
       const end = new Date(start.getTime() + 12 * HOUR_MS);
       this._fillForm(80, start, end, "Overnight reserve");
     });
     this._addPreset(presets, "Hold now (6h)", () => {
-      const start = new Date();
-      const end = roundToQuarterHour(new Date(start.getTime() + 6 * HOUR_MS));
-      this._fillForm(80, start, end, "Hold reserve");
+      const end = roundToQuarterHour(new Date(Date.now() + 6 * HOUR_MS));
+      this._fillForm(80, null, end, "Hold reserve");
     });
 
     const form = tag("form", "form", wrap);
@@ -261,7 +312,7 @@ class EmhassReserveCard extends LiveCard {
     try {
       await callService(this._hass, DOMAIN, "set_battery_reserve", data);
       this._userEdited = false;
-      this._setFeedback("Reserve saved. It applies on the next MPC run (or click Replan now).", true);
+      this._setFeedback("Reserve saved — replanning…", true);
     } catch (err) {
       this._setFeedback((err && err.message) || "Could not set battery reserve.", false);
     } finally {
@@ -325,16 +376,30 @@ class EmhassReserveCard extends LiveCard {
 
     const socMin = Number.isFinite(Number(attrs.soc_min)) ? Number(attrs.soc_min) : 10;
     const socMax = Number.isFinite(Number(attrs.soc_max)) ? Number(attrs.soc_max) : 100;
-    this._socInput.min = String(Math.ceil(socMin));
-    this._socInput.max = String(Math.floor(socMax));
+    const sliderMax = Math.floor(socMax);
+    const sliderMin = Math.min(Math.floor(socMin) + 1, sliderMax);
+    this._socInput.min = String(sliderMin);
+    this._socInput.max = String(sliderMax);
+
+    const startMs = attrs.start_time ? Date.parse(attrs.start_time) : NaN;
+    const endMs = attrs.end_time ? Date.parse(attrs.end_time) : NaN;
     if (!this._userEdited) {
       const desired =
         attrs.target_soc != null
           ? Number(attrs.target_soc)
-          : clamp(DEFAULT_TARGET_SOC, socMin, socMax);
-      const rounded = Math.round(clamp(desired, socMin, socMax));
+          : clamp(DEFAULT_TARGET_SOC, sliderMin, sliderMax);
+      const rounded = Math.round(clamp(desired, sliderMin, sliderMax));
       this._socInput.value = String(rounded);
       this._socOut.textContent = `${this._socInput.value}%`;
+      if (state === "active" || state === "scheduled") {
+        if (Number.isFinite(startMs)) {
+          this._startInput.value = toLocalInputValue(new Date(startMs));
+        }
+        if (Number.isFinite(endMs)) {
+          this._endInput.value = toLocalInputValue(new Date(endMs));
+        }
+        this._reasonInput.value = attrs.reason || "";
+      }
     }
 
     const labels = { off: "Off", scheduled: "Scheduled", active: "Active" };
@@ -344,11 +409,14 @@ class EmhassReserveCard extends LiveCard {
     if (state === "active" || state === "scheduled") {
       this._statusBox.classList.remove("hidden");
       const target = attrs.target_soc != null ? `${Math.round(Number(attrs.target_soc))}%` : "—";
-      const startMs = attrs.start_time ? Date.parse(attrs.start_time) : NaN;
-      const endMs = attrs.end_time ? Date.parse(attrs.end_time) : NaN;
       const startStr = Number.isFinite(startMs) ? formatTime(startMs, hass) : "";
       const endStr = Number.isFinite(endMs) ? formatTime(endMs, hass) : "";
-      const prefix = state === "active" ? `Holding ≥ ${target}` : `Scheduled ≥ ${target}`;
+      let prefix;
+      if (state === "active" && attrs.holding_below_target && attrs.current_soc != null) {
+        prefix = `Holding at ${Math.round(Number(attrs.current_soc))}% (below ${target} target)`;
+      } else {
+        prefix = state === "active" ? `Holding ≥ ${target}` : `Scheduled ≥ ${target}`;
+      }
       this._statusMain.textContent = `${prefix} · ${startStr} → ${endStr}`;
 
       const parts = [];

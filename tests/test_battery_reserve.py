@@ -114,7 +114,7 @@ def test_payload_emits_soc_floor_on_mpc_019() -> None:
     assert not any("Battery reserve" in w for w in res.warnings)
 
 
-def test_payload_raises_soc_final_when_reserve_reaches_horizon_end() -> None:
+def test_payload_keeps_soc_final_when_reserve_reaches_horizon_end() -> None:
     reserve = BatteryReserve(
         target_soc_pct=80,
         start_at=NOW + timedelta(hours=4),
@@ -122,7 +122,75 @@ def test_payload_raises_soc_final_when_reserve_reaches_horizon_end() -> None:
     )
     res = build_payload(_inputs(reserve=reserve, soc_final=0.2))
     assert res.payload["soc_floor"] == [None, None, None, None, 0.8, 0.8, 0.8, 0.8]
-    assert res.payload["soc_final"] == 0.8
+    assert res.payload["soc_final"] == 0.2
+
+
+def test_lead_in_start_time_shifts_immediate_start_when_below_target() -> None:
+    from custom_components.emhass_companion.battery_reserve import lead_in_start_time
+
+    step = timedelta(minutes=15)
+    row_zero = NOW  # 12:00 UTC
+    end = NOW + timedelta(hours=6)
+
+    # Below target (30% -> 80%, 1h charge at 0.95 eff => 5 steps = 75 min)
+    shifted = lead_in_start_time(
+        NOW + timedelta(minutes=5),
+        end,
+        step=step,
+        row_zero=row_zero,
+        current_soc=0.30,
+        target_soc_pct=80.0,
+        hours_to_charge=1.0,
+        charge_efficiency=0.95,
+    )
+    assert shifted == NOW + timedelta(minutes=75)
+    reserve = BatteryReserve(target_soc_pct=80.0, start_at=shifted, end_at=end)
+    floor = reserve.soc_floor_array(row_zero, step, 8)
+    assert floor is not None
+    assert floor[:5] == [None, None, None, None, None]
+    assert floor[5] == 0.8
+
+    # Already at/above target -> no shift
+    same = lead_in_start_time(
+        NOW + timedelta(minutes=5),
+        end,
+        step=step,
+        row_zero=row_zero,
+        current_soc=0.85,
+        target_soc_pct=80.0,
+        hours_to_charge=0.0,
+    )
+    assert same == NOW + timedelta(minutes=5)
+
+    # Future start already past step 0 -> untouched
+    future = NOW + timedelta(hours=2)
+    assert (
+        lead_in_start_time(
+            future,
+            end,
+            step=step,
+            row_zero=row_zero,
+            current_soc=0.30,
+            target_soc_pct=80.0,
+            hours_to_charge=1.0,
+        )
+        == future
+    )
+
+    # Short window where full lead-in exceeds end_at -> shifts by 1 step
+    short_end = NOW + timedelta(minutes=45)
+    assert (
+        lead_in_start_time(
+            NOW + timedelta(minutes=5),
+            short_end,
+            step=step,
+            row_zero=row_zero,
+            current_soc=0.30,
+            target_soc_pct=80.0,
+            hours_to_charge=2.0,
+        )
+        == NOW + step
+    )
 
 
 def test_payload_gates_soc_floor_by_version_action_and_battery() -> None:

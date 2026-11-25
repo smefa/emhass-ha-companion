@@ -1926,6 +1926,7 @@
         "invalid_tank_band": "Lägsta vilotemperatur måste vara högst önskad varmvattentemperatur, som måste vara högst maxtemperaturen.",
         "invalid_cop_curve": "Ange minst två par av \"utomhustemperatur: COP\", åtskilda med kommatecken, med COP över 0 och varje temperatur högst en gång, till exempel \"7: 5.2, 0: 4.0, -10: 3.0\".",
         "invalid_heating_curve": "Ange minst två par av \"utomhustemperatur: framledningstemperatur\" i °C, åtskilda med kommatecken, med framledningstemperatur mellan 20 och 80 °C och varje utomhustemperatur högst en gång, till exempel \"15: 25, 0: 35, -15: 45\".",
+        "heating_curve_with_fixed_cop": "En värmekurva kan inte kombineras med konstant COP eller fast källtemperatur; töm dessa fält för att låta EMHASS beräkna COP från kurvan.",
         "invalid_heat_pump_value": "Ange ett giltigt värde; tal måste vara ändliga och inom tillåtet intervall.",
         "invalid_heat_pump_band": "Sänkt temperatur får inte överstiga komforttemperaturen, som inte får överstiga högsta temperaturen.",
         "invalid_power_sequence": "Ogiltig effektsekvens eller för kort drifttid.",

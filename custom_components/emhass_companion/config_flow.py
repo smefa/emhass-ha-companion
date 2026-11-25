@@ -2437,31 +2437,37 @@ class ThermalLoadSubentryFlow(DeferrableLoadSubentryFlow):
                     if key not in data:
                         merged.pop(key, None)
                 try:
-                    parse_heating_curve(merged.get(CONF_HEATING_CURVE))
+                    curve = parse_heating_curve(merged.get(CONF_HEATING_CURVE))
                 except ValueError:
                     errors[CONF_HEATING_CURVE] = "invalid_heating_curve"
                 else:
-                    try:
-                        HeatPumpModel.from_data(merged)
-                    except ValueError:
-                        errors["base"] = "invalid_heat_pump_value"
+                    if curve and (
+                        merged.get(CONF_CONSTANT_COP) is not None
+                        or merged.get(CONF_SOURCE_TEMPERATURE) is not None
+                    ):
+                        errors[CONF_HEATING_CURVE] = "heating_curve_with_fixed_cop"
                     else:
-                        if initial and not (
-                            data[CONF_SETBACK_TEMPERATURE]
-                            <= data[CONF_COMFORT_TEMPERATURE]
-                            <= data[CONF_MAX_TEMPERATURE]
-                        ):
-                            errors["base"] = "invalid_heat_pump_band"
+                        try:
+                            HeatPumpModel.from_data(merged)
+                        except ValueError:
+                            errors["base"] = "invalid_heat_pump_value"
                         else:
-                            merged[CONF_SENSE] = SENSE_HEAT
-                            if initial:
-                                return self._create({**merged, **self._kind})
-                            return self.async_update_and_abort(
-                                self._get_entry(),
-                                self._get_reconfigure_subentry(),
-                                title=merged[CONF_NAME],
-                                data=merged,
-                            )
+                            if initial and not (
+                                data[CONF_SETBACK_TEMPERATURE]
+                                <= data[CONF_COMFORT_TEMPERATURE]
+                                <= data[CONF_MAX_TEMPERATURE]
+                            ):
+                                errors["base"] = "invalid_heat_pump_band"
+                            else:
+                                merged[CONF_SENSE] = SENSE_HEAT
+                                if initial:
+                                    return self._create({**merged, **self._kind})
+                                return self.async_update_and_abort(
+                                    self._get_entry(),
+                                    self._get_reconfigure_subentry(),
+                                    title=merged[CONF_NAME],
+                                    data=merged,
+                                )
         return self.async_show_form(
             step_id=step_id,
             data_schema=schema,
