@@ -1926,6 +1926,7 @@
         "invalid_tank_band": "Lowest standby temperature must not exceed required hot-water temperature, which must not exceed maximum temperature.",
         "invalid_cop_curve": "Enter at least two pairs of \"outdoor temperature: COP\", separated by commas, with a COP above 0 and each temperature listed once, such as \"7: 5.2, 0: 4.0, -10: 3.0\".",
         "invalid_heating_curve": "Enter at least two pairs of \"outdoor temperature: supply temperature\" in °C, separated by commas, with supply temperatures between 20 and 80 °C and each outdoor temperature listed once, such as \"15: 25, 0: 35, -15: 45\".",
+        "heating_curve_with_fixed_cop": "A heating curve cannot be combined with a constant COP or fixed source temperature; clear those fields to let EMHASS compute COP from the curve.",
         "invalid_heat_pump_value": "Enter a valid value; numbers must be finite and within the allowed range.",
         "invalid_heat_pump_band": "Setback temperature must not exceed comfort temperature, which must not exceed maximum temperature.",
         "invalid_power_sequence": "Invalid power sequence or runtime too short for the number of values.",

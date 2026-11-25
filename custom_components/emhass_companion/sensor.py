@@ -1278,6 +1278,14 @@ class BatteryReserveSensor(EmhassEntity, SensorEntity):
         now = dt_util.utcnow()
         reserve = self.coordinator.active_battery_reserve(now)
         battery = self.coordinator.config.battery
+        current_soc = self.coordinator.current_battery_soc()
+        current_soc_pct = round(current_soc * 100.0, 1) if current_soc is not None else None
+        holding_below_target = (
+            reserve is not None
+            and reserve.is_active(now)
+            and current_soc_pct is not None
+            and current_soc_pct < reserve.target_soc_pct - 0.5
+        )
         return {
             "target_soc": reserve.target_soc_pct if reserve else None,
             "start_time": reserve.start_at.isoformat() if reserve else None,
@@ -1285,6 +1293,9 @@ class BatteryReserveSensor(EmhassEntity, SensorEntity):
             "reason": (reserve.reason or None) if reserve else None,
             "soc_min": round(battery.soc_min * 100.0, 1),
             "soc_max": round(battery.soc_max * 100.0, 1),
+            "current_soc": current_soc_pct,
+            "holding_below_target": holding_below_target,
+            "mpc_only": True,
             "supported": self.coordinator.soc_floor_supported,
         }
 

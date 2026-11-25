@@ -199,6 +199,30 @@ async def test_reconfigure_stores_and_clears_the_fixed_cop_settings(hass: HomeAs
     assert result["type"] is FlowResultType.ABORT
 
 
+async def test_reconfigure_rejects_heating_curve_with_fixed_cop(hass: HomeAssistant):
+    _entry, result = await _start(hass, data=_stored())
+    base_form = {
+        "name": "House",
+        "temperature_sensor": SENSOR,
+        "thermal_mass_m3": 10,
+        "floor_area_m2": 150,
+        "specific_heating_demand": 100,
+        "supply_temperature": 35,
+        "heating_curve": "15: 25, 0: 35, -15: 45",
+    }
+    res_cop = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**base_form, "advanced": {"constant_cop": 3.5}}
+    )
+    assert res_cop["type"] is FlowResultType.FORM
+    assert res_cop["errors"] == {"heating_curve": "heating_curve_with_fixed_cop"}
+
+    res_src = await hass.config_entries.subentries.async_configure(
+        res_cop["flow_id"], {**base_form, "advanced": {"source_temperature": 4.0}}
+    )
+    assert res_src["type"] is FlowResultType.FORM
+    assert res_src["errors"] == {"heating_curve": "heating_curve_with_fixed_cop"}
+
+
 async def test_reconfigure_stores_and_clears_the_solar_gain_settings(hass: HomeAssistant):
     entry, result = await _start(hass, data=_stored())
     form = {

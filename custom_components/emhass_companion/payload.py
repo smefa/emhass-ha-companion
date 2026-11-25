@@ -1322,30 +1322,28 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             payload["soc_final"] = payload["soc_init"]
 
     if (
-        inputs.action == ACTION_MPC
-        and inputs.battery.enabled
+        inputs.battery.enabled
         and inputs.battery_reserve is not None
         and not inputs.battery_reserve.is_expired(inputs.now)
     ):
-        soc_floor = inputs.battery_reserve.soc_floor_array(
-            inputs.row_zero(step), step, inputs.horizon_steps
-        )
-        if soc_floor is not None:
-            if _soc_floor_supported(inputs.backend_version):
-                payload["soc_floor"] = soc_floor
-                # Keep soc_final from fighting a reserve that reaches the end of
-                # the horizon: both carry soft penalties on the terminal SoC.
-                if (
-                    soc_floor[-1] is not None
-                    and "soc_final" in payload
-                    and payload["soc_final"] < soc_floor[-1]
-                ):
-                    payload["soc_final"] = soc_floor[-1]
-            else:
-                warnings.append(
-                    f"Battery reserve ({inputs.battery_reserve.target_soc_pct:.0f}% SoC) "
-                    f"needs EMHASS {MIN_EMHASS_VERSION_SOC_FLOOR} or newer; omitted from this run."
-                )
+        if inputs.action == ACTION_MPC:
+            soc_floor = inputs.battery_reserve.soc_floor_array(
+                inputs.row_zero(step), step, inputs.horizon_steps
+            )
+            if soc_floor is not None:
+                if _soc_floor_supported(inputs.backend_version):
+                    payload["soc_floor"] = soc_floor
+                else:
+                    warnings.append(
+                        f"Battery reserve ({inputs.battery_reserve.target_soc_pct:.0f}% SoC) "
+                        f"needs EMHASS {MIN_EMHASS_VERSION_SOC_FLOOR} or newer; omitted from this run."
+                    )
+        else:
+            _LOGGER.debug(
+                "Battery reserve (%.0f%% SoC) applies to MPC runs only; omitted from %s.",
+                inputs.battery_reserve.target_soc_pct,
+                inputs.action,
+            )
 
     # -- settings -------------------------------------------------------------
     payload.update(

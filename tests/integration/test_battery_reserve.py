@@ -131,6 +131,15 @@ async def test_validation_rejects_out_of_range_and_past_end(hass: HomeAssistant)
     await _setup(hass, version="0.18.11")
     now = dt_util.utcnow()
 
+    # Strictly above soc_min (10%): equal to soc_min must be rejected.
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            "set_battery_reserve",
+            {"target_soc": 10, "end_time": (now + timedelta(hours=4)).isoformat()},
+            blocking=True,
+        )
+
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -146,6 +155,74 @@ async def test_validation_rejects_out_of_range_and_past_end(hass: HomeAssistant)
             {"target_soc": 80, "end_time": (now - timedelta(minutes=5)).isoformat()},
             blocking=True,
         )
+
+
+async def test_set_and_clear_trigger_replan_and_lead_in(hass: HomeAssistant) -> None:
+    options = {
+        CONF_BATTERY: {
+            CONF_USE_BATTERY: True,
+            CONF_SOC_MIN: 0.1,
+            CONF_SOC_MAX: 0.9,
+            "capacity_wh": 10000,
+            "charge_power_max_w": 5000,
+        },
+        "soc_entity": "sensor.battery_soc",
+    }
+    hass.states.async_set("sensor.battery_soc", "30")
+    entry = await _setup(hass, options=options, version="0.19.0")
+    coordinator = entry.runtime_data.coordinator
+    entity_id = _sensor_id(hass, entry)
+    assert entity_id is not None
+
+    now = dt_util.utcnow()
+    with patch.object(
+        coordinator, "async_request_settings_refresh", new=AsyncMock()
+    ) as mock_refresh:
+        # Omitted start_time with SoC 30% < 80% shifts start forward for charge lead-in.
+        await hass.services.async_call(
+            DOMAIN,
+            "set_battery_reserve",
+            {"target_soc": 80, "end_time": (now + timedelta(hours=6)).isoformat()},
+            blocking=True,
+        )
+        assert mock_refresh.await_count == 1
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == "scheduled"
+        assert state.attributes["holding_below_target"] is False
+        assert state.attributes["current_soc"] == 30.0
+
+        # Clearing also requests a replan.
+        await hass.services.async_call(DOMAIN, "clear_battery_reserve", {}, blocking=True)
+        assert mock_refresh.await_count == 2
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == "off"
+
+    # When already at/above target, omitting start_time activates immediately.
+    hass.states.async_set("sensor.battery_soc", "85")
+    with patch.object(
+        coordinator, "async_request_settings_refresh", new=AsyncMock()
+    ) as mock_refresh:
+        await hass.services.async_call(
+            DOMAIN,
+            "set_battery_reserve",
+            {"target_soc": 80, "end_time": (now + timedelta(hours=4)).isoformat()},
+            blocking=True,
+        )
+        assert mock_refresh.await_count == 1
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == "active"
+        assert state.attributes["holding_below_target"] is False
+
+        # If SoC subsequently drops below target while active, sensor reports it.
+        hass.states.async_set("sensor.battery_soc", "50")
+        coordinator.async_update_listeners()
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.attributes["holding_below_target"] is True
+        assert state.attributes["current_soc"] == 50.0
 
 
 async def test_reserve_persists_across_reload(hass: HomeAssistant) -> None:
