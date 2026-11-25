@@ -400,4 +400,3 @@ async def test_effective_config_gates_heating_curve_by_backend_version(hass: Hom
     new_cfg = coordinator.effective_thermal_config(runtime, 20.5)
     assert isinstance(new_cfg, HeatPumpRoomConfig)
     assert new_cfg.model.heating_curve == ((15.0, 25.0), (-15.0, 45.0))
-

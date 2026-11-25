@@ -116,9 +116,7 @@ def parse_heating_curve(value: str | HeatingCurve | None) -> HeatingCurve:
                     raise ValueError
                 point = (float(outdoor_s), float(supply_s))
             except ValueError:
-                raise ValueError(
-                    f"'{part.strip()}' is not in the form 'outdoor: supply'"
-                ) from None
+                raise ValueError(f"'{part.strip()}' is not in the form 'outdoor: supply'") from None
             if not (isfinite(point[0]) and isfinite(point[1])):
                 raise ValueError(f"'{part.strip()}': temperatures must be finite numbers")
             if not MIN_SUPPLY_TEMPERATURE <= point[1] <= MAX_SUPPLY_TEMPERATURE:
