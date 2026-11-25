@@ -897,6 +897,7 @@ PHASE_HEADROOM_KEY: Final = "phase_headroom"
 PHASE_GUARD_ACTIVE_KEY: Final = "phase_guard_active"
 # Diagnostic: the PV forecast is being scaled down for snow on the panels.
 SNOW_COVER_KEY: Final = "snow_cover"
+BATTERY_RESERVE_KEY: Final = "battery_reserve"
 DEMAND_CHARGE_RATE_KEY: Final = "demand_charge_rate"
 # Always-present diagnostic: is a network tariff selected, resolved and, if it
 # has a demand charge, actually being tracked.
@@ -955,6 +956,11 @@ MIN_EMHASS_VERSION_MAX_THERMAL_POWER: Final = "0.19.0"
 # ``thermal_battery`` load shipped in (PR #1369). Below this a configured
 # heating curve is stored but omitted so payloads send the scalar fallback.
 MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE: Final = "0.19.0"
+
+# The EMHASS release soft per-step ``soc_floor`` on ``naive-mpc-optim``
+# shipped in (PR #1397). Below this a configured battery reserve is stored
+# but omitted from MPC payloads with a warning.
+MIN_EMHASS_VERSION_SOC_FLOOR: Final = "0.19.0"
 
 # --- Cost and savings ---------------------------------------------------------
 #

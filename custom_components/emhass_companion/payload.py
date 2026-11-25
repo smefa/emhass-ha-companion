@@ -16,6 +16,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
+from .battery_reserve import BatteryReserve
 from .const import (
     ACTION_MPC,
     BATTERY_LOCKOUT_PRICE_FACTOR,
@@ -24,6 +25,7 @@ from .const import (
     COST_FUN_SELF_CONSUMPTION,
     DEFAULT_COST_FUN,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
+    MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
 )
 from .effective_settings import resolve_effective_settings
@@ -693,6 +695,8 @@ class PayloadInputs:
     gates sending it. Unknown/older backends keep the two-sided soft target."""
     solver_settings: dict[str, Any] | None = None
     """The user's LP solver limits (Advanced settings); None keeps the defaults."""
+    battery_reserve: BatteryReserve | None = None
+    """Optional temporary battery SoC floor (EMHASS 0.19.0+ ``soc_floor``, MPC only)."""
     row_zero_mode: str = ROW_ZERO_NEAREST
     """Rounding asserted through ``method_ts_round`` and used by every array."""
     backend_version: str | None = None
@@ -1317,6 +1321,32 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         else:
             payload["soc_final"] = payload["soc_init"]
 
+    if (
+        inputs.action == ACTION_MPC
+        and inputs.battery.enabled
+        and inputs.battery_reserve is not None
+        and not inputs.battery_reserve.is_expired(inputs.now)
+    ):
+        soc_floor = inputs.battery_reserve.soc_floor_array(
+            inputs.row_zero(step), step, inputs.horizon_steps
+        )
+        if soc_floor is not None:
+            if _soc_floor_supported(inputs.backend_version):
+                payload["soc_floor"] = soc_floor
+                # Keep soc_final from fighting a reserve that reaches the end of
+                # the horizon: both carry soft penalties on the terminal SoC.
+                if (
+                    soc_floor[-1] is not None
+                    and "soc_final" in payload
+                    and payload["soc_final"] < soc_floor[-1]
+                ):
+                    payload["soc_final"] = soc_floor[-1]
+            else:
+                warnings.append(
+                    f"Battery reserve ({inputs.battery_reserve.target_soc_pct:.0f}% SoC) "
+                    f"needs EMHASS {MIN_EMHASS_VERSION_SOC_FLOOR} or newer; omitted from this run."
+                )
+
     # -- settings -------------------------------------------------------------
     payload.update(
         _battery_lockout_weights(
@@ -1587,6 +1617,14 @@ def _supply_temperature_profile_supported(version: str | None) -> bool:
     from .util import version_at_least
 
     return version_at_least(version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE)
+
+
+def _soc_floor_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    from .util import version_at_least
+
+    return version_at_least(version, MIN_EMHASS_VERSION_SOC_FLOOR)
 
 
 def _with_outdoor_forecast(

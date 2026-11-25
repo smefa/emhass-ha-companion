@@ -1077,6 +1077,14 @@
       "network_tariff_band": {
         "name": "Network tariff band"
       },
+      "battery_reserve": {
+        "name": "Battery reserve",
+        "state": {
+          "off": "Off",
+          "scheduled": "Scheduled",
+          "active": "Active"
+        }
+      },
       "network_tariff_status": {
         "name": "Network tariff status",
         "state": {
@@ -1494,6 +1502,32 @@
           "description": "covered, clear or auto."
         }
       }
+    },
+    "set_battery_reserve": {
+      "name": "Set battery reserve",
+      "description": "Ask EMHASS 0.19.0+ to keep the battery at or above a target state of charge during a time window (for example before a storm). Setting a future start time lets EMHASS charge cheaply beforehand.",
+      "fields": {
+        "target_soc": {
+          "name": "Target SoC",
+          "description": "Minimum battery state of charge (%) to hold during the window."
+        },
+        "start_time": {
+          "name": "Start time",
+          "description": "When the reserve window begins. Leave empty to start holding immediately."
+        },
+        "end_time": {
+          "name": "End time",
+          "description": "When the reserve window ends and normal optimisation resumes."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Optional note shown on the reserve status sensor and dashboard card."
+        }
+      }
+    },
+    "clear_battery_reserve": {
+      "name": "Clear battery reserve",
+      "description": "Cancel any active or scheduled battery reserve and return to normal optimisation."
     },
     "set_hot_water_plan": {
       "name": "Set hot-water plan",
