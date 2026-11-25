@@ -100,6 +100,7 @@ from .const import (
     CONF_MAIN_FUSE_A,
     CONF_MAX_STARTUPS,
     CONF_MAX_TEMPERATURE,
+    CONF_MAX_THERMAL_POWER,
     CONF_METERING,
     CONF_METERING_ENABLED,
     CONF_MINIMUM_OFF_TIME,
@@ -2029,6 +2030,9 @@ def heat_pump_room_schema(
                     unit_of_measurement="h",
                 ),
                 optional_number(CONF_WINDOW_AREA, min=0, max=1000, unit_of_measurement="m²"),
+                optional_number(
+                    CONF_MAX_THERMAL_POWER, min=100, max=100000, unit_of_measurement="W"
+                ),
                 number(CONF_SHGC, DEFAULT_SHGC, min=0, max=1),
             )
         ),
@@ -2424,6 +2428,7 @@ class ThermalLoadSubentryFlow(DeferrableLoadSubentryFlow):
                     CONF_CONSTANT_COP,
                     CONF_SOURCE_TEMPERATURE,
                     CONF_WINDOW_AREA,
+                    CONF_MAX_THERMAL_POWER,
                 ):
                     if key not in data:
                         merged.pop(key, None)

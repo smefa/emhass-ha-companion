@@ -23,6 +23,7 @@ from .const import (
     BATTERY_LOCKOUT_SELF_CONSUMPTION_BIGM,
     COST_FUN_SELF_CONSUMPTION,
     DEFAULT_COST_FUN,
+    MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
 )
 from .effective_settings import resolve_effective_settings
 from .heat_pump_room import HeatPumpRoomConfig
@@ -1483,6 +1484,15 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         if load.subentry_id in tank_shortfalls
     )
     warnings.extend(
+        f"{load.name}: Maximum heat output requires EMHASS "
+        f"{MIN_EMHASS_VERSION_MAX_THERMAL_POWER} or newer; cap omitted."
+        for load in inputs.loads
+        if isinstance(load.thermal, HeatPumpRoomConfig)
+        and load.wants_to_run
+        and load.thermal.model.max_thermal_power_w is not None
+        and not _max_thermal_power_supported(inputs.backend_version)
+    )
+    warnings.extend(
         f"{load.name}: its comfort temperature cannot be reached in time, so the plan "
         "aims for the warmest the heat pump can reach instead."
         for load in inputs.loads
@@ -1552,6 +1562,14 @@ def _thermal_settings(inputs: PayloadInputs, step: timedelta, load_count: int) -
     return {"def_load_config": config if config is not None else [{} for _ in range(load_count)]}
 
 
+def _max_thermal_power_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    from .util import version_at_least
+
+    return version_at_least(version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER)
+
+
 def _with_outdoor_forecast(
     thermal: ThermalConfig | WaterTankConfig | HeatPumpRoomConfig,
     name: str,
@@ -1568,6 +1586,8 @@ def _with_outdoor_forecast(
     series to read.
     """
     if isinstance(thermal, HeatPumpRoomConfig):
+        if not _max_thermal_power_supported(inputs.backend_version):
+            thermal = thermal.without_max_thermal_power()
         start = inputs.row_zero(step)
         series = inputs.outdoor_temperature
         if not series:

@@ -305,3 +305,28 @@ async def test_band_numbers_reject_an_out_of_order_band(hass: HomeAssistant):
     with pytest.raises(ServiceValidationError):
         await number.async_set_native_value(24)
     assert runtime.comfort_temperature == 21
+
+
+async def test_reconfigure_stores_and_clears_the_max_thermal_power(hass: HomeAssistant):
+    entry, result = await _start(hass, data=_stored())
+    form = {
+        "name": "House",
+        "temperature_sensor": SENSOR,
+        "thermal_mass_m3": 10,
+        "floor_area_m2": 150,
+        "specific_heating_demand": 100,
+        "supply_temperature": 35,
+    }
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**form, "advanced": {"max_thermal_power": 6000}}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    stored = next(iter(entry.subentries.values())).data
+    assert stored["max_thermal_power"] == 6000
+
+    _entry, result = await _start(hass, data=stored)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**form, "advanced": {}}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert "max_thermal_power" not in next(iter(_entry.subentries.values())).data

@@ -1814,6 +1814,7 @@
                 "annual_reference_hdd": "Annual heating degree days",
                 "thermal_inertia_time_constant": "Thermal inertia",
                 "window_area": "Window area",
+                "max_thermal_power": "Maximum heat output",
                 "shgc": "Solar heat gain coefficient"
               },
               "data_description": {
@@ -1824,6 +1825,7 @@
                 "annual_reference_hdd": "Heating degree days of the year the specific heating demand refers to.",
                 "thermal_inertia_time_constant": "Hours before delivered heat shows in the room temperature, such as for floor heating. 0 means immediately.",
                 "window_area": "Optional. Effective glazing area in m², mainly south-, east- and west-facing windows. With a window area set, EMHASS adds window area × solar heat gain coefficient × solar irradiance to the heat the room gets, so a sunny day needs less heating. Needs EMHASS's solar irradiance forecast (it fetches this itself, with solar forecasting on). Leave empty for no solar gain.",
+                "max_thermal_power": "Optional. Ceiling on the heat the pump can deliver, in thermal watts (not electrical). EMHASS holds COP × electrical power at or below it, so a binding cap lowers the power the pump runs at instead of switching it off; a step where that falls below the minimum power gets no heat. Find it from the manual, or flow × ΔT × 1.163 (m³/h and K give kW; × 1000 for W). Requires EMHASS 0.19.0 or newer; omitted on older versions. Leave empty for no cap.",
                 "shgc": "Fraction of the sun's heat that gets through the glazing, 0 to 1. 0.6 suits modern double glazing. Only used with a window area."
               }
             }
@@ -1863,6 +1865,7 @@
                 "annual_reference_hdd": "Annual heating degree days",
                 "thermal_inertia_time_constant": "Thermal inertia",
                 "window_area": "Window area",
+                "max_thermal_power": "Maximum heat output",
                 "shgc": "Solar heat gain coefficient"
               },
               "data_description": {
@@ -1873,6 +1876,7 @@
                 "annual_reference_hdd": "Heating degree days of the year the specific heating demand refers to.",
                 "thermal_inertia_time_constant": "Hours before delivered heat shows in the room temperature, such as for floor heating. 0 means immediately.",
                 "window_area": "Optional. Effective glazing area in m², mainly south-, east- and west-facing windows. With a window area set, EMHASS adds window area × solar heat gain coefficient × solar irradiance to the heat the room gets, so a sunny day needs less heating. Needs EMHASS's solar irradiance forecast (it fetches this itself, with solar forecasting on). Leave empty for no solar gain.",
+                "max_thermal_power": "Optional. Ceiling on the heat the pump can deliver, in thermal watts (not electrical). EMHASS holds COP × electrical power at or below it, so a binding cap lowers the power the pump runs at instead of switching it off; a step where that falls below the minimum power gets no heat. Find it from the manual, or flow × ΔT × 1.163 (m³/h and K give kW; × 1000 for W). Requires EMHASS 0.19.0 or newer; omitted on older versions. Leave empty for no cap.",
                 "shgc": "Fraction of the sun's heat that gets through the glazing, 0 to 1. 0.6 suits modern double glazing. Only used with a window area."
               }
             }

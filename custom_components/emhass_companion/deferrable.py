@@ -673,7 +673,12 @@ class DeferrableRuntime:
 
     @property
     def running_threshold_w(self) -> float:
-        return max(self.nominal_power_w * RUNNING_FRACTION, RUNNING_FLOOR_W)
+        reference_w = self.nominal_power_w
+        if self.is_heat_pump_room and self.heat_pump_model is not None:
+            reference_w = self.heat_pump_model.min_capped_electrical_power_w(
+                reference_w, self.minimum_power_w
+            )
+        return max(reference_w * RUNNING_FRACTION, RUNNING_FLOOR_W)
 
     def plan_runs_at(self, watts: float) -> bool:
         """Whether a plan row's power means "run now".
@@ -1469,6 +1474,7 @@ class DeferrableRuntime:
                 comfort_start=self.comfort_start,
                 comfort_end=self.comfort_end,
                 current_temperature=current_temperature,
+                minimum_power_w=min(self.minimum_power_w, self.nominal_power_w),
             )
         return ThermalConfig(
             sense=self.sense,

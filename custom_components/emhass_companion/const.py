@@ -384,6 +384,8 @@ CONF_INERTIA_TIME_CONSTANT: Final = "thermal_inertia_time_constant"
 # Optional passive solar gain: EMHASS adds window_area * shgc * GHI to the room's heat.
 CONF_WINDOW_AREA: Final = "window_area"
 CONF_SHGC: Final = "shgc"
+# Optional hard ceiling on delivered heat (W thermal); EMHASS thermal_battery max_thermal_power.
+CONF_MAX_THERMAL_POWER: Final = "max_thermal_power"
 CONF_TANK_VOLUME: Final = "tank_volume_litres"
 # A common domestic hot-water cylinder; only the form's starting value.
 DEFAULT_TANK_VOLUME: Final = 200
@@ -941,6 +943,11 @@ MIN_EMHASS_VERSION_SOC_FINAL_REWARD: Final = "0.18.5"
 # the ones the Companion sends instead of replacing them, first shipped in 0.18.5.
 EMHASS_CONF_HEAT_TOPOLOGY: Final = "heat_topology"
 MIN_EMHASS_VERSION_HEAT_TOPOLOGY_EXTEND: Final = "0.18.5"
+
+# The EMHASS release ``max_thermal_power`` on a ``thermal_battery`` load
+# shipped in (PR #1369). Below this the cap is stored but omitted from
+# payloads and reachability checks so they match what EMHASS runs.
+MIN_EMHASS_VERSION_MAX_THERMAL_POWER: Final = "0.19.0"
 
 # --- Cost and savings ---------------------------------------------------------
 #

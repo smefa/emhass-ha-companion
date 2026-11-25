@@ -78,6 +78,7 @@ from .const import (
     MIN_EMHASS_VERSION_DEMAND_CHARGE,
     MIN_EMHASS_VERSION_DEMAND_COMPONENTS,
     MIN_EMHASS_VERSION_DEMAND_WINDOW,
+    MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FINAL_REWARD,
     ML_MIN_HISTORY_DAYS,
     MODE_AUTO,
@@ -1465,6 +1466,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         config = load.thermal_config(current_temperature)
         now = dt_util.utcnow()
         if isinstance(config, HeatPumpRoomConfig):
+            if self.backend_version is None or not version_at_least(
+                self.backend_version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER
+            ):
+                config = config.without_max_thermal_power()
             if not self._outdoor_forecast:
                 return config
             step = timedelta(minutes=self.config.time_step_minutes)
