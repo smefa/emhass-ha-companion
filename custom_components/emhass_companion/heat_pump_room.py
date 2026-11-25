@@ -38,6 +38,7 @@ from .const import (
     CONF_CONSTANT_COP,
     CONF_FLOOR_AREA,
     CONF_INERTIA_TIME_CONSTANT,
+    CONF_MAX_THERMAL_POWER,
     CONF_SHGC,
     CONF_SOURCE_TEMPERATURE,
     CONF_SPECIFIC_HEATING_DEMAND,
@@ -96,6 +97,8 @@ class HeatPumpModel:
     """Effective glazing area. EMHASS adds ``area * shgc * GHI`` to the heat; unset or 0 means no solar gain."""
     shgc: float = DEFAULT_SHGC
     """Solar heat gain coefficient, 0-1. Only used with a window area."""
+    max_thermal_power_w: float | None = None
+    """Ceiling on delivered heat in W (thermal): ``COP * electrical power`` never exceeds it."""
 
     def __post_init__(self) -> None:
         for name in (
@@ -119,7 +122,7 @@ class HeatPumpModel:
                 raise ValueError(f"{name} must be positive")
         if self.specific_heating_demand < 0:
             raise ValueError("specific_heating_demand must be nonnegative")
-        for name in ("constant_cop", "source_temperature", "window_area_m2"):
+        for name in ("constant_cop", "source_temperature", "window_area_m2", "max_thermal_power_w"):
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int | float) or not isfinite(value)
@@ -127,6 +130,8 @@ class HeatPumpModel:
                 raise ValueError(f"{name} must be a finite number")
         if self.window_area_m2 is not None and self.window_area_m2 < 0:
             raise ValueError("window_area_m2 must be nonnegative")
+        if self.max_thermal_power_w is not None and self.max_thermal_power_w <= 0:
+            raise ValueError("max_thermal_power_w must be positive")
         if self.constant_cop is not None and not MIN_COP <= self.constant_cop <= MAX_COP:
             raise ValueError(f"constant_cop must be between {MIN_COP:g} and {MAX_COP:g}")
         if (
@@ -160,6 +165,7 @@ class HeatPumpModel:
                 source_temperature=_optional_float(data.get(CONF_SOURCE_TEMPERATURE)),
                 window_area_m2=_optional_float(data.get(CONF_WINDOW_AREA)),
                 shgc=_float_or(data.get(CONF_SHGC), DEFAULT_SHGC),
+                max_thermal_power_w=_optional_float(data.get(CONF_MAX_THERMAL_POWER)),
             )
         except (KeyError, TypeError) as err:
             raise ValueError("the heat pump model settings are incomplete") from err
@@ -184,6 +190,21 @@ class HeatPumpModel:
         """The COP EMHASS will use, for one outdoor temperature."""
         fixed = self.fixed_cop()
         return fixed if fixed is not None else self._carnot_cop(outdoor)
+
+    def min_capped_electrical_power_w(
+        self, nominal_power_w: float, minimum_power_w: float = 0.0
+    ) -> float:
+        """Lowest electrical power EMHASS can schedule when ON under ``max_thermal_power_w``.
+
+        Used by the running-threshold check so a cap that throttles the ON level
+        below 10% of nominal power is still recognised as running, without
+        dropping below ``minimum_power_w`` (which EMHASS will never schedule under).
+        """
+        if self.max_thermal_power_w is None:
+            return nominal_power_w
+        max_cop = self.fixed_cop() or MAX_COP
+        capped = min(nominal_power_w, self.max_thermal_power_w / max_cop)
+        return max(capped, min(minimum_power_w, nominal_power_w))
 
     def _carnot_cop(self, cold_side: float) -> float:
         """``calculate_cop_heatpump`` in heating mode, for one cold-side temperature."""
@@ -252,6 +273,8 @@ class HeatPumpRoomConfig:
     comfort_start: time
     comfort_end: time
     current_temperature: float | None = None
+    minimum_power_w: float = 0.0
+    """Electrical minimum EMHASS is sent; a capped step that cannot reach it gives no heat."""
     outdoor: tuple[float, ...] = ()
     """Outdoor temperature at each step of the horizon, as EMHASS will see it."""
 
@@ -287,9 +310,28 @@ class HeatPumpRoomConfig:
     def with_outdoor_forecast(self, outdoor: Sequence[float]) -> HeatPumpRoomConfig:
         return replace(self, outdoor=tuple(float(value) for value in outdoor))
 
+    def without_max_thermal_power(self) -> HeatPumpRoomConfig:
+        """Return a copy with ``max_thermal_power_w`` cleared (for EMHASS < 0.19.0)."""
+        if self.model.max_thermal_power_w is None:
+            return self
+        return replace(self, model=replace(self.model, max_thermal_power_w=None))
+
     def _outdoor_at(self, index: int) -> float:
         """EMHASS pads a short forecast with its 15 C fallback."""
         return self.outdoor[index] if index < len(self.outdoor) else EMHASS_FALLBACK_OUTDOOR
+
+    def electrical_power_w(self, outdoor: float) -> float:
+        """Electrical power the heat pump can really run at, for one outdoor temperature.
+
+        Mirrors EMHASS's ``max_thermal_power`` handling: the ON level drops to
+        ``cap / COP`` when that is below nominal, and a step where it falls under
+        the minimum power cannot run at all.
+        """
+        cap = self.model.max_thermal_power_w
+        if cap is None:
+            return self.nominal_power_w
+        power = min(self.nominal_power_w, cap / self.model.cop(outdoor))
+        return 0.0 if power < min(self.minimum_power_w, self.nominal_power_w) else power
 
     @property
     def heating_rate(self) -> float:
@@ -300,8 +342,13 @@ class HeatPumpRoomConfig:
         :meth:`best_case`, and the floors sent are held to that.
         """
         outdoor = self.outdoor or (EMHASS_FALLBACK_OUTDOOR,)
-        cop = min(self.model.cop(value) for value in outdoor)
-        return cop * self.nominal_power_w / 1000 / self.model.capacity_kwh_per_k
+        runnable_heat_kw = [
+            self.model.cop(value) * power / 1000
+            for value in outdoor
+            if (power := self.electrical_power_w(value)) > 0
+        ]
+        heat_kw = min(runnable_heat_kw, default=0.0)
+        return heat_kw / self.model.capacity_kwh_per_k
 
     def comfort_band(
         self, grid_start: datetime, step: timedelta, horizon_steps: int
@@ -338,7 +385,7 @@ class HeatPumpRoomConfig:
         best = [temperature]
         for index in range(horizon_steps - 1):
             outdoor = self._outdoor_at(index)
-            raw = self.model.cop(outdoor) * self.nominal_power_w / 1000 * dt
+            raw = self.model.cop(outdoor) * self.electrical_power_w(outdoor) / 1000 * dt
             if alpha is None:
                 heat = raw
             else:
@@ -415,6 +462,9 @@ class HeatPumpRoomConfig:
             # replay above ignores it, so the lowered floors stay conservative.
             entry["window_area"] = self.model.window_area_m2
             entry["shgc"] = self.model.shgc
+        if self.model.max_thermal_power_w is not None:
+            # Needs EMHASS 0.19.0+ (emhass#1369); omitted for older backends.
+            entry["max_thermal_power"] = self.model.max_thermal_power_w
         if self.model.inertia_hours > 0:
             entry["thermal_inertia_time_constant"] = self.model.inertia_hours
         if (fixed_cop := self.model.fixed_cop()) is not None:

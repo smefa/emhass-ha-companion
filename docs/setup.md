@@ -161,7 +161,7 @@ The inverter's own limits and losses. This step is always there, battery or not.
 
 | Setting | Meaning |
 |---|---|
-| Shared inverter (hybrid) | On if PV and the battery share one inverter's AC-side power limit — true for most home battery systems. Off if they are two independent inverters, each with its own limit |
+| Shared inverter (hybrid) | On if PV and the battery share one inverter's AC-side power limit — true for most home battery systems. Off if they are two independent inverters, each with its own limit. Note: when hybrid is on, EMHASS treats the PV forecast as **DC** power (before inverter conversion losses and AC clipping) |
 | Maximum AC output / input | Only asked if hybrid — the shared inverter's own throughput ceiling, separate from the battery's own charge/discharge limits |
 | DC to AC / AC to DC efficiency | Conversion losses, in the collapsed *Advanced settings* section |
 | Live PV power sensor | Optional, in *Advanced settings*. See "Blending live PV/load into MPC" below |

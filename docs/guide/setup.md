@@ -338,7 +338,8 @@ without a battery.
 
 - **Shared inverter (hybrid)** — on if PV and the battery share one
   inverter's AC-side limit (most home systems). Off if they're two separate
-  inverters.
+  inverters. When hybrid is on, EMHASS treats the PV forecast as **DC**
+  power (before inverter conversion losses and AC clipping).
 - **Maximum AC output (discharge/export)** / **Maximum AC input
   (charge/import)** — the shared inverter's own ceiling. Required while
   hybrid is on.
