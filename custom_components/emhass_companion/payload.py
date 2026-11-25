@@ -24,6 +24,7 @@ from .const import (
     COST_FUN_SELF_CONSUMPTION,
     DEFAULT_COST_FUN,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
+    MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
 )
 from .effective_settings import resolve_effective_settings
 from .heat_pump_room import HeatPumpRoomConfig
@@ -1493,6 +1494,16 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         and not _max_thermal_power_supported(inputs.backend_version)
     )
     warnings.extend(
+        f"{load.name}: Heating curve requires EMHASS "
+        f"{MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE} or newer; "
+        "using fixed supply temperature."
+        for load in inputs.loads
+        if isinstance(load.thermal, HeatPumpRoomConfig)
+        and load.wants_to_run
+        and load.thermal.model.heating_curve
+        and not _supply_temperature_profile_supported(inputs.backend_version)
+    )
+    warnings.extend(
         f"{load.name}: its comfort temperature cannot be reached in time, so the plan "
         "aims for the warmest the heat pump can reach instead."
         for load in inputs.loads
@@ -1570,6 +1581,14 @@ def _max_thermal_power_supported(version: str | None) -> bool:
     return version_at_least(version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER)
 
 
+def _supply_temperature_profile_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    from .util import version_at_least
+
+    return version_at_least(version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE)
+
+
 def _with_outdoor_forecast(
     thermal: ThermalConfig | WaterTankConfig | HeatPumpRoomConfig,
     name: str,
@@ -1588,6 +1607,8 @@ def _with_outdoor_forecast(
     if isinstance(thermal, HeatPumpRoomConfig):
         if not _max_thermal_power_supported(inputs.backend_version):
             thermal = thermal.without_max_thermal_power()
+        if not _supply_temperature_profile_supported(inputs.backend_version):
+            thermal = thermal.without_heating_curve()
         start = inputs.row_zero(step)
         series = inputs.outdoor_temperature
         if not series:

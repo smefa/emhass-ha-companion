@@ -26,6 +26,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
+from itertools import pairwise
 from math import isfinite
 from typing import Any
 
@@ -37,6 +38,7 @@ from .const import (
     CONF_CARNOT_EFFICIENCY,
     CONF_CONSTANT_COP,
     CONF_FLOOR_AREA,
+    CONF_HEATING_CURVE,
     CONF_INERTIA_TIME_CONSTANT,
     CONF_MAX_THERMAL_POWER,
     CONF_SHGC,
@@ -59,12 +61,91 @@ MIN_COP = 1.0
 MAX_COP = 8.0
 
 DEFAULT_SUPPLY_TEMPERATURE = 35.0
+MIN_SUPPLY_TEMPERATURE = 20.0
+MAX_SUPPLY_TEMPERATURE = 80.0
 DEFAULT_CARNOT_EFFICIENCY = 0.4
 DEFAULT_BASE_TEMPERATURE = 18.0
 DEFAULT_ANNUAL_HDD = 3000.0
 DEFAULT_INERTIA_HOURS = 0.0
 MAX_INERTIA_HOURS = 24.0
 DEFAULT_SHGC = 0.6  # EMHASS's own default
+
+HeatingCurve = tuple[tuple[float, float], ...]
+"""Outdoor temperature (°C) and supply water temperature (°C) pairs."""
+
+
+def parse_heating_curve(value: str | HeatingCurve | None) -> HeatingCurve:
+    """Parse ``"15: 25, 0: 35, -15: 45"`` into outdoor/supply temperature pairs.
+
+    Blank means no curve (use the fixed ``supply_temperature``). Raises
+    ``ValueError`` with a message fit to show the user.
+    """
+    if value is None or value == ():
+        return ()
+    if isinstance(value, tuple):
+        points: list[tuple[float, float]] = []
+        for item in value:
+            if not isinstance(item, tuple | list) or len(item) != 2:
+                raise ValueError("each heating curve point must be an (outdoor, supply) pair")
+            outdoor, supply = item
+            if (
+                isinstance(outdoor, bool)
+                or isinstance(supply, bool)
+                or not isinstance(outdoor, int | float)
+                or not isinstance(supply, int | float)
+                or not (isfinite(outdoor) and isfinite(supply))
+            ):
+                raise ValueError("heating curve temperatures must be finite numbers")
+            if not MIN_SUPPLY_TEMPERATURE <= supply <= MAX_SUPPLY_TEMPERATURE:
+                raise ValueError(
+                    f"supply temperature must be between "
+                    f"{MIN_SUPPLY_TEMPERATURE:g} and {MAX_SUPPLY_TEMPERATURE:g} °C"
+                )
+            points.append((float(outdoor), float(supply)))
+    else:
+        text = str(value).strip()
+        if not text:
+            return ()
+        points = []
+        for part in text.replace(";", ",").replace("\n", ",").split(","):
+            if not part.strip():
+                continue
+            outdoor_s, separator, supply_s = part.partition(":")
+            try:
+                if not separator:
+                    raise ValueError
+                point = (float(outdoor_s), float(supply_s))
+            except ValueError:
+                raise ValueError(
+                    f"'{part.strip()}' is not in the form 'outdoor: supply'"
+                ) from None
+            if not (isfinite(point[0]) and isfinite(point[1])):
+                raise ValueError(f"'{part.strip()}': temperatures must be finite numbers")
+            if not MIN_SUPPLY_TEMPERATURE <= point[1] <= MAX_SUPPLY_TEMPERATURE:
+                raise ValueError(
+                    f"'{part.strip()}': supply temperature must be between "
+                    f"{MIN_SUPPLY_TEMPERATURE:g} and {MAX_SUPPLY_TEMPERATURE:g} °C"
+                )
+            points.append(point)
+    if len(points) < 2:
+        raise ValueError("give at least two points")
+    outdoors = [outdoor for outdoor, _ in points]
+    if len(set(outdoors)) != len(outdoors):
+        raise ValueError("each outdoor temperature can only be listed once")
+    return tuple(points)
+
+
+def supply_temperature_at_curve(curve: HeatingCurve, outdoor: float) -> float:
+    """Linear interpolation between the points; end points hold beyond them."""
+    ordered = sorted(curve)
+    if outdoor <= ordered[0][0]:
+        return ordered[0][1]
+    if outdoor >= ordered[-1][0]:
+        return ordered[-1][1]
+    for (t0, s0), (t1, s1) in pairwise(ordered):
+        if t0 <= outdoor <= t1:
+            return s0 + (s1 - s0) * (outdoor - t0) / (t1 - t0)
+    return ordered[-1][1]  # pragma: no cover - bounds above cover every case
 
 
 def _optional_float(value: Any) -> float | None:
@@ -99,8 +180,12 @@ class HeatPumpModel:
     """Solar heat gain coefficient, 0-1. Only used with a window area."""
     max_thermal_power_w: float | None = None
     """Ceiling on delivered heat in W (thermal): ``COP * electrical power`` never exceeds it."""
+    heating_curve: HeatingCurve = ()
+    """Optional outdoor-to-supply curve; overrides ``supply_temperature`` per step on EMHASS 0.19+."""
 
     def __post_init__(self) -> None:
+        if self.heating_curve:
+            object.__setattr__(self, "heating_curve", parse_heating_curve(self.heating_curve))
         for name in (
             "thermal_mass_m3",
             "floor_area_m2",
@@ -166,6 +251,7 @@ class HeatPumpModel:
                 window_area_m2=_optional_float(data.get(CONF_WINDOW_AREA)),
                 shgc=_float_or(data.get(CONF_SHGC), DEFAULT_SHGC),
                 max_thermal_power_w=_optional_float(data.get(CONF_MAX_THERMAL_POWER)),
+                heating_curve=parse_heating_curve(data.get(CONF_HEATING_CURVE)),
             )
         except (KeyError, TypeError) as err:
             raise ValueError("the heat pump model settings are incomplete") from err
@@ -186,10 +272,18 @@ class HeatPumpModel:
             return self._carnot_cop(self.source_temperature)
         return None
 
+    def supply_temperature_at(self, outdoor: float) -> float:
+        """Supply water temperature in °C at one outdoor temperature."""
+        if not self.heating_curve:
+            return self.supply_temperature
+        return supply_temperature_at_curve(self.heating_curve, outdoor)
+
     def cop(self, outdoor: float) -> float:
         """The COP EMHASS will use, for one outdoor temperature."""
         fixed = self.fixed_cop()
-        return fixed if fixed is not None else self._carnot_cop(outdoor)
+        if fixed is not None:
+            return fixed
+        return self._carnot_cop(outdoor, self.supply_temperature_at(outdoor))
 
     def min_capped_electrical_power_w(
         self, nominal_power_w: float, minimum_power_w: float = 0.0
@@ -206,12 +300,13 @@ class HeatPumpModel:
         capped = min(nominal_power_w, self.max_thermal_power_w / max_cop)
         return max(capped, min(minimum_power_w, nominal_power_w))
 
-    def _carnot_cop(self, cold_side: float) -> float:
+    def _carnot_cop(self, cold_side: float, supply_temperature: float | None = None) -> float:
         """``calculate_cop_heatpump`` in heating mode, for one cold-side temperature."""
-        lift = self.supply_temperature - cold_side
+        supply = self.supply_temperature if supply_temperature is None else supply_temperature
+        lift = supply - cold_side
         if lift <= 0:
             return MIN_COP
-        cop = self.carnot_efficiency * (self.supply_temperature + 273.15) / lift
+        cop = self.carnot_efficiency * (supply + 273.15) / lift
         return min(MAX_COP, max(MIN_COP, cop))
 
     def demand_keys(self) -> dict[str, float]:
@@ -315,6 +410,12 @@ class HeatPumpRoomConfig:
         if self.model.max_thermal_power_w is None:
             return self
         return replace(self, model=replace(self.model, max_thermal_power_w=None))
+
+    def without_heating_curve(self) -> HeatPumpRoomConfig:
+        """Return a copy with ``heating_curve`` cleared (for EMHASS < 0.19.0)."""
+        if not self.model.heating_curve:
+            return self
+        return replace(self, model=replace(self.model, heating_curve=()))
 
     def _outdoor_at(self, index: int) -> float:
         """EMHASS pads a short forecast with its 15 C fallback."""
@@ -446,11 +547,20 @@ class HeatPumpRoomConfig:
             else floor
             for index, floor in enumerate(minimums)
         ]
+        fixed_cop = self.model.fixed_cop()
+        supply_temperature: float | list[float] = (
+            [
+                round(self.model.supply_temperature_at(self._outdoor_at(index)), 2)
+                for index in range(horizon_steps)
+            ]
+            if self.model.heating_curve and fixed_cop is None
+            else self.model.supply_temperature
+        )
         entry: dict[str, Any] = {
             "volume": self.model.thermal_mass_m3,
             "density": CONCRETE_DENSITY_KG_M3,
             "heat_capacity": CONCRETE_HEAT_CAPACITY_KJ_KG_K,
-            "supply_temperature": self.model.supply_temperature,
+            "supply_temperature": supply_temperature,
             "carnot_efficiency": self.model.carnot_efficiency,
             **self.model.demand_keys(),
             "sense": "heat",
@@ -467,7 +577,7 @@ class HeatPumpRoomConfig:
             entry["max_thermal_power"] = self.model.max_thermal_power_w
         if self.model.inertia_hours > 0:
             entry["thermal_inertia_time_constant"] = self.model.inertia_hours
-        if (fixed_cop := self.model.fixed_cop()) is not None:
+        if fixed_cop is not None:
             # EMHASS then uses this as the COP and ignores the outdoor air for it;
             # the outdoor forecast still drives the heat demand.
             entry["efficiency"] = fixed_cop
