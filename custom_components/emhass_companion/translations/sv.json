@@ -1784,6 +1784,7 @@
             "floor_area_m2": "Uppvärmd golvyta",
             "specific_heating_demand": "Specifikt värmebehov",
             "supply_temperature": "Framledningstemperatur",
+            "heating_curve": "Värmekurva",
             "power_sensor": "Körsensor",
             "control_entity": "Styrenhet"
           },
@@ -1798,7 +1799,8 @@
             "thermal_mass_m3": "Volym betongekvivalent massa som lagrar värmen, i kubikmeter. EMHASS använder betongens densitet och värmekapacitet. Ett större värde gör att temperaturen ändras långsammare.",
             "floor_area_m2": "Uppvärmd golvyta i kvadratmeter.",
             "specific_heating_demand": "Husets årliga värmebehov per kvadratmeter, i kWh/m², för ett år med de graddagar som anges under Avancerade inställningar. Ofta 50 till 150 för ett hus.",
-            "supply_temperature": "Vattentemperaturen som värmepumpen levererar till element eller golvvärme. Lägre ger högre COP. Ofta 30 till 35 för golvvärme och 45 till 55 för element.",
+            "supply_temperature": "Vattentemperaturen som värmepumpen levererar till element eller golvvärme. Lägre ger högre COP. Ofta 30 till 35 för golvvärme och 45 till 55 för element. Används när ingen värmekurva anges, eller på EMHASS äldre än 0.19.0.",
+            "heating_curve": "Valfritt alternativ till fast framledningstemperatur, som \"ute: framledning\" i °C, t.ex. \"15: 25, 0: 35, -15: 45\". Interpoleras mot utomhusprognosen så att varje steg får egen framledningstemperatur och COP. Kräver EMHASS 0.19.0 eller nyare; faller tillbaka på framledningstemperatur på äldre versioner.",
             "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också.",
             "control_entity": "Valfritt. Om satt slår integrationen på och av den här för att följa planen, när du aktiverat styrning -- och dess tillstånd fungerar som körsignal när effektsensor saknas. Lämna tomt för att behålla styrningen i egna automationer."
           },
@@ -1841,6 +1843,7 @@
             "floor_area_m2": "Uppvärmd golvyta",
             "specific_heating_demand": "Specifikt värmebehov",
             "supply_temperature": "Framledningstemperatur",
+            "heating_curve": "Värmekurva",
             "power_sensor": "Körsensor",
             "control_entity": "Styrenhet"
           },
@@ -1849,7 +1852,8 @@
             "thermal_mass_m3": "Volym betongekvivalent massa som lagrar värmen, i kubikmeter. EMHASS använder betongens densitet och värmekapacitet. Ett större värde gör att temperaturen ändras långsammare.",
             "floor_area_m2": "Uppvärmd golvyta i kvadratmeter.",
             "specific_heating_demand": "Husets årliga värmebehov per kvadratmeter, i kWh/m², för ett år med de graddagar som anges under Avancerade inställningar. Ofta 50 till 150 för ett hus.",
-            "supply_temperature": "Vattentemperaturen som värmepumpen levererar till element eller golvvärme. Lägre ger högre COP. Ofta 30 till 35 för golvvärme och 45 till 55 för element.",
+            "supply_temperature": "Vattentemperaturen som värmepumpen levererar till element eller golvvärme. Lägre ger högre COP. Ofta 30 till 35 för golvvärme och 45 till 55 för element. Används när ingen värmekurva anges, eller på EMHASS äldre än 0.19.0.",
+            "heating_curve": "Valfritt alternativ till fast framledningstemperatur, som \"ute: framledning\" i °C, t.ex. \"15: 25, 0: 35, -15: 45\". Interpoleras mot utomhusprognosen så att varje steg får egen framledningstemperatur och COP. Kräver EMHASS 0.19.0 eller nyare; faller tillbaka på framledningstemperatur på äldre versioner.",
             "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också.",
             "control_entity": "Valfritt. Om satt slår integrationen på och av den här för att följa planen, när du aktiverat styrning -- och dess tillstånd fungerar som körsignal när effektsensor saknas. Lämna tomt för att behålla styrningen i egna automationer."
           },
@@ -1887,6 +1891,7 @@
         "invalid_tank_value": "Ange ett giltigt värde; tal måste vara ändliga och inom tillåtet intervall.",
         "invalid_tank_band": "Lägsta vilotemperatur måste vara högst önskad varmvattentemperatur, som måste vara högst maxtemperaturen.",
         "invalid_cop_curve": "Ange minst två par av \"utomhustemperatur: COP\", åtskilda med kommatecken, med COP över 0 och varje temperatur högst en gång, till exempel \"7: 5.2, 0: 4.0, -10: 3.0\".",
+        "invalid_heating_curve": "Ange minst två par av \"utomhustemperatur: framledningstemperatur\" i °C, åtskilda med kommatecken, med framledningstemperatur mellan 20 och 80 °C och varje utomhustemperatur högst en gång, till exempel \"15: 25, 0: 35, -15: 45\".",
         "invalid_heat_pump_value": "Ange ett giltigt värde; tal måste vara ändliga och inom tillåtet intervall.",
         "invalid_heat_pump_band": "Sänkt temperatur får inte överstiga komforttemperaturen, som inte får överstiga högsta temperaturen.",
         "invalid_power_sequence": "Ogiltig effektsekvens eller för kort drifttid.",

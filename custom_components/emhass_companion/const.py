@@ -386,6 +386,8 @@ CONF_WINDOW_AREA: Final = "window_area"
 CONF_SHGC: Final = "shgc"
 # Optional hard ceiling on delivered heat (W thermal); EMHASS thermal_battery max_thermal_power.
 CONF_MAX_THERMAL_POWER: Final = "max_thermal_power"
+# Optional outdoor->supply water temperature curve for per-step supply_temperature (EMHASS 0.19+).
+CONF_HEATING_CURVE: Final = "heating_curve"
 CONF_TANK_VOLUME: Final = "tank_volume_litres"
 # A common domestic hot-water cylinder; only the form's starting value.
 DEFAULT_TANK_VOLUME: Final = 200
@@ -948,6 +950,11 @@ MIN_EMHASS_VERSION_HEAT_TOPOLOGY_EXTEND: Final = "0.18.5"
 # shipped in (PR #1369). Below this the cap is stored but omitted from
 # payloads and reachability checks so they match what EMHASS runs.
 MIN_EMHASS_VERSION_MAX_THERMAL_POWER: Final = "0.19.0"
+
+# The EMHASS release per-step ``supply_temperature`` lists on a
+# ``thermal_battery`` load shipped in (PR #1369). Below this a configured
+# heating curve is stored but omitted so payloads send the scalar fallback.
+MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE: Final = "0.19.0"
 
 # --- Cost and savings ---------------------------------------------------------
 #

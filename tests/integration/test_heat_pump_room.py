@@ -330,3 +330,50 @@ async def test_reconfigure_stores_and_clears_the_max_thermal_power(hass: HomeAss
     )
     assert result["type"] is FlowResultType.ABORT
     assert "max_thermal_power" not in next(iter(_entry.subentries.values())).data
+
+
+async def test_reconfigure_stores_validates_and_clears_heating_curve(hass: HomeAssistant):
+    entry, result = await _start(hass, data=_stored())
+    form = {
+        "name": "House",
+        "temperature_sensor": SENSOR,
+        "thermal_mass_m3": 10,
+        "floor_area_m2": 150,
+        "specific_heating_demand": 100,
+        "supply_temperature": 35,
+    }
+    bad = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**form, "heating_curve": "0: 35", "advanced": {}}
+    )
+    assert bad["type"] is FlowResultType.FORM
+    assert bad["errors"] == {"heating_curve": "invalid_heating_curve"}
+
+    ok = await hass.config_entries.subentries.async_configure(
+        bad["flow_id"], {**form, "heating_curve": "15: 25, 0: 35, -15: 45", "advanced": {}}
+    )
+    assert ok["type"] is FlowResultType.ABORT
+    stored = next(iter(entry.subentries.values())).data
+    assert stored["heating_curve"] == "15: 25, 0: 35, -15: 45"
+
+    _entry, result = await _start(hass, data=stored)
+    cleared = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**form, "advanced": {}}
+    )
+    assert cleared["type"] is FlowResultType.ABORT
+    assert "heating_curve" not in next(iter(_entry.subentries.values())).data
+
+
+async def test_effective_config_gates_heating_curve_by_backend_version(hass: HomeAssistant):
+    coordinator = _coordinator(hass, heating_curve="15: 25, -15: 45")
+    (runtime,) = coordinator.loads.all()
+
+    coordinator.backend_version = "0.18.11"
+    old_cfg = coordinator.effective_thermal_config(runtime, 20.5)
+    assert isinstance(old_cfg, HeatPumpRoomConfig)
+    assert old_cfg.model.heating_curve == ()
+
+    coordinator.backend_version = "0.19.0"
+    new_cfg = coordinator.effective_thermal_config(runtime, 20.5)
+    assert isinstance(new_cfg, HeatPumpRoomConfig)
+    assert new_cfg.model.heating_curve == ((15.0, 25.0), (-15.0, 45.0))
+

@@ -80,6 +80,7 @@ from .const import (
     MIN_EMHASS_VERSION_DEMAND_WINDOW,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FINAL_REWARD,
+    MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
     ML_MIN_HISTORY_DAYS,
     MODE_AUTO,
     PROFILE_KEY_LOAD_SENSOR,
@@ -1470,6 +1471,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 self.backend_version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER
             ):
                 config = config.without_max_thermal_power()
+            if self.backend_version is None or not version_at_least(
+                self.backend_version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE
+            ):
+                config = config.without_heating_curve()
             if not self._outdoor_forecast:
                 return config
             step = timedelta(minutes=self.config.time_step_minutes)

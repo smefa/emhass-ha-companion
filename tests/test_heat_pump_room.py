@@ -481,3 +481,75 @@ def test_payload_gates_max_thermal_power_on_emhass_0_19_0():
         res_old = _run(old)
         assert "max_thermal_power" not in res_old.payload["def_load_config"][0]["thermal_battery"]
         assert any("Maximum heat output" in w and "0.19.0" in w for w in res_old.warnings)
+
+
+def test_parse_heating_curve_valid_and_invalid():
+    from custom_components.emhass_companion.heat_pump_room import parse_heating_curve
+
+    assert parse_heating_curve(None) == ()
+    assert parse_heating_curve(()) == ()
+    assert parse_heating_curve("   ") == ()
+    assert parse_heating_curve("15: 25, 0: 35, -15: 45") == (
+        (15.0, 25.0),
+        (0.0, 35.0),
+        (-15.0, 45.0),
+    )
+
+    for bad in (
+        "0: 35",  # fewer than 2 points
+        "0: 35, 0: 40",  # duplicate outdoor temperature
+        "15: 15, 0: 35",  # supply below 20 °C
+        "15: 25, -15: 85",  # supply above 80 °C
+        "not a curve",
+    ):
+        with pytest.raises(ValueError):
+            parse_heating_curve(bad)
+
+
+def test_heating_curve_interpolates_supply_cop_and_emits_list():
+    curve = ((15.0, 25.0), (0.0, 35.0), (-15.0, 45.0))
+    model = _model(supply_temperature=35.0, heating_curve=curve)
+
+    # Interpolates between points and clamps outside the ends.
+    assert model.supply_temperature_at(20.0) == pytest.approx(25.0)
+    assert model.supply_temperature_at(7.5) == pytest.approx(30.0)
+    assert model.supply_temperature_at(-20.0) == pytest.approx(45.0)
+
+    # Higher supply temp at -15 °C yields a lower Carnot COP than fixed 35 °C.
+    fixed_model = _model(supply_temperature=35.0)
+    assert model.cop(-15.0) < fixed_model.cop(-15.0)
+    assert model.cop(15.0) > fixed_model.cop(15.0)
+
+    room = _room(model=model).with_outdoor_forecast([15.0, 0.0, -15.0, 7.5])
+    entry = room.to_emhass(NOW, STEP, 4)
+    assert entry["supply_temperature"] == [25.0, 35.0, 45.0, 30.0]
+
+    # When constant_cop overrides Carnot, keep scalar supply_temperature.
+    fixed_cop_room = _room(
+        model=_model(supply_temperature=35.0, constant_cop=4.0, heating_curve=curve)
+    ).with_outdoor_forecast([15.0, 0.0, -15.0, 7.5])
+    assert fixed_cop_room.to_emhass(NOW, STEP, 4)["supply_temperature"] == 35.0
+
+
+def test_payload_gates_heating_curve_on_emhass_0_19_0():
+    curve = ((15.0, 25.0), (-15.0, 45.0))
+    load = _load(_room(model=_model(supply_temperature=35.0, heating_curve=curve)))
+
+    def _run(version: str | None):
+        return build_payload(
+            _inputs(loads=(load,), outdoor_temperature=_outdoor(0.0), backend_version=version)
+        )
+
+    res_new = _run("0.19.0")
+    tb_new = res_new.payload["def_load_config"][0]["thermal_battery"]
+    assert isinstance(tb_new["supply_temperature"], list)
+    assert len(tb_new["supply_temperature"]) == 48
+    assert tb_new["supply_temperature"][0] == pytest.approx(35.0)
+    assert not any("Heating curve" in w for w in res_new.warnings)
+
+    for old in ("0.18.11", None):
+        res_old = _run(old)
+        tb_old = res_old.payload["def_load_config"][0]["thermal_battery"]
+        assert tb_old["supply_temperature"] == 35.0
+        assert any("Heating curve" in w and "0.19.0" in w for w in res_old.warnings)
+
