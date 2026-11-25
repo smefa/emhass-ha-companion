@@ -1180,9 +1180,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         self.async_update_listeners()
         await self.async_request_settings_refresh()
 
-    async def async_set_battery_reserve(
-        self, reserve: battery_reserve.BatteryReserve
-    ) -> None:
+    async def async_set_battery_reserve(self, reserve: battery_reserve.BatteryReserve) -> None:
         """Store a battery reserve window, republish, and trigger a replan."""
         self.battery_reserve = reserve
         await self._reserve_store.async_save(reserve.to_json())

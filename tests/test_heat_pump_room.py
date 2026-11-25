@@ -573,4 +573,3 @@ def test_payload_gates_heating_curve_on_emhass_0_19_0():
         tb_old = res_old.payload["def_load_config"][0]["thermal_battery"]
         assert tb_old["supply_temperature"] == 35.0
         assert any("Heating curve" in w and "0.19.0" in w for w in res_old.warnings)
-

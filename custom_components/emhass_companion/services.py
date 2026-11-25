@@ -366,9 +366,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         _set_battery_reserve,
         schema=SET_BATTERY_RESERVE_SCHEMA,
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_CLEAR_BATTERY_RESERVE, _clear_battery_reserve
-    )
+    hass.services.async_register(DOMAIN, SERVICE_CLEAR_BATTERY_RESERVE, _clear_battery_reserve)
     hass.services.async_register(
         DOMAIN,
         SERVICE_SET_HOT_WATER_PLAN,
