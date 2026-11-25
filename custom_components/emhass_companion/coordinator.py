@@ -29,7 +29,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 from packaging.version import InvalidVersion, Version
 
-from . import snow_cover
+from . import battery_reserve, snow_cover
 from .api import (
     EmhassAuthConfigurationError,
     EmhassAuthError,
@@ -80,6 +80,7 @@ from .const import (
     MIN_EMHASS_VERSION_DEMAND_WINDOW,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FINAL_REWARD,
+    MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
     ML_MIN_HISTORY_DAYS,
     MODE_AUTO,
@@ -168,6 +169,7 @@ _ML_STORE_VERSION = 1
 _SOC_DAY_STORE_VERSION = 1
 _SNOW_STORE_VERSION = 1
 _SNOW_SAVE_DELAY = 30
+_RESERVE_STORE_VERSION = 1
 _SETTINGS_REFRESH_DELAY = 3
 
 # How long the coordinator keeps building the load forecast itself after a run
@@ -632,6 +634,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         self._snow_store: Store[dict[str, Any]] = Store(
             hass, _SNOW_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_snow_cover"
         )
+        # Temporary battery SoC floor (EMHASS 0.19.0+ ``soc_floor``). Persisted
+        # so a scheduled storm-prep reserve survives a Home Assistant restart.
+        self.battery_reserve: battery_reserve.BatteryReserve | None = None
+        self._reserve_store: Store[dict[str, Any]] = Store(
+            hass, _RESERVE_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_battery_reserve"
+        )
 
     # -- surplus --------------------------------------------------------------
 
@@ -780,6 +788,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         """
         return self.backend_version is not None and version_at_least(
             self.backend_version, MIN_EMHASS_VERSION_SOC_FINAL_REWARD
+        )
+
+    @property
+    def soc_floor_supported(self) -> bool:
+        """Whether the backend accepts per-step ``soc_floor`` (EMHASS 0.19.0+)."""
+        return self.backend_version is not None and version_at_least(
+            self.backend_version, MIN_EMHASS_VERSION_SOC_FLOOR
         )
 
     @property
@@ -1081,6 +1096,43 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         """Apply the ``set_snow_cover`` action and republish at once."""
         self.snow_cover = snow_cover.set_mode(self.snow_cover, mode, dt_util.utcnow())
         self._save_snow_cover()
+        self.async_update_listeners()
+
+    async def async_load_battery_reserve(self) -> None:
+        """Restore a persisted battery reserve, discarding it if already expired."""
+        try:
+            stored = await self._reserve_store.async_load()
+        except Exception:  # a damaged store must not block setup
+            _LOGGER.debug("Could not load the battery reserve state", exc_info=True)
+            return
+        loaded = battery_reserve.from_json(stored)
+        if loaded is not None and loaded.is_expired(dt_util.utcnow()):
+            loaded = None
+        self.battery_reserve = loaded
+
+    def active_battery_reserve(
+        self, now: datetime | None = None
+    ) -> battery_reserve.BatteryReserve | None:
+        """Return the current or scheduled reserve, or ``None`` if absent/expired."""
+        reserve = self.battery_reserve
+        if reserve is None:
+            return None
+        if reserve.is_expired(now or dt_util.utcnow()):
+            return None
+        return reserve
+
+    async def async_set_battery_reserve(
+        self, reserve: battery_reserve.BatteryReserve
+    ) -> None:
+        """Store a battery reserve window and republish entities immediately."""
+        self.battery_reserve = reserve
+        await self._reserve_store.async_save(reserve.to_json())
+        self.async_update_listeners()
+
+    async def async_clear_battery_reserve(self) -> None:
+        """Clear any scheduled or active battery reserve and republish."""
+        self.battery_reserve = None
+        await self._reserve_store.async_save({})
         self.async_update_listeners()
 
     def _weather_entity(self) -> str | None:
@@ -2519,6 +2571,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             ),
             send_soc_final_reward=self.soc_final_reward_supported,
             solver_settings=config.solver,
+            battery_reserve=self.active_battery_reserve(now),
         )
         try:
             built = build_payload(inputs)

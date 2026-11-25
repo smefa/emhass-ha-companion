@@ -1077,6 +1077,14 @@
       "network_tariff_band": {
         "name": "Nättariffskikt"
       },
+      "battery_reserve": {
+        "name": "Batterireserv",
+        "state": {
+          "off": "Av",
+          "scheduled": "Schemalagd",
+          "active": "Aktiv"
+        }
+      },
       "network_tariff_status": {
         "name": "Nätavgiftsstatus",
         "state": {
@@ -1494,6 +1502,32 @@
           "description": "covered, clear eller auto."
         }
       }
+    },
+    "set_battery_reserve": {
+      "name": "Ange batterireserv",
+      "description": "Be EMHASS 0.19.0+ att hålla batteriet på eller över en lägsta laddningsnivå under ett tidsfönster (till exempel inför en storm). En framtida starttid låter EMHASS ladda billigt i förväg.",
+      "fields": {
+        "target_soc": {
+          "name": "Målnivå (SoC)",
+          "description": "Lägsta laddningsnivå (%) att hålla under tidsfönstret."
+        },
+        "start_time": {
+          "name": "Starttid",
+          "description": "När reservfönstret börjar. Lämna tomt för att börja hålla nivån direkt."
+        },
+        "end_time": {
+          "name": "Sluttid",
+          "description": "När reservfönstret slutar och vanlig optimering återupptas."
+        },
+        "reason": {
+          "name": "Anledning",
+          "description": "Valfri anteckning som visas på reservsensorn och dashboardkortet."
+        }
+      }
+    },
+    "clear_battery_reserve": {
+      "name": "Rensa batterireserv",
+      "description": "Avbryt aktiv eller schemalagd batterireserv och återgå till vanlig optimering."
     },
     "set_hot_water_plan": {
       "name": "Ange varmvattenplan",
