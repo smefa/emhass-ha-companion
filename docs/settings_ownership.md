@@ -154,10 +154,11 @@ reload. Nothing is read from or written to backend files.
 
 ## Compatibility and explicit clearing
 
-The minimum supported baseline is EMHASS **0.17.9**. Unknown, missing or invalid
-versions receive only this known capability set. Below-baseline versions are
-already rejected at integration setup. New optional fields are omitted on older
-or unknown versions, including custom-profile contributions to those fields.
+Companion requires EMHASS **0.18.9** or newer for new connections. Existing
+entries with a reported older version show an upgrade repair. For unknown,
+missing or invalid versions, Companion uses the EMHASS 0.17.9 capability set
+when resolving settings. Optional fields are gated by the reported version,
+including custom-profile contributions to those fields.
 
 | First supported release | Runtime field | Default / clearing policy |
 | --- | --- | --- |

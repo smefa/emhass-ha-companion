@@ -72,7 +72,7 @@ def test_fixed_cop_is_sent_as_efficiency_and_demand_still_follows_outdoor():
     room = _room(model=_model(constant_cop=4.2)).with_outdoor_forecast([-5.0] * 48)
     entry = room.to_emhass(NOW, STEP, 48)
     assert entry["efficiency"] == 4.2
-    assert entry["u_value"] == _model().demand_keys()["u_value"]
+    assert entry["specific_heating_demand"] == _model().specific_heating_demand
     assert "efficiency" not in _room().with_outdoor_forecast([0.0] * 48).to_emhass(NOW, STEP, 48)
 
 
@@ -102,16 +102,14 @@ def test_from_data_reads_the_optional_cop_keys_and_blank_means_unset():
 def test_no_window_area_sends_no_solar_keys():
     for model in (_model(), _model(window_area_m2=0.0, shgc=0.5)):
         entry = _room(model=model).with_outdoor_forecast([0.0] * 48).to_emhass(NOW, STEP, 48)
-        assert "window_area" not in entry
-        assert "shgc" not in entry
+        assert "solar_absorption_area" not in entry
+        assert "solar_absorption_factor" not in entry
 
 
 def test_window_area_sends_solar_gain_keys():
     model = _model(window_area_m2=18.5, shgc=0.45)
     entry = _room(model=model).with_outdoor_forecast([0.0] * 48).to_emhass(NOW, STEP, 48)
-    assert (entry["window_area"], entry["shgc"]) == (18.5, 0.45)
-    # The physics demand keys EMHASS needs for solar gain are already there.
-    assert {"u_value", "envelope_area", "ventilation_rate", "heated_volume"} <= entry.keys()
+    assert (entry["solar_absorption_area"], entry["solar_absorption_factor"]) == (18.5, 0.45)
 
 
 @pytest.mark.parametrize(
@@ -203,25 +201,19 @@ def test_to_emhass_sends_the_thermal_battery_model():
     assert "heating_rate" not in entry
 
 
-@pytest.mark.parametrize("outdoor", [-2.5, 0.0, 17.9, 18.0, 25.0])
-def test_demand_keys_match_the_degree_day_demand(outdoor):
-    """Temporary EMHASS 0.18.8 workaround: the physics keys stand in for the
-    degree-day ones, so EMHASS's cache-hit refresh does not zero the demand."""
-    model = _model(base_temperature=18.0, annual_reference_hdd=3300.0, specific_heating_demand=57.9)
-    keys = model.demand_keys()
-    assert "specific_heating_demand" not in keys
-    assert "area" not in keys
-    # EMHASS calculate_thermal_balance_physics, heating, one 60-minute step.
-    kw = (
-        keys["u_value"] * keys["envelope_area"] / 1000
-        + keys["ventilation_rate"] * keys["heated_volume"] * 1.2 * 1.005 / 3600
-    ) * max(keys["indoor_target_temperature"] - outdoor, 0.0)
-    assert kw == pytest.approx(model.demand_kwh(outdoor, 1.0))
-
-
-def test_to_emhass_carries_the_demand_keys():
-    entry = _room().with_outdoor_forecast([0.0] * 48).to_emhass(NOW, STEP, 48)
-    assert {k: entry[k] for k in _model().demand_keys()} == _model().demand_keys()
+def test_to_emhass_carries_native_degree_day_fields():
+    model = _model(base_temperature=17.0, annual_reference_hdd=3300.0)
+    entry = _room(model=model).with_outdoor_forecast([0.0] * 48).to_emhass(NOW, STEP, 48)
+    assert {
+        key: entry[key]
+        for key in ("specific_heating_demand", "area", "base_temperature", "annual_reference_hdd")
+    } == {
+        "specific_heating_demand": 100.0,
+        "area": 150.0,
+        "base_temperature": 17.0,
+        "annual_reference_hdd": 3300.0,
+    }
+    assert not {"u_value", "envelope_area", "ventilation_rate", "heated_volume"} & entry.keys()
 
 
 def test_no_inertia_and_no_reading_leave_the_keys_out():
@@ -284,7 +276,7 @@ def _inputs(**overrides) -> PayloadInputs:
         "battery": BatteryConfig(),
         "grid": GridConfig(),
         "hybrid_inverter": HybridInverterConfig(),
-        "backend_version": "0.18.8",
+        "backend_version": "0.18.9",
     }
     return PayloadInputs(**{**defaults, **overrides})
 
@@ -308,6 +300,12 @@ def test_payload_sends_a_thermal_battery_entry():
     assert set(entry) == {"thermal_battery"}
     assert entry["thermal_battery"]["volume"] == 10.0
     assert "outdoor_temperature_forecast" in payload
+
+
+@pytest.mark.parametrize("version", ["0.18.8", None])
+def test_payload_rejects_heat_pumps_without_a_supported_backend(version):
+    with pytest.raises(PayloadError, match=r"heat pump room planning requires EMHASS 0\.18\.9"):
+        build_payload(_inputs(loads=[_load(_room())], backend_version=version))
 
 
 @pytest.mark.usefixtures("stockholm_timezone")
@@ -498,7 +496,7 @@ def test_payload_gates_max_thermal_power_on_emhass_0_19_0():
     assert res_new.payload["def_load_config"][0]["thermal_battery"]["max_thermal_power"] == 3000.0
     assert not any("Maximum heat output" in w for w in res_new.warnings)
 
-    for old in ("0.18.11", None):
+    for old in ("0.18.9", "0.18.11"):
         res_old = _run(old)
         assert "max_thermal_power" not in res_old.payload["def_load_config"][0]["thermal_battery"]
         assert any("Maximum heat output" in w and "0.19.0" in w for w in res_old.warnings)
@@ -568,7 +566,7 @@ def test_payload_gates_heating_curve_on_emhass_0_19_0():
     assert tb_new["supply_temperature"][0] == pytest.approx(35.0)
     assert not any("Heating curve" in w for w in res_new.warnings)
 
-    for old in ("0.18.11", None):
+    for old in ("0.18.9", "0.18.11"):
         res_old = _run(old)
         tb_old = res_old.payload["def_load_config"][0]["thermal_battery"]
         assert tb_old["supply_temperature"] == 35.0

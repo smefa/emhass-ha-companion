@@ -438,7 +438,7 @@
     "error": {
       "cannot_connect": "Kunde inte nå EMHASS på den adressen. Kontrollera att det körs och att adress och port stämmer.",
       "unknown_version": "Ansluten, men EMHASS rapporterade ingen version. Det är förmodligen för gammalt.",
-      "version_too_old": "Denna EMHASS är för gammal. Version {min_version} eller senare krävs, eftersom integrationen läser planen via det JSON-API som infördes i den versionen.",
+      "version_too_old": "Denna EMHASS är för gammal. Version {min_version} eller senare krävs.",
       "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
@@ -1309,7 +1309,7 @@
   "issues": {
     "emhass_version_unsupported": {
       "title": "EMHASS är för gammalt",
-      "description": "EMHASS Companion kräver version {required} eller senare, men version {installed} är installerad. Planen läses via det JSON-API som infördes i {required}. Uppdatera EMHASS-tillägget eller containern och läs sedan om den här integrationen."
+      "description": "EMHASS Companion kräver version {required} eller senare, men version {installed} är installerad. Uppdatera EMHASS-tillägget eller containern och läs sedan om den här integrationen."
     },
     "invalid_profile": {
       "title": "{count} datakällsprofil(er) kunde inte läsas in",

@@ -69,9 +69,9 @@ for step-by-step setup.
 | Base temperature (*Advanced*) | `base_temperature` | Default 18 °C. Degree-day demand is zero above it. |
 | Annual heating degree days (*Advanced*) | `annual_reference_hdd` | Default 3000. |
 | Thermal inertia (*Advanced*, h) | `thermal_inertia_time_constant` | Default 0, and then omitted. |
-| Window area (*Advanced*, m²) | `window_area` | Optional passive solar gain. Effective glazing area, mainly south, east and west windows. EMHASS subtracts `window_area × shgc × GHI` from the heat demand. Empty or 0 sends nothing. |
+| Window area (*Advanced*, m²) | `solar_absorption_area` | Optional passive solar gain. Effective glazing area, mainly south, east and west windows. EMHASS subtracts `window_area × shgc × GHI` from the thermal balance. Gains above heat demand can warm the room. Empty or 0 sends nothing. |
 | Maximum heat output (*Advanced*, W) | `max_thermal_power` | Optional ceiling on delivered **heat** (thermal W, not electrical): EMHASS holds `COP × electrical power` at or below it. A binding cap lowers the ON power to `cap / COP`; a step where that is below the minimum power gets no heat. The comfort-floor reachability check applies the same cap. Empty sends nothing. **Requires EMHASS 0.19.0 or newer; omitted on older versions.** Flow-based estimate: `1.163 × m³/h × ΔT` gives kW, × 1000 for W. |
-| Solar heat gain coefficient (*Advanced*) | `shgc` | Default 0.6, 0–1. Sent only with a window area. |
+| Solar heat gain coefficient (*Advanced*) | `solar_absorption_factor` | Default 0.6, 0–1. Sent only with a window area. |
 
 **Solar gain needs irradiance.** EMHASS gets the solar irradiance (GHI, on a
 horizontal surface) from its own Open-Meteo fetch, using the latitude and
@@ -82,14 +82,6 @@ irradiance on the window, so treat the window area as an effective figure to
 tune, not a measured one.
 
 EMHASS's fixed `thermal_loss` of 0.045 kW is left at its default.
-
-**Temporary workaround (EMHASS 0.18.8).** EMHASS drops the degree-day demand on
-warm-started solves and plans with no heat demand, so the heat pump would be
-switched off for the day. The request therefore carries the same demand as
-EMHASS's physics keys (`u_value`, `envelope_area`, `ventilation_rate`,
-`heated_volume`, `indoor_target_temperature`) in place of `specific_heating_demand`,
-`area`, `base_temperature` and `annual_reference_hdd`. The numbers are
-equivalent. Remove `HeatPumpModel.demand_keys` once EMHASS fixes this.
 
 **Ownership.** Power, the band and the comfort times are seeded and then owned
 by device entities, like any thermal load. The house and heat pump settings
@@ -114,7 +106,8 @@ first step is never changed.
 update with a message naming the load. A disabled load is parked like any
 other and its settings are not checked.
 
-Requires EMHASS **0.18.8 or newer**, the version this model was built against.
+Requires EMHASS **0.18.9 or newer**. An enabled heat pump room stops
+planning if the backend reports an older version or gives no version.
 
 ## Water tank (immersion heater)
 
@@ -229,7 +222,7 @@ endpoints use their first occurrence; missing endpoints
 advance to the first valid local time. If both endpoints collapse onto that instant,
 the energy is allocated to its containing interval once.
 
-Water tanks require a known **EMHASS 0.18.8 or newer** backend. They use
+Water-tank planning requires EMHASS to report its version. They use
 `thermal_battery` with water properties, the heater COP as efficiency (1 for an immersion element), standing losses
 and a full-horizon draw-off profile (including explicit zeros for standby-only).
 An immersion-only installation does not need an outdoor-temperature forecast for
