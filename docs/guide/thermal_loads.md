@@ -43,7 +43,11 @@ load*.
   attribute as the outdoor temperature source. Leave it empty to ignore it.
   Heating only.
 - **Running sensor** — optional; tells the optimiser whether the load is
-  actually running.
+  actually running. With a **Response delay** of at least one optimisation
+  step, its recent history also tells the optimiser how much heat is already
+  on its way to the room, so a room that has just been heating is not planned
+  as if it were cooling through the delay. Use a sensor that measures the room
+  heating only: a heat pump total that includes hot water overstates it.
 - **Control entity** — optional; if set, the integration switches this on
   and off to follow the plan, once you turn control on.
 
@@ -304,5 +308,8 @@ Start with the defaults and adjust from what you observe:
   too low.
 - Comfort **missed** at the start of the window → heating rate too
   optimistic, or the response delay is real and set to 0.
+- Runs come back **infeasible** while the room sits just above its minimum,
+  with a response delay set → add a **Running sensor** that measures the room
+  heating's power, so the optimiser knows about heat already on its way.
 - The plan never pre-heats → widen the gap between comfort and maximum
   temperature; that gap is what it has to play with.

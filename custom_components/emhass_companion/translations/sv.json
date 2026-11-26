@@ -1674,7 +1674,7 @@
           "data_description": {
             "temperature_sensor": "Rummet (eller tanken) som temperaturerna nedan gäller. Rekommenderas starkt: utan den utgår varje plan från en gissad temperatur i stället för den verkliga.",
             "sense": "Om lasten höjer temperaturen när den kör (värmepump, elpatron, varmvatten) eller sänker den (luftkonditionering).",
-            "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också.",
+            "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också. Med en svarsfördröjning visar dess senaste historik också optimeraren hur mycket värme som redan är på väg till rummet, så mät bara rumsuppvärmningens effekt, inte varmvatten.",
             "control_entity": "Valfritt. Om satt slår integrationen på och av den här för att följa planen, när du aktiverat styrning -- och dess tillstånd fungerar som körsignal när effektsensor saknas. Lämna tomt för att behålla styrningen i egna automationer.",
             "cop_curve": "Valfritt. För en värmepump vars verkningsgrad sjunker i kylan: par av utomhustemperatur och COP, till exempel \"7: 5.2, 0: 4.0, -10: 3.0\". Uppvärmningshastigheten gäller vid första paret och sänks efter prognosens kallaste timme, så att köldperioder får fler värmetimmar. Kräver en väderentitet som temperaturkälla. Lämna tomt för att ignorera. Endast uppvärmning."
           }
@@ -1703,7 +1703,7 @@
             "max_temperature": "Ett hårt tak som gäller hela tiden. Utrymmet mellan komforttemperaturen och taket är det lager optimeringen spelar med -- lite extra värme medan elen är billig.",
             "comfort_start": "När komforttemperaturen börjar gälla varje dag.",
             "comfort_end": "När den slutar och sänkningen tar över. Får vara tidigare än starttiden, för ett fönster över midnatt.",
-            "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också.",
+            "power_sensor": "Valfritt. Talar om för optimeringen om lasten faktiskt är igång. En effektsensor ger mest detalj (alla enheter räknas om till watt automatiskt); en enkel på/av-binärsensor fungerar också. Med en svarsfördröjning visar dess senaste historik också optimeraren hur mycket värme som redan är på väg till rummet, så mät bara rumsuppvärmningens effekt, inte varmvatten.",
             "control_entity": "Valfritt. Om satt slår integrationen på och av den här för att följa planen, när du aktiverat styrning -- och dess tillstånd fungerar som körsignal när effektsensor saknas. Lämna tomt för att behålla styrningen i egna automationer."
           },
           "sections": {

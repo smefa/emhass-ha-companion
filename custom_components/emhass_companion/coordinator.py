@@ -150,7 +150,7 @@ from .terminal import (
 from .terminal import (
     LOOKAHEAD as END_SOC_LOOKAHEAD,
 )
-from .thermal import ThermalConfig
+from .thermal import ThermalConfig, step_average_power
 from .util import schema_major, version_at_least
 from .water_tank import TankShortfall, WaterTankConfig
 
@@ -1557,6 +1557,82 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         return projected
 
+    async def _with_prior_heat(
+        self, loads: list[DeferrableLoad], now: datetime
+    ) -> list[DeferrableLoad]:
+        """Give each lagged room the heat it already has in flight.
+
+        With ``thermal_inertia`` of L steps, EMHASS's first L temperatures come
+        only from the start temperature, cooling and ``prior_heat`` -- the
+        load's average electrical input over each of the L steps before row
+        zero, oldest first. Without it a room that has been heating looks as if
+        it had been off, and a floor just above the start temperature becomes
+        infeasible at the first step EMHASS holds. Read from the load's own
+        power sensor history, since EMHASS asks for what the device drew, not
+        what a previous plan intended. A load without a power sensor, or whose
+        history cannot be read, is sent without it, as before.
+        """
+        step = timedelta(minutes=self.config.time_step_minutes)
+        row_zero = row_zero_start(now, step, self._row_zero_mode)
+        runtimes = {load.subentry_id: load for load in self.loads.all()}
+        result = []
+        for load in loads:
+            thermal = load.thermal
+            runtime = runtimes.get(load.subentry_id)
+            lag = thermal.lag_steps(step) if isinstance(thermal, ThermalConfig) else 0
+            if (
+                lag
+                and load.wants_to_run
+                and runtime is not None
+                and runtime.power_sensor
+                and (prior := await self._recorded_step_power(runtime, row_zero, step, lag, now))
+                is not None
+            ):
+                load = replace(load, thermal=replace(thermal, prior_heat=prior))
+            result.append(load)
+        return result
+
+    async def _recorded_step_power(
+        self,
+        load: DeferrableRuntime,
+        row_zero: datetime,
+        step: timedelta,
+        lag: int,
+        now: datetime,
+    ) -> tuple[float, ...] | None:
+        """``load``'s mean measured power over each of the ``lag`` steps before row zero."""
+        entity_id = load.power_sensor
+        if entity_id is None:
+            return None
+        starts = [row_zero - step * (lag - index) for index in range(lag)]
+        try:
+            instance = get_instance(self.hass)
+        except (KeyError, RuntimeError):
+            return None
+
+        def read() -> tuple[float, ...]:
+            found = history.state_changes_during_period(
+                self.hass,
+                dt_util.as_utc(starts[0]),
+                dt_util.as_utc(max(now, starts[0])),
+                entity_id,
+                False,  # no_attributes -- the unit decides W or kW
+                False,  # descending
+                None,  # limit
+                True,  # include_start_time_state
+            )
+            readings = [
+                (state.last_changed, load.state_to_power(state))
+                for state in found.get(entity_id, [])
+            ]
+            return step_average_power(readings, starts, step)
+
+        try:
+            return await instance.async_add_executor_job(read)
+        except Exception:  # a history probe must never break a run
+            _LOGGER.debug("Could not read power history for %s", entity_id, exc_info=True)
+            return None
+
     def _water_tank_backend_error(self) -> str | None:
         try:
             supported = Version(self.backend_version or "") >= Version("0.18.8")
@@ -2604,6 +2680,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                     power_limits.pop(key, None)
                     unavailable[key] = f"cannot read allowed times: {err}"
 
+        loads = self.deferrable_loads(now)
+        if action == ACTION_MPC:
+            loads = await self._with_prior_heat(loads, now)
         inputs = PayloadInputs(
             load_availability=availability,
             load_power_limits=power_limits,
@@ -2627,7 +2706,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             battery=config.battery,
             grid=config.grid,
             hybrid_inverter=config.hybrid_inverter,
-            loads=self.deferrable_loads(now),
+            loads=loads,
             load_groups=self.load_groups(),
             pv=pv or None,
             load=load or None,

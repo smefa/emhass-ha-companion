@@ -1674,7 +1674,7 @@
           "data_description": {
             "temperature_sensor": "The room (or tank) the temperatures below apply to. Strongly recommended: without it, every plan starts from a guessed temperature instead of the actual one.",
             "sense": "Whether running this load raises the temperature (a heat pump, a heater, hot water) or lowers it (an air conditioner).",
-            "power_sensor": "Optional. Tells the optimiser whether this load is actually running. A power sensor gives the most detail (any unit is converted to watts automatically); a plain on/off binary_sensor works too.",
+            "power_sensor": "Optional. Tells the optimiser whether this load is actually running. A power sensor gives the most detail (any unit is converted to watts automatically); a plain on/off binary_sensor works too. With a response delay, its recent history also tells the optimiser how much heat is already on its way to the room, so measure the room heating's power only, not hot water.",
             "control_entity": "Optional. If set, the integration switches this on and off to follow the plan, once you enable control -- and its state doubles as the running signal when there is no power sensor. Leave empty to keep control in your own automations.",
             "cop_curve": "Optional. For a heat pump whose efficiency falls in the cold: pairs of outdoor temperature and COP, such as \"7: 5.2, 0: 4.0, -10: 3.0\". The heating rate is taken as measured at the first pair and is lowered to match the coldest hour of the forecast, so cold spells get more heating hours. Needs a weather entity as the temperature source. Leave empty to ignore. Heating only."
           }
@@ -1703,7 +1703,7 @@
             "max_temperature": "A hard ceiling that applies at all times. The gap between the comfort temperature and this ceiling is the storage the optimiser plays with -- heating a little extra while electricity is cheap.",
             "comfort_start": "When the comfort temperature starts applying each day.",
             "comfort_end": "When it stops and the setback takes over. May be earlier than the start time, for a window that crosses midnight.",
-            "power_sensor": "Optional. Tells the optimiser whether this load is actually running. A power sensor gives the most detail (any unit is converted to watts automatically); a plain on/off binary_sensor works too.",
+            "power_sensor": "Optional. Tells the optimiser whether this load is actually running. A power sensor gives the most detail (any unit is converted to watts automatically); a plain on/off binary_sensor works too. With a response delay, its recent history also tells the optimiser how much heat is already on its way to the room, so measure the room heating's power only, not hot water.",
             "control_entity": "Optional. If set, the integration switches this on and off to follow the plan, once you enable control -- and its state doubles as the running signal when there is no power sensor. Leave empty to keep control in your own automations."
           },
           "sections": {
