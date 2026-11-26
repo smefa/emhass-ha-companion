@@ -30,7 +30,7 @@ separate button from *Add deferrable load*, with its own questions:
 | Heat loss rate | Degrees lost per hour, per degree of difference to outdoors (EMHASS's `cooling_constant`). |
 | Response delay | Lag between switching on and the temperature responding (EMHASS's `thermal_inertia`) — an hour or more for underfloor heating in concrete, 0 for a radiator or fan. |
 | Heat pump COP curve | Optional, under *Advanced settings*. Outdoor temperature and COP pairs, such as `7: 5.2, 0: 4.0, -10: 3.0`; the first pair is where the heating rate was measured. Each request scales the heating rate by the lowest COP over the forecast horizon divided by the first pair's COP, capped at 1. Heating only; needs a forecast the Companion reads itself (not EMHASS built-in). |
-| Running sensor / control entity | Same as an ordinary deferrable load. |
+| Running sensor / control entity | Same as an ordinary deferrable load. With a response delay of at least one optimisation step, MPC runs also send EMHASS `prior_heat`: the running sensor's recorded average power for each delayed step before the plan starts, oldest first. That tells EMHASS about heat already on its way, so a room that has been heating is not modelled as cooling through the delay. Use a sensor that measures room heating only; a heat pump total that includes hot water overstates it. Without a running sensor, `prior_heat` is omitted. |
 
 Like an ordinary load, the answers only *seed* the load: from the moment it
 exists, every optimiser-facing value (the comfort band, the window, the

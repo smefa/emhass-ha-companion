@@ -1496,6 +1496,7 @@ class DeferrableRuntime:
             comfort_end=self.comfort_end,
             current_temperature=current_temperature,
             cop_curve=self.cop_curve,
+            nominal_power_w=self.nominal_power_w,
         )
 
     def to_load(
