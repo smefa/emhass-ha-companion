@@ -120,7 +120,8 @@ that works, or if the load cools.
   **EMHASS built-in (Open-Meteo)** is not enough, because the Companion needs
   the forecast itself. Without one, no plan is made and the error names the
   load.
-- EMHASS **0.18.8 or newer**.
+- EMHASS **0.18.9 or newer**. If the backend reports an older version or
+  gives no version, planning fails with an error naming the heat pump room.
 - A rough idea of the house's yearly heat demand. An energy certificate, or
   last year's delivered heat divided by the heated floor area, is a good
   start. Delivered heat is not the electricity bought: multiply the heat
@@ -280,8 +281,8 @@ schedule unattended. A single sensor cannot describe a stratified tank perfectly
 and unexpected draws can still exhaust the hot water. Estimated consumption is
 not automatically learned from temperature changes.
 
-The tank model needs a known EMHASS **0.18.8 or newer**, but no outdoor forecast
-for immersion heating. Other forecast profiles keep their own requirements.
+Tank planning requires EMHASS to report its version. Immersion heating can
+run without an outdoor forecast. Other forecast profiles keep their own requirements.
 Windows follow local time and may cross midnight. Equal consumption endpoints
 mean a full day. Daily energy is conserved through daylight-saving changes;
 partial horizons receive only their overlapping share. Pre-heating ramps use actual

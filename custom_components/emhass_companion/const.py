@@ -16,10 +16,8 @@ NETWORK_TARIFF_DOCS_URL: Final = (
 
 # --- EMHASS backend contract -------------------------------------------------
 
-# Minimum EMHASS version. 0.17.9 introduced GET /api/v1/plan, /api/v1/last-run and
-# /healthz, which this integration depends on: we read the plan as JSON instead of
-# using EMHASS's publish-data machinery. Below this, there is no supported path.
-MIN_EMHASS_VERSION: Final = "0.17.9"
+# 0.18.9 fixes degree-day heating demand when reusing a cached problem (EMHASS #1321).
+MIN_EMHASS_VERSION: Final = "0.18.9"
 
 # We pin to major 1 of the plan output schema (docs/plan_output_schema.md). A major
 # bump means a column was renamed/removed or a unit/sign convention changed, so

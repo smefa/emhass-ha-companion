@@ -24,6 +24,7 @@ from .const import (
     BATTERY_LOCKOUT_SELF_CONSUMPTION_BIGM,
     COST_FUN_SELF_CONSUMPTION,
     DEFAULT_COST_FUN,
+    MIN_EMHASS_VERSION,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
@@ -42,6 +43,7 @@ from .models import (
     row_zero_start,
 )
 from .thermal import SENSE_HEAT, ThermalConfig, build_def_load_config
+from .util import version_at_least
 from .water_tank import TankShortfall, WaterTankConfig, _resolve_endpoint
 
 _LOGGER = logging.getLogger(__name__)
@@ -1604,24 +1606,18 @@ def _thermal_settings(inputs: PayloadInputs, step: timedelta, load_count: int) -
 def _max_thermal_power_supported(version: str | None) -> bool:
     if not version:
         return False
-    from .util import version_at_least
-
     return version_at_least(version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER)
 
 
 def _supply_temperature_profile_supported(version: str | None) -> bool:
     if not version:
         return False
-    from .util import version_at_least
-
     return version_at_least(version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE)
 
 
 def _soc_floor_supported(version: str | None) -> bool:
     if not version:
         return False
-    from .util import version_at_least
-
     return version_at_least(version, MIN_EMHASS_VERSION_SOC_FLOOR)
 
 
@@ -1641,6 +1637,13 @@ def _with_outdoor_forecast(
     series to read.
     """
     if isinstance(thermal, HeatPumpRoomConfig):
+        if not inputs.backend_version or not version_at_least(
+            inputs.backend_version, MIN_EMHASS_VERSION
+        ):
+            raise PayloadError(
+                f"{name}: heat pump room planning requires EMHASS {MIN_EMHASS_VERSION} "
+                "or newer with a reported version. Upgrade EMHASS and reload."
+            )
         if not _max_thermal_power_supported(inputs.backend_version):
             thermal = thermal.without_max_thermal_power()
         if not _supply_temperature_profile_supported(inputs.backend_version):
@@ -1800,8 +1803,6 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
 
 
 def _sequence_version_supported(version: str) -> bool:
-    from .util import version_at_least
-
     return version_at_least(version, "0.18.8")
 
 
@@ -2064,8 +2065,6 @@ def _deferrable_settings(
 
     masks = None
     if inputs.load_availability:
-        from .util import version_at_least
-
         if inputs.action != ACTION_MPC or not version_at_least(
             inputs.backend_version or "", "0.18.9"
         ):

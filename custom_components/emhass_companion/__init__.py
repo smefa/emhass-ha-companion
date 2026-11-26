@@ -572,7 +572,7 @@ def _integration_version(hass: HomeAssistant) -> str:
 
 
 def _check_version(hass: HomeAssistant, version: str | None) -> None:
-    """Raise a repair if EMHASS predates the JSON plan API this relies on."""
+    """Raise a repair if EMHASS reports a version below the supported minimum."""
     if version and not version_at_least(version, MIN_EMHASS_VERSION):
         ir.async_create_issue(
             hass,
