@@ -1203,13 +1203,18 @@ INFEASIBLE_CAUSE_CODES: Final = frozenset(
 # A run that errored outright (EMHASS unreachable, rejected the request, or
 # raised internally) rather than merely failing to find a feasible plan.
 ISSUE_RUN_FAILED: Final = "run_failed"
-# EMHASS reports these as a healthy run, but the plan is a fallback: an
-# "Optimal (Incumbent)" is a time-limited solve's best feasible plan, and an
-# "Optimal (Relaxed)" is one found with the on/off decisions dropped. The
-# coordinator flags them and the executor does not act on them until a full
-# solve arrives.
-DEGRADED_OPTIM_STATUSES: Final = frozenset({"Optimal (Incumbent)", "Optimal (Relaxed)"})
+# EMHASS reports these as a healthy run, but the plan is a fallback:
+# "Optimal (Relaxed)" is one found with the on/off decisions dropped, so it
+# may not be a schedule the loads can follow. The coordinator flags it and the
+# executor does not act on it until a full solve arrives.
+DEGRADED_OPTIM_STATUSES: Final = frozenset({"Optimal (Relaxed)"})
 ISSUE_PLAN_DEGRADED: Final = "plan_degraded"
+# "Optimal (Incumbent)": the solver hit lp_solver_timeout holding a plan that
+# meets every constraint, on/off decisions included, but is not proven within
+# lp_solver_mip_rel_gap of the cheapest. It is followed; the repair only says
+# the time limit was reached.
+TIME_LIMITED_OPTIM_STATUS: Final = "Optimal (Incumbent)"
+ISSUE_PLAN_TIME_LIMITED: Final = "plan_time_limited"
 # End SOC's Optimized mode has little or no PV forecast past the horizon, but
 # the selected Solcast profile could provide one more day by adding its day-3
 # sensor. A nudge with a one-click fix, not an error -- the heuristic already

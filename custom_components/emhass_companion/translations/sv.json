@@ -1377,7 +1377,11 @@
     },
     "plan_degraded": {
       "title": "EMHASS-planen är en backuplösning, inte en fullständig lösning",
-      "description": "Den senaste körningen av {action} gav ingen fullständig lösning, så EMHASS publicerade en reservplan (EMHASS-status: {status}). Integrationen agerar inte på en reservplan: när styrningen är på går batteriet tillbaka till egenanvändning och styrbara laster stängs av tills en fullständig lösning lyckas. Optimal (Incumbent) betyder att lösaren fick slut på tid och behöll den bästa genomförbara plan den hade: höj lp_solver_timeout i EMHASS eller korta optimeringshorisonten. Optimal (Relaxed) betyder att på/av-besluten inte kunde lösas, så EMHASS släppte dem för att hitta någon plan alls. Detta löser sig automatiskt så snart en fullständig lösning lyckas."
+      "description": "Den senaste körningen av {action} gav ingen fullständig lösning, så EMHASS publicerade en reservplan (EMHASS-status: {status}). Integrationen agerar inte på en reservplan: när styrningen är på går batteriet tillbaka till egenanvändning och styrbara laster stängs av tills en fullständig lösning lyckas. Optimal (Relaxed) betyder att på/av-besluten inte kunde lösas, så EMHASS släppte dem för att hitta någon plan alls. Detta löser sig automatiskt så snart en fullständig lösning lyckas."
+    },
+    "plan_time_limited": {
+      "title": "EMHASS-lösaren nådde sin tidsgräns",
+      "description": "Den senaste körningen av {action} stoppades vid lösarens tidsgräns. EMHASS behöll den bästa plan den hade hittat (EMHASS-status: Optimal (Incumbent)). Planen uppfyller alla villkor, så integrationen följer den, men den är kanske inte den billigaste. Om detta händer ofta, höj *Lösarens tidsgräns* under **Konfigurera → Avancerade inställningar** eller korta optimeringshorisonten. Detta löser sig automatiskt när en körning blir klar inom tidsgränsen."
     },
     "run_failed": {
       "title": "Den senaste körningen av {action} misslyckades",

@@ -343,15 +343,14 @@ async def test_no_plan_at_all_falls_back(hass: HomeAssistant) -> None:
     assert decision.action == MODE_SELF_CONSUME
 
 
-@pytest.mark.parametrize("optim_status", ["Optimal (Relaxed)", "Optimal (Incumbent)"])
 async def test_a_fallback_solve_is_not_acted_on(
-    hass: HomeAssistant, calls: list[ServiceCall], optim_status: str
+    hass: HomeAssistant, calls: list[ServiceCall]
 ) -> None:
-    """EMHASS calls a relaxed or time-limited solve healthy. It is still not
-    followed: the executor falls back as it does for a missing plan."""
+    """EMHASS calls a relaxed solve healthy. It is still not followed: the
+    executor falls back as it does for a missing plan."""
     executor, coordinator = await _build(hass)
     coordinator.data = EmhassData(
-        plan=_plan(-5000, optim_status=optim_status),
+        plan=_plan(-5000, optim_status="Optimal (Relaxed)"),
         last_success=dt_util.utcnow(),
     )
     coordinator.control_enabled = True
@@ -362,6 +361,25 @@ async def test_a_fallback_solve_is_not_acted_on(
     assert decision.action == MODE_SELF_CONSUME
     assert "fallback solve" in decision.reason
     assert calls[-1].data["option"] == "Self Consumption"
+
+
+async def test_a_time_limited_solve_is_followed(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """An incumbent meets every constraint, on/off decisions included; it is
+    only not proven cheapest. The executor follows it like a full solve."""
+    executor, coordinator = await _build(hass)
+    coordinator.data = EmhassData(
+        plan=_plan(-3000, optim_status="Optimal (Incumbent)"),
+        last_success=dt_util.utcnow(),
+    )
+    coordinator.control_enabled = True
+
+    decision = await executor.async_apply()
+    await hass.async_block_till_done()
+
+    assert decision.applied is True
+    assert calls[-1].data["option"] == "Forced Charge"
 
 
 # --- manual override ---------------------------------------------------------

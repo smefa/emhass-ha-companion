@@ -65,6 +65,7 @@ from .const import (
     ISSUE_OPTIMIZATION_INFEASIBLE,
     ISSUE_PLAN_DEGRADED,
     ISSUE_PLAN_SCHEMA,
+    ISSUE_PLAN_TIME_LIMITED,
     ISSUE_PV_TAIL_SHORT,
     ISSUE_RUN_FAILED,
     ISSUE_SOURCES_BLIND,
@@ -94,6 +95,7 @@ from .const import (
     SOLCAST_DAY3_ENTITY,
     SUBENTRY_TYPE_LOAD_GROUP,
     SUPPORTED_PLAN_SCHEMA_MAJOR,
+    TIME_LIMITED_OPTIM_STATUS,
 )
 from .deferrable import DeferrableRegistry, DeferrableRuntime, state_to_watts
 from .effective_settings import ML_MODEL_SETTING_NAMES, ML_SETTING_NAMES, resolve_effective_settings
@@ -2268,13 +2270,27 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         )
 
     def _track_degraded_plan_issue(self, action: str, plan: Plan | None) -> None:
-        """Raise or clear the repair for a plan EMHASS solved only in part.
+        """Raise or clear the repairs for a plan EMHASS solved only in part.
 
         EMHASS answers a time-limited solve and a relaxed fallback with status
-        "ok", so nothing else would notice them. The repair says why the
-        executor is not acting on the plan, and clears on the next full solve.
+        "ok", so nothing else would notice them. A relaxed plan's repair says
+        why the executor is not acting on it; a time-limited one is followed,
+        and its repair only points at the solver time limit. Both clear on the
+        next full solve.
         """
         status = plan.optim_status if plan is not None else None
+        if status == TIME_LIMITED_OPTIM_STATUS:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_PLAN_TIME_LIMITED,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_PLAN_TIME_LIMITED,
+                translation_placeholders={"action": action},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PLAN_TIME_LIMITED)
         if status is None or status not in DEGRADED_OPTIM_STATUSES:
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PLAN_DEGRADED)
             return
