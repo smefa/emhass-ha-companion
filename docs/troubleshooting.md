@@ -230,6 +230,17 @@ gap* trades plan quality for speed: a higher value finishes sooner, a lower one
 finds a better plan but takes longer. These values are sent with every run and
 replace what is stored in EMHASS.
 
+**"EMHASS solver reached its time limit"** (EMHASS status *Optimal (Incumbent)*).
+The solver ran out of time but already held a plan that meets every constraint,
+including the on/off decisions. The integration follows it as usual; it may
+just not be the cheapest plan. Raise *Solver time limit* if this happens often.
+
+**"EMHASS plan is a fallback, not a full solve"** (EMHASS status *Optimal
+(Relaxed)*). The full problem could not be solved, so EMHASS dropped the on/off
+decisions to find any plan at all. That plan may not be one the loads can
+follow, so while control is on the battery goes back to self-consumption and
+deferrable loads are switched off until a full solve succeeds.
+
 **"The optimisation problem is infeasible."** EMHASS itself only says
 "infeasible", for the whole problem. When that happens, the integration checks
 the request it just sent and the repair issue names the most likely cause,

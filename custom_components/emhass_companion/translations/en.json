@@ -1377,7 +1377,11 @@
     },
     "plan_degraded": {
       "title": "EMHASS plan is a fallback, not a full solve",
-      "description": "The last {action} run did not finish a full solve, so EMHASS published a fallback plan (EMHASS status: {status}). The integration does not act on a fallback plan: while control is on, the battery goes back to self-consumption and deferrable loads are switched off until a full solve succeeds. Optimal (Incumbent) means the solver ran out of time and kept the best feasible plan it had: raise lp_solver_timeout in EMHASS, or shorten the optimisation horizon. Optimal (Relaxed) means the on/off decisions could not be solved, so EMHASS dropped them to find any plan at all. This resolves automatically once a full solve succeeds."
+      "description": "The last {action} run did not finish a full solve, so EMHASS published a fallback plan (EMHASS status: {status}). The integration does not act on a fallback plan: while control is on, the battery goes back to self-consumption and deferrable loads are switched off until a full solve succeeds. Optimal (Relaxed) means the on/off decisions could not be solved, so EMHASS dropped them to find any plan at all. This resolves automatically once a full solve succeeds."
+    },
+    "plan_time_limited": {
+      "title": "EMHASS solver reached its time limit",
+      "description": "The last {action} run stopped at the solver time limit. EMHASS kept the best plan it had found (EMHASS status: Optimal (Incumbent)). That plan meets every constraint, so the integration follows it, but it may not be the cheapest. If this keeps happening, raise *Solver time limit* under **Configure → Advanced settings**, or shorten the optimisation horizon. This resolves automatically once a run finishes within the time limit."
     },
     "run_failed": {
       "title": "The last {action} run failed",
