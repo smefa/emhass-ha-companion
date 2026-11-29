@@ -2607,3 +2607,80 @@ def test_a_passed_deadline_is_not_a_closed_window():
     window = _window(deadline=_local(2026, 7, 28, 20, 10))
     assert not window.closed
     assert window.end_index > 0
+
+
+# --- below-minimum SOC with no charge source (temporary, emhass#1443) ---------
+
+
+def _low_soc_battery(**overrides) -> BatteryConfig:
+    return BatteryConfig(**{"enabled": True, "capacity_wh": 14550, "soc_min": 0.10, **overrides})
+
+
+def test_minimum_soc_is_held_at_soc_init_when_grid_charging_is_off():
+    result = build_payload(
+        _inputs(
+            action=ACTION_DAYAHEAD,
+            battery=_low_soc_battery(no_charge_from_grid=True),
+            soc_init=0.0745,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.0745
+    assert result.payload["soc_init"] == 0.0745
+    assert any("below its 10% minimum" in w for w in result.warnings)
+
+
+def test_minimum_soc_is_held_when_a_hybrid_inverter_has_no_ac_input():
+    result = build_payload(
+        _inputs(
+            battery=_low_soc_battery(),
+            hybrid_inverter=HybridInverterConfig(enabled=True, ac_input_max_w=0),
+            soc_init=0.05,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.05
+
+
+def test_minimum_soc_is_kept_when_the_grid_can_charge_the_battery():
+    result = build_payload(
+        _inputs(
+            battery=_low_soc_battery(),
+            hybrid_inverter=HybridInverterConfig(enabled=False),
+            soc_init=0.05,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.10
+    assert not any("below its" in w for w in result.warnings)
+
+
+def test_minimum_soc_is_kept_when_soc_is_in_band():
+    result = build_payload(
+        _inputs(battery=_low_soc_battery(no_charge_from_grid=True), soc_init=0.10)
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.10
+
+
+def test_minimum_soc_is_kept_when_pv_surplus_can_recover_the_battery():
+    now = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    result = build_payload(
+        _inputs(
+            battery=_low_soc_battery(no_charge_from_grid=True),
+            soc_init=0.0745,
+            pv=_series(now, 24, 3000.0),
+            load=_series(now, 24, 500.0),
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.10
+
+
+def test_minimum_soc_is_held_when_snow_leaves_too_little_pv():
+    now = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    result = build_payload(
+        _inputs(
+            battery=_low_soc_battery(no_charge_from_grid=True),
+            soc_init=0.0745,
+            pv=_series(now, 24, 3000.0),
+            load=_series(now, 24, 500.0),
+            pv_snow_factor=0.0,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.0745
