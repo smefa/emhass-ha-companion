@@ -127,6 +127,7 @@ from .payload import (
 from .peaks import PeakTracker, days_in_current_period, effective_rate_per_kw
 from .phase_guard import PhaseGuard
 from .price_forecast import (
+    CalibrationHistory,
     PriceForecastClient,
     PriceForecastError,
     fill_with_forecast,
@@ -172,6 +173,8 @@ _ML_STORE_VERSION = 1
 _SOC_DAY_STORE_VERSION = 1
 _SNOW_STORE_VERSION = 1
 _SNOW_SAVE_DELAY = 30
+_PRICE_CALIBRATION_STORE_VERSION = 1
+_PRICE_CALIBRATION_SAVE_DELAY = 60
 _RESERVE_STORE_VERSION = 1
 _SETTINGS_REFRESH_DELAY = 3
 
@@ -515,6 +518,19 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             PriceForecastClient(async_get_clientsession(hass), self.config.price_forecast)
             if self.config.price_forecast
             else None
+        )
+        # A week of (real price, forecast) pairs that converts the forecast into
+        # the price entity's currency and unit. Persisted: it takes days to fill.
+        self._price_calibration_source = (
+            f"{self.config.price_forecast.provider}:{self.config.price_forecast.area}"
+            if self.config.price_forecast
+            else ""
+        )
+        self.price_calibration = CalibrationHistory(self._price_calibration_source)
+        self._price_calibration_store: Store[dict[str, Any]] = Store(
+            hass,
+            _PRICE_CALIBRATION_STORE_VERSION,
+            f"{DOMAIN}_{entry.entry_id}_price_calibration",
         )
         # Set once, right after the version probe in __init__.async_setup_entry
         # -- the same string _check_version already gates MIN_EMHASS_VERSION
@@ -1097,6 +1113,18 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             _LOGGER.debug("Could not load the snow cover state", exc_info=True)
             return
         self.snow_cover = snow_cover.from_json(stored)
+
+    async def async_load_price_calibration(self) -> None:
+        """Restore the price forecast calibration pairs, when a forecast is set."""
+        if self.price_forecast is None:
+            return
+        try:
+            stored = await self._price_calibration_store.async_load()
+            self.price_calibration = CalibrationHistory.from_json(
+                self._price_calibration_source, stored
+            )
+        except Exception:  # a damaged store must not block setup
+            _LOGGER.debug("Could not load the price forecast calibration", exc_info=True)
 
     def _save_snow_cover(self) -> None:
         self._snow_store.async_delay_save(
@@ -2799,7 +2827,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         warn = real_until < now + timedelta(hours=24)
         try:
             forecast = await self.price_forecast.async_get(now)
-            fill = fill_with_forecast(spot, forecast, until)
+            self.price_calibration.update(spot, forecast)
+            self._price_calibration_store.async_delay_save(
+                self.price_calibration.to_json, _PRICE_CALIBRATION_SAVE_DELAY
+            )
+            fill = fill_with_forecast(spot, forecast, until, self.price_calibration.factor())
         except PriceForecastError as err:
             return spot, None, f"Price forecast unavailable: {err}." if warn else None
         if not warn:
