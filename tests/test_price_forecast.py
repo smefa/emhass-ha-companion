@@ -7,6 +7,11 @@ import pytest
 
 from custom_components.emhass_companion.models import Point, Series
 from custom_components.emhass_companion.price_forecast import (
+    CALIBRATION_HISTORY,
+    CALIBRATION_TODAY,
+    FORECAST_WEIGHT,
+    MIN_CALIBRATION_HOURS,
+    CalibrationHistory,
     PriceForecastConfig,
     PriceForecastError,
     fill_with_forecast,
@@ -32,7 +37,8 @@ def test_forecast_is_scaled_to_the_real_prices_and_extends_them():
     spot = hourly(T0, [v * 0.0138 for v in day_shape(36)])
     fill = fill_with_forecast(spot, forecast, T0 + timedelta(hours=60))
     assert fill.scale == pytest.approx(0.0138)
-    assert fill.forecast_weight == pytest.approx(1.0)
+    assert fill.forecast_weight == FORECAST_WEIGHT
+    assert fill.calibration == CALIBRATION_TODAY
     assert fill.overlap == 36
     assert fill.series.end >= T0 + timedelta(hours=60)
     assert fill.forecast_from == T0 + timedelta(hours=36)
@@ -51,7 +57,10 @@ def test_fixed_markup_is_fitted_as_an_offset_not_multiplied_up():
     fill = fill_with_forecast(spot, forecast, T0 + timedelta(hours=45))
     assert fill.scale == pytest.approx(0.001)
     assert fill.offset == pytest.approx(0.10)
-    assert fill.series.value_at(T0 + timedelta(hours=40)) == pytest.approx(0.05)
+    # Blended with the same hour yesterday: 50 EUR/MWh -> 0.15.
+    assert fill.series.value_at(T0 + timedelta(hours=40)) == pytest.approx(
+        FORECAST_WEIGHT * 0.05 + (1 - FORECAST_WEIGHT) * 0.15
+    )
 
 
 def test_missing_forecast_hours_before_the_horizon_are_refused():
@@ -102,24 +111,18 @@ def test_too_little_overlap_is_refused():
         fill_with_forecast(spot, forecast, T0 + timedelta(hours=40))
 
 
-def test_a_forecast_that_does_not_follow_the_prices_uses_the_repeat():
+@pytest.mark.parametrize("pattern", ["alternating", "inverted"])
+def test_todays_correlation_does_not_set_the_forecast_weight(pattern):
+    # Replays showed today's overlap correlation says nothing about how well
+    # the forecast does tomorrow, so a poor overlap no longer drops it.
     forecast = hourly(T0, day_shape(72))
-    spot = hourly(T0, [1.0 if h % 2 else 2.0 for h in range(30)])
-    until = T0 + timedelta(hours=40)
-    fill = fill_with_forecast(spot, forecast, until)
-    assert fill.forecast_weight == 0.0
-    assert list(fill.series) == list(spot.extended_with_previous_day(until))
-
-
-def test_negatively_correlated_prices_use_the_repeat_without_inverting_the_forecast():
-    forecast = hourly(T0, day_shape(72))
-    spot = hourly(T0, [-v for v in day_shape(30)])
-    until = T0 + timedelta(hours=40)
-    fill = fill_with_forecast(spot, forecast, until)
-    assert fill.correlation == pytest.approx(-1.0)
-    assert fill.scale == pytest.approx(1.0)
-    assert fill.forecast_weight == 0.0
-    assert list(fill.series) == list(spot.extended_with_previous_day(until))
+    if pattern == "alternating":
+        spot = hourly(T0, [1.0 if h % 2 else 2.0 for h in range(30)])
+    else:
+        spot = hourly(T0, [-v for v in day_shape(30)])
+    fill = fill_with_forecast(spot, forecast, T0 + timedelta(hours=40))
+    assert fill.forecast_weight == FORECAST_WEIGHT
+    assert fill.scale > 0  # never inverted
 
 
 @pytest.mark.parametrize("correlation", [-0.6, 0.0, 0.47, 0.49, 0.5, 0.51, 0.9, 1.0])
@@ -141,9 +144,8 @@ def test_confidence_blending_has_no_correlation_cutoff_or_double_shrinkage(corre
         ],
     )
     fill = fill_with_forecast(spot, forecast, T0 + 60 * HOUR)
-    weight = max(0, correlation) ** 2
     assert fill.correlation == pytest.approx(correlation)
-    assert fill.forecast_weight == pytest.approx(weight, abs=1e-12)
+    assert fill.forecast_weight == FORECAST_WEIGHT
     assert fill.scale == pytest.approx(0.01)
     assert fill.offset == pytest.approx(0.2)
     assert list(fill.series)[: len(spot)] == list(spot)
@@ -151,6 +153,8 @@ def test_confidence_blending_has_no_correlation_cutoff_or_double_shrinkage(corre
     for point in fill.series:
         if point.time <= spot.end:
             continue
+        # A day past the real prices there is no previous day to blend with.
+        weight = FORECAST_WEIGHT if point.time - timedelta(days=1) <= spot.end else 1.0
         expected = weight * (forecast.value_at(point.time) * 0.01 + 0.2) + (
             1 - weight
         ) * repeated.value_at(point.time)
@@ -193,8 +197,95 @@ def test_negative_prices_with_positive_correlation_are_not_rejected_or_clipped()
     forecast = hourly(T0, day_shape(72))
     spot = hourly(T0, [value * 0.01 - 2 for value in day_shape(24)])
     fill = fill_with_forecast(spot, forecast, T0 + 48 * HOUR)
-    assert fill.forecast_weight == pytest.approx(1.0)
+    assert fill.forecast_weight == FORECAST_WEIGHT
     assert fill.series.value_at(T0 + 30 * HOUR) == pytest.approx(-1.5)
+
+
+def test_a_plausible_history_factor_replaces_the_single_day_fit():
+    forecast = hourly(T0, day_shape(72))
+    # Today runs higher than usual: the day's fit would carry that onto tomorrow.
+    spot = hourly(T0, [v * 0.012 + 0.3 for v in day_shape(24)])
+    fill = fill_with_forecast(spot, forecast, T0 + 48 * HOUR, history_factor=0.011)
+    assert fill.calibration == CALIBRATION_HISTORY
+    assert fill.scale == 0.011
+    assert fill.offset == 0.0
+    when = T0 + 30 * HOUR
+    expected = FORECAST_WEIGHT * forecast.value_at(when) * 0.011 + (
+        1 - FORECAST_WEIGHT
+    ) * spot.value_at(when - timedelta(days=1))
+    assert fill.series.value_at(when) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("factor", [None, 0.0, -0.01, math.nan, math.inf, 1.0, 0.0001])
+def test_an_implausible_history_factor_falls_back_to_the_days_fit(factor):
+    forecast = hourly(T0, day_shape(72))
+    spot = hourly(T0, [v * 0.011 for v in day_shape(24)])
+    fill = fill_with_forecast(spot, forecast, T0 + 48 * HOUR, history_factor=factor)
+    assert fill.calibration == CALIBRATION_TODAY
+    assert fill.scale == pytest.approx(0.011)
+
+
+def test_a_history_factor_gives_a_flat_day_a_forecast():
+    forecast = hourly(T0, day_shape(72))
+    spot = hourly(T0, [0.55] * 24)
+    fill = fill_with_forecast(spot, forecast, T0 + 48 * HOUR, history_factor=0.011)
+    assert fill.calibration == CALIBRATION_HISTORY
+    assert fill.forecast_weight == FORECAST_WEIGHT
+
+
+def test_hours_more_than_a_day_past_the_prices_use_the_forecast_alone():
+    forecast = hourly(T0, day_shape(96))
+    spot = hourly(T0, [v * 0.01 for v in day_shape(24)])
+    fill = fill_with_forecast(spot, forecast, T0 + 72 * HOUR)
+    when = T0 + 50 * HOUR
+    assert fill.series.value_at(when) == pytest.approx(
+        forecast.value_at(when) * fill.scale + fill.offset
+    )
+
+
+def test_calibration_history_needs_enough_hours_and_keeps_a_week():
+    history = CalibrationHistory("eupowerprices:SE3")
+    forecast = hourly(T0, day_shape(24 * 10))
+    history.update(hourly(T0, [v * 0.011 for v in day_shape(MIN_CALIBRATION_HOURS - 1)]), forecast)
+    assert history.factor() is None
+    history.update(hourly(T0, [v * 0.011 for v in day_shape(24 * 10)]), forecast)
+    assert len(history) == 24 * 7
+    assert history.factor() == pytest.approx(0.011)
+
+
+def test_calibration_history_averages_quarter_hours_into_their_hour():
+    history = CalibrationHistory("eupowerprices:SE3")
+    forecast = hourly(T0, [100.0] * 72)
+    quarter = timedelta(minutes=15)
+    spot = Series(Point(T0 + quarter * i, 1.0 + (i % 4) * 0.2) for i in range(4 * 60))
+    history.update(spot, forecast)
+    assert len(history) == 60
+    assert history.factor() == pytest.approx(0.013)
+
+
+def test_calibration_history_refuses_a_mostly_negative_forecast():
+    history = CalibrationHistory("eupowerprices:SE3")
+    forecast = hourly(T0, [-5.0 if h % 2 else 5.5 for h in range(72)])
+    history.update(hourly(T0, [0.5] * 72), forecast)
+    assert history.factor() is None
+
+
+def test_calibration_history_round_trips_and_drops_another_source():
+    history = CalibrationHistory("eupowerprices:SE3")
+    forecast = hourly(T0, day_shape(72))
+    history.update(hourly(T0, [v * 0.011 for v in day_shape(72)]), forecast)
+    stored = history.to_json()
+    restored = CalibrationHistory.from_json("eupowerprices:SE3", stored)
+    assert len(restored) == 72 and restored.factor() == pytest.approx(0.011)
+    assert len(CalibrationHistory.from_json("eupowerprices:SE4", stored)) == 0
+    assert len(CalibrationHistory.from_json("eupowerprices:SE3", None)) == 0
+    damaged = {
+        "source": "eupowerprices:SE3",
+        "pairs": [[1, "x", 2], [2], [math.inf, 1.0, 2.0], [3, 1.0, 2.0]],
+    }
+    assert len(CalibrationHistory.from_json("eupowerprices:SE3", damaged)) == 1
+    not_a_list = {"source": "eupowerprices:SE3", "pairs": 5}
+    assert len(CalibrationHistory.from_json("eupowerprices:SE3", not_a_list)) == 0
 
 
 @pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
