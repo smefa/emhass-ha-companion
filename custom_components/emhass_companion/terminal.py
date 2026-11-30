@@ -768,7 +768,9 @@ def _shadow_centred(tail: _Tail) -> EndSocDecision:
         return _no_room(tail)
 
     tolerance = solution.tolerance(CENTRE_TOLERANCE)
-    band = [index for index, value in enumerate(solution.total) if value <= solution.best + tolerance]
+    band = [
+        index for index, value in enumerate(solution.total) if value <= solution.best + tolerance
+    ]
     soc = tail.clamp(max(solution.soc_grid[band[len(band) // 2]] - CENTRE_SHIFT, solution.lowest))
 
     details = solution.details()
@@ -1266,9 +1268,7 @@ def _solve_window(
             moves.append((index, cost * step_hours / 1000 + wear[index]))
         return moves
 
-    def sweep(
-        value: list[float], moves: list[tuple[int, float]], *, forward: bool
-    ) -> list[float]:
+    def sweep(value: list[float], moves: list[tuple[int, float]], *, forward: bool) -> list[float]:
         """``out[i] = min over jumps of cost(jump) + value[i + jump]``.
 
         A jump that discharges into a level under the reserve is skipped.
