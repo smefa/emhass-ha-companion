@@ -164,12 +164,21 @@ DAY: timedelta = timedelta(hours=24)
 # Python on a Raspberry Pi.
 SOC_LEVELS: int = 33
 
-# Currency band inside which two pins are the same answer, per kWh of battery.
+# Both tolerances below are kWh per :data:`TOLERANCE_REFERENCE_WH` of battery,
+# valued at the window's typical import price (:func:`_price_scale`), not money:
+# a fixed money band is ten times wider in EUR than in the SEK it was tuned in,
+# and called a 20-100% band "flat" on an 11 kWh battery at 0.25 EUR/kWh. Scaling
+# with capacity keeps the band the same width in SOC for any battery size. The
+# backtest house has 22 kWh and a typical buy price of ~1 SEK/kWh, so the tuned
+# values carry over unchanged there.
+TOLERANCE_REFERENCE_WH: float = 22_000.0
+
+# Band inside which two pins are the same answer (Test 7).
 PIN_TOLERANCE: float = 0.05
 
-# Currency band inside which Test 8 calls two pins equivalent and takes the
-# middle of them. Flat between 0.5 and 1.0 in the backtest (mean regret 0.77-0.78
-# against 0.93 for Test 7); past 2 it starts to give the gain back.
+# Band inside which Test 8 calls two pins equivalent and takes the middle of
+# them. Flat between 0.5 and 1.0 in the backtest (mean regret 0.77-0.78 against
+# 0.93 for Test 7); past 2 it starts to give the gain back.
 CENTRE_TOLERANCE: float = 0.75
 
 # SOC Test 8 then takes off the middle of that band. Mean regret 0.77 -> 0.72 over
@@ -627,6 +636,17 @@ class _ShadowSolution:
     best: float
     soc: float
     """The plan's own pin: the highest SOC within :data:`PIN_TOLERANCE` of best."""
+    price_scale: float
+    """The window's typical import price; turns the kWh tolerances into currency."""
+    lowest: float
+    """The pin is never set under this: the reserve, or the highest SOC the
+    battery can reach by the pin when the reserve is out of reach."""
+
+    capacity_wh: float
+
+    def tolerance(self, kwh: float) -> float:
+        """A tolerance in kWh per reference battery, as money at this window's prices."""
+        return _tolerance(kwh, self.capacity_wh, self.price_scale)
 
     @property
     def hours(self) -> float:
@@ -643,6 +663,7 @@ class _ShadowSolution:
             best=self.best,
             at_reserve=self.cost_at(self.floor),
             at_full=self.cost_at(self.ceiling),
+            flat=self.tolerance(PIN_TOLERANCE),
         )
 
     def details(self) -> dict[str, Any]:
@@ -659,6 +680,7 @@ class _ShadowSolution:
             "cost_at_full": round(self.cost_at(self.ceiling), 2),
             "residual_value": round(self.residual, 4),
             "guessed_slots": sum(1 for slot in self.slots if slot.proxied),
+            **({"reserve_unreachable": True} if self.lowest < self.floor - 1e-9 else {}),
             **self.notes,
         }
 
@@ -679,12 +701,17 @@ def _solve_shadow(tail: _Tail) -> _ShadowSolution | None:
 
     slots, pin, notes = _plan_window(tail)
     residual = _residual_value(tail, slots)
-    soc_grid, total = _solve_window(
+    price_scale = _price_scale(slots)
+    soc_grid, total, to_reach = _solve_window(
         tail, slots, pin=pin, floor=floor, ceiling=ceiling, residual=residual
     )
 
     best = min(total)
-    choice = max(index for index, value in enumerate(total) if value <= best + PIN_TOLERANCE)
+    tolerance = _tolerance(PIN_TOLERANCE, battery.capacity_wh, price_scale)
+    choice = max(index for index, value in enumerate(total) if value <= best + tolerance)
+    # A battery that starts under its reserve with nothing to charge from
+    # cannot be told to end on it: hold the most it can actually get to.
+    reachable = max(soc for soc, cost in zip(soc_grid, to_reach, strict=True) if cost < inf)
     return _ShadowSolution(
         slots=slots,
         pin=pin,
@@ -696,7 +723,10 @@ def _solve_shadow(tail: _Tail) -> _ShadowSolution | None:
         floor=floor,
         ceiling=ceiling,
         best=best,
-        soc=tail.clamp(soc_grid[choice]),
+        soc=tail.clamp(max(soc_grid[choice], min(floor, reachable))),
+        price_scale=price_scale,
+        lowest=min(floor, reachable),
+        capacity_wh=battery.capacity_wh,
     )
 
 
@@ -737,12 +767,9 @@ def _shadow_centred(tail: _Tail) -> EndSocDecision:
     if solution is None:
         return _no_room(tail)
 
-    band = [
-        index
-        for index, value in enumerate(solution.total)
-        if value <= solution.best + CENTRE_TOLERANCE
-    ]
-    soc = tail.clamp(max(solution.soc_grid[band[len(band) // 2]] - CENTRE_SHIFT, solution.floor))
+    tolerance = solution.tolerance(CENTRE_TOLERANCE)
+    band = [index for index, value in enumerate(solution.total) if value <= solution.best + tolerance]
+    soc = tail.clamp(max(solution.soc_grid[band[len(band) // 2]] - CENTRE_SHIFT, solution.lowest))
 
     details = solution.details()
     details.update(
@@ -936,6 +963,8 @@ class _PlanSlot:
     sell: float
     proxied: bool
     """True when the price is yesterday's curve rather than a cleared market."""
+    pv_w: float = 0.0
+    """PV alone, for ``no_charge_from_grid``: EMHASS caps battery charge at it."""
 
 
 def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
@@ -1001,7 +1030,7 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
             proxied = True
         else:
             buy = slope * sell + intercept
-        slots.append(_PlanSlot(when, twin.load_w - pv_w, buy, sell, proxied))
+        slots.append(_PlanSlot(when, twin.load_w - pv_w, buy, sell, proxied, pv_w))
 
     for sample in samples:
         pv_w = 0.0 if sample.pv_proxied else sample.pv_w
@@ -1013,6 +1042,7 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
                 buy,
                 sample.sell if sample.sell is not None else 0.0,
                 sample.price_proxied or sample.price is None,
+                pv_w,
             )
         )
 
@@ -1084,6 +1114,31 @@ def _flatten_guesses(slots: list[_PlanSlot]) -> dict[str, Any]:
     return {"guessed_buy": round(buy, 4), "guessed_sell": round(sell, 4)}
 
 
+def _price_level(slots: list[_PlanSlot]) -> float:
+    """The window's typical import price: median, floored at the published median."""
+    published = [slot.buy for slot in slots if not slot.proxied]
+    level = _median([slot.buy for slot in slots])
+    if published:
+        level = max(level, _median(published))
+    return level
+
+
+def _price_scale(slots: list[_PlanSlot]) -> float:
+    """The price that turns a kWh tolerance into money for this window.
+
+    The typical import price, but never less than the typical *size* of a
+    price: spot-only tariffs on a windy weekend have a median near zero while
+    still swinging either way, and a band scaled by ~0 would collapse every
+    centring rule onto the bare optimum.
+    """
+    return max(abs(_price_level(slots)), _median([abs(slot.buy) for slot in slots]))
+
+
+def _tolerance(kwh: float, capacity_wh: float, price_scale: float) -> float:
+    """``kwh`` per reference battery, scaled to this battery and priced at ``price_scale``."""
+    return kwh * capacity_wh / TOLERANCE_REFERENCE_WH * price_scale
+
+
 def _residual_value(tail: _Tail, slots: list[_PlanSlot]) -> float:
     """What a kWh above the reserve is worth at the far end of the tail.
 
@@ -1095,11 +1150,7 @@ def _residual_value(tail: _Tail, slots: list[_PlanSlot]) -> float:
     and it now sits a whole day of dispatch away from the pin. Floored at the
     published median under the same rule as everything else.
     """
-    published = [slot.buy for slot in slots if not slot.proxied]
-    level = _median([slot.buy for slot in slots])
-    if published:
-        level = max(level, _median(published))
-    return level * (tail.battery.discharge_efficiency or 1.0)
+    return _price_level(slots) * (tail.battery.discharge_efficiency or 1.0)
 
 
 def _solve_window(
@@ -1110,8 +1161,23 @@ def _solve_window(
     floor: float,
     ceiling: float,
     residual: float,
-) -> tuple[list[float], list[float]]:
+) -> tuple[list[float], list[float], list[float]]:
     """``cost_to_reach + cost_to_go`` at every SOC on the grid, at the pin.
+
+    Returns the grid, the totals and ``cost_to_reach`` alone, whose infinite
+    entries are the pins the battery cannot get to at all.
+
+    The grid runs from ``floor`` (the reserve) to ``ceiling``, extended down to
+    ``soc_init`` when the battery starts under its reserve: it starts with the
+    energy it has, not the energy it should have. Below the reserve it may hold
+    or charge but never discharge.
+
+    ``no_charge_from_grid`` caps the charge at PV, as EMHASS does; a jump is
+    allowed when it is within half a level of the PV, the nearest the coarse
+    grid can come. ``no_discharge_to_grid`` stops battery energy earning at
+    the export price: export beyond the PV surplus is still possible on the
+    grid (a jump is coarser than a small load) but is worth nothing, so the
+    plan learns to spread a discharge over the load rather than sell it.
 
     Losses fall on whichever side of the meter the energy crosses, wear is
     charged per kWh of throughput, and export is capped at the connection and
@@ -1136,8 +1202,11 @@ def _solve_window(
     step_hours = tail.step_hours
 
     levels = SOC_LEVELS
-    soc_grid = [floor + (ceiling - floor) * index / (levels - 1) for index in range(levels)]
-    level_wh = (ceiling - floor) / (levels - 1) * capacity
+    bottom = max(0.0, min(floor, tail.soc_init))
+    soc_grid = [bottom + (ceiling - bottom) * index / (levels - 1) for index in range(levels)]
+    level_wh = (ceiling - bottom) / (levels - 1) * capacity
+    # First level at or above the reserve; nothing discharges to a level below it.
+    reserve_index = next(index for index, soc in enumerate(soc_grid) if soc >= floor - 1e-9)
 
     reach = (
         max(
@@ -1171,25 +1240,39 @@ def _solve_window(
 
     import_max = tail.grid.import_max_w
     export_max = tail.grid.export_max_w
+    no_charge = battery.no_charge_from_grid
+    no_discharge = battery.no_discharge_to_grid
+    # Half a level of AC charge: the slack that rounds PV to the nearest jump.
+    charge_slack_w = level_wh / (2 * charge_efficiency * step_hours)
 
     def kernel(slot: _PlanSlot) -> list[tuple[int, float]]:
         """Finite (jump offset, cost) pairs for one timestep."""
         ceiling_w = max(import_max, slot.net_w)
+        surplus_w = max(0.0, -slot.net_w)
         moves: list[tuple[int, float]] = []
         for index, p_ac in enumerate(power):
             if blocked[index]:
+                continue
+            if no_charge and p_ac > max(0.0, slot.pv_w) + charge_slack_w + 1e-6:
                 continue
             grid_w = slot.net_w + p_ac
             if grid_w > ceiling_w + 1e-6:
                 continue
             imported = grid_w if grid_w > 0.0 else 0.0
             exported = min(-grid_w, export_max) if grid_w < 0.0 else 0.0
+            if no_discharge and p_ac < 0.0:
+                exported = min(exported, surplus_w)
             cost = imported * slot.buy - exported * max(slot.sell, 0.0)
             moves.append((index, cost * step_hours / 1000 + wear[index]))
         return moves
 
-    def sweep(value: list[float], moves: list[tuple[int, float]]) -> list[float]:
-        """``out[i] = min over jumps of cost(jump) + value[i + jump]``."""
+    def sweep(
+        value: list[float], moves: list[tuple[int, float]], *, forward: bool
+    ) -> list[float]:
+        """``out[i] = min over jumps of cost(jump) + value[i + jump]``.
+
+        A jump that discharges into a level under the reserve is skipped.
+        """
         out = [inf] * levels
         for level in range(levels):
             best = inf
@@ -1197,6 +1280,10 @@ def _solve_window(
             for offset, cost in moves:
                 target = base + offset
                 if 0 <= target < levels:
+                    # Forward, the jump runs target -> level; backward, level -> target.
+                    landing, source = (level, target) if forward else (target, level)
+                    if landing < reserve_index and landing < source:
+                        continue
                     candidate = cost + value[target]
                     if candidate < best:
                         best = candidate
@@ -1205,11 +1292,11 @@ def _solve_window(
 
     to_go = [-(soc - floor) * capacity / 1000 * residual for soc in soc_grid]
     for index in range(len(slots) - 1, pin - 1, -1):
-        to_go = sweep(to_go, kernel(slots[index]))
+        to_go = sweep(to_go, kernel(slots[index]), forward=False)
 
     start = min(
         range(levels),
-        key=lambda index: abs(soc_grid[index] - min(max(tail.soc_init, floor), ceiling)),
+        key=lambda index: abs(soc_grid[index] - min(max(tail.soc_init, bottom), ceiling)),
     )
     to_reach = [inf] * levels
     to_reach[start] = 0.0
@@ -1217,11 +1304,10 @@ def _solve_window(
         # Arriving is the same walk read backwards: where the value pass asks
         # what a jump leads to, this asks what it came from.
         moves = [(2 * span - offset, cost) for offset, cost in kernel(slots[index])]
-        to_reach = sweep(to_reach, moves)
+        to_reach = sweep(to_reach, moves, forward=True)
 
-    return soc_grid, [
-        reach_cost + go_cost for reach_cost, go_cost in zip(to_reach, to_go, strict=True)
-    ]
+    total = [reach_cost + go_cost for reach_cost, go_cost in zip(to_reach, to_go, strict=True)]
+    return soc_grid, total, to_reach
 
 
 # --- the shared view ---------------------------------------------------------
@@ -1556,11 +1642,28 @@ def _annotate_reach(decision: EndSocDecision, tail: _Tail) -> None:
     hours = (tail.horizon_end - tail.now).total_seconds() / 3600
     if hours <= 0:
         return
-    capacity = tail.battery.capacity_wh
-    reach_up_hours = tail.battery.hours_to_charge(tail.soc_init, decision.soc)
-    reach_down = tail.battery.discharge_power_max_w * hours / capacity
+    battery = tail.battery
+    capacity = battery.capacity_wh
+    reach_up_hours = battery.hours_to_charge(tail.soc_init, decision.soc)
+    reach_down = battery.discharge_power_max_w * hours / capacity
     if reach_up_hours > hours + 1e-6 or decision.soc < tail.soc_init - reach_down - 1e-6:
         decision.details["unreachable"] = True
+        return
+    if battery.no_charge_from_grid and decision.soc > tail.soc_init + 1e-6:
+        # Power is not the limit when only the sun may charge: energy is.
+        need_wh = (decision.soc - tail.soc_init) * capacity
+        if _horizon_pv_wh(tail) * (battery.charge_efficiency or 1.0) < need_wh - 1e-6:
+            decision.details["unreachable"] = True
+
+
+def _horizon_pv_wh(tail: _Tail) -> float:
+    """PV forecast energy between now and the horizon's end; unknown counts as none."""
+    total = 0.0
+    when = tail.now
+    while when < tail.horizon_end:
+        total += max(0.0, _real_value(tail.pv, when) or 0.0) * tail.step_hours
+        when += tail.step
+    return total
 
 
 # --- explanations ------------------------------------------------------------
@@ -1598,6 +1701,7 @@ def _plan_reason(
     best: float,
     at_reserve: float,
     at_full: float,
+    flat: float,
 ) -> str:
     """One sentence naming all three spans, because they are all different.
 
@@ -1609,7 +1713,7 @@ def _plan_reason(
     has no way to tell which of the two the percentage belongs to.
     """
     saved = max(at_reserve, at_full) - best
-    if saved <= PIN_TOLERANCE:
+    if saved <= flat:
         return (
             f"Planning {hours:.0f} h ahead, every SOC at the {pin_hours:.0f} h mark "
             f"costs about the same over those {hours:.0f} h; taking {soc:.0%}."
