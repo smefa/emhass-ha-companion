@@ -13,6 +13,7 @@ import logging
 import math
 from typing import Any
 
+from homeassistant.components.recorder import get_instance
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import TemplateError
 from homeassistant.helpers import template as template_helper
@@ -280,7 +281,23 @@ def resolve_settings(
     hass: HomeAssistant, profile: Profile, options: dict[str, Any]
 ) -> dict[str, Any]:
     """Render the EMHASS settings a profile contributes to the payload."""
-    return render(hass, profile.emhass_settings, _variables(profile, options))
+    return render(
+        hass,
+        profile.emhass_settings,
+        _variables(profile, options, recorder_keep_days=recorder_keep_days(hass)),
+    )
+
+
+def recorder_keep_days(hass: HomeAssistant) -> int | None:
+    """The recorder's ``purge_keep_days``, or None without a running recorder.
+
+    Lets a profile size a history window to what Home Assistant actually keeps.
+    """
+    try:
+        keep_days = get_instance(hass).keep_days
+    except (KeyError, RuntimeError, AttributeError):
+        return None
+    return keep_days if isinstance(keep_days, int) else None
 
 
 def resolve_network(

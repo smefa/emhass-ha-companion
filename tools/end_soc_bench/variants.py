@@ -13,7 +13,8 @@ from collections.abc import Callable
 from custom_components.emhass_companion import terminal
 from custom_components.emhass_companion.terminal import EndSocDecision, _Candidate, _Tail
 
-# Currency bands scored around the shipped 0.75, and the SOC shifts below the middle.
+# Bands (kWh at the window's typical import price) around the shipped 0.75, and
+# the SOC shifts below the middle.
 TOLERANCES: tuple[float, ...] = (0.05, 0.25, 0.5, 0.75, 1.0, 2.0, 3.0)
 SHIFTS: tuple[float, ...] = (0.0, 0.025, 0.05, 0.075, 0.10)
 # Test 8 before the shift was added, and Test 7's top-of-the-flat tie-break, for reference.
@@ -30,10 +31,10 @@ def _pick(tolerance: float, position: str, shift: float) -> Callable[[_Tail], En
         band = [
             index
             for index, value in enumerate(solution.total)
-            if value <= solution.best + tolerance
+            if value <= solution.best + solution.tolerance(tolerance)
         ]
         index = {"low": band[0], "mid": band[len(band) // 2], "high": band[-1]}[position]
-        soc = tail.clamp(max(solution.soc_grid[index] - shift, solution.floor))
+        soc = tail.clamp(max(solution.soc_grid[index] - shift, solution.lowest))
         return EndSocDecision(soc=round(soc, 4), reason="", details={})
 
     return compute

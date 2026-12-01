@@ -46,7 +46,35 @@ options:
             value: naive
           - label: Machine-learning forecaster
             value: mlforecaster
+  history_days:
+    advanced: true
+    required: false
+    name: Training history (ML forecaster)
+    description: >-
+      Days of sensor history the ML forecaster trains on. Only used with
+      "ML forecaster". Leave empty for automatic: what your recorder keeps
+      (purge_keep_days) minus one day, between 9 and 30 days. EMHASS needs at
+      least 9; with 9 days, the 48-hour test split and the lag window leave
+      only about 5-6 days to learn from. Enter a number to use more than 30
+      days -- days beyond your recorder's purge_keep_days add nothing.
+      Changing it retrains the model.
+    selector:
+      number:
+        min: 9
+        max: 365
+        step: 1
+        mode: box
+        unit_of_measurement: days
 
 emhass:
   sensor_power_load_no_var_loads: "{{ options.entity }}"
   load_forecast_method: "{{ options.method }}"
+  # No `history_days` (left empty, or saved before the option existed) means
+  # automatic: the recorder's retention minus its partly purged oldest day,
+  # 9..30 days; 9 when the recorder is unavailable. A non-ML method
+  # contributes nothing, keeping EMHASS's non-ML default.
+  historic_days_to_retrieve: >-
+    {{ none if options.method != 'mlforecaster'
+       else (options.get('history_days') | int(9))
+       if options.get('history_days') is number
+       else [[(recorder_keep_days | int(10)) - 1, 9] | max, 30] | min }}
