@@ -202,6 +202,7 @@ from .const import (
     DOMAIN,
     END_SOC_MODES,
     INVERTER_FALLBACK_PROFILE,
+    ISSUES_URL,
     LOAD_PROFILE_CREATE_SENTINEL,
     LOAD_PROFILE_ORDER,
     LOAD_SUBENTRY_TYPES,
@@ -1208,7 +1209,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {vol.Optional(CONF_PROFILE): _inverter_profile_selector(choices)}
             ),
-            description_placeholders={"discord": DISCORD_INVITE_URL},
+            description_placeholders={"issues": ISSUES_URL},
         )
 
     async def async_step_inverter_options(
@@ -4059,7 +4060,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                     ): _inverter_profile_selector(choices)
                 }
             ),
-            description_placeholders={"discord": DISCORD_INVITE_URL},
+            description_placeholders={"issues": ISSUES_URL},
         )
 
     async def async_step_inverter_options(
