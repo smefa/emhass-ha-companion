@@ -736,6 +736,122 @@ def test_centred_with_no_room_to_plan_degrades_to_the_floor(active):
     assert decision.soc == pytest.approx(0.40)
 
 
+# --- Test 8 under grid restrictions and a battery below its reserve ---------
+
+
+def _snowed_in(**overrides):
+    """A reported case: EUR prices, an empty battery, snow on the panels.
+
+    Flat 0.25 EUR to buy and 0.23 to sell; neither charging from nor
+    discharging to the grid allowed; the battery at 5.5% under a 20% reserve.
+    The old money tolerance called every pin from 20% to 100% equal and
+    answered 55%, a level nothing could charge the battery to.
+    """
+    battery_kwargs = dict(
+        capacity_wh=11_000,
+        charge_power_max_w=4_500,
+        discharge_power_max_w=4_500,
+        soc_min=0.05,
+        soc_max=1.0,
+        soc_target=0.20,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        no_charge_from_grid=True,
+        no_discharge_to_grid=True,
+    )
+    battery_kwargs.update(overrides.pop("battery", {}))
+    kwargs = dict(
+        soc_init=0.055,
+        battery=_battery(**battery_kwargs),
+        buy_price=_series([0.248] * 48),
+        sell_price=_series([0.230] * 48),
+        load=_series([600.0] * 48),
+        pv=None,
+    )
+    kwargs.update(overrides)
+    return _decide(**kwargs)
+
+
+def test_no_charge_source_holds_the_start_soc_under_the_reserve(active):
+    active(TEST_CENTRED)
+    decision = _snowed_in()
+
+    assert decision.soc == pytest.approx(0.055)
+    assert decision.details["reserve_unreachable"] is True
+    assert "unreachable" not in decision.details
+
+
+def test_grid_charging_allowed_can_still_lift_the_pin(active):
+    """Same world with the grid open: the solver may charge, so the 5.5% start is no ceiling."""
+    active(TEST_CENTRED)
+    decision = _snowed_in(battery=dict(no_charge_from_grid=False, no_discharge_to_grid=False))
+
+    assert decision.soc >= 0.20 - 1e-9
+    assert "reserve_unreachable" not in decision.details
+
+
+def test_sun_lifts_a_pin_without_grid_charging(active):
+    active(TEST_CENTRED)
+    decision = _snowed_in(pv=_series(([0.0] * 8 + [4000.0] * 8 + [0.0] * 8) * 2))
+
+    assert decision.soc > 0.20
+    assert "reserve_unreachable" not in decision.details
+
+
+def test_no_charge_source_never_raises_the_pin_above_the_start(active):
+    active(TEST_CENTRED)
+    decision = _snowed_in(soc_init=0.50)
+
+    assert decision.soc <= 0.50 + 1e-9
+
+
+def test_the_band_is_the_same_width_in_any_currency(active):
+    """Prices x11 (EUR to SEK) multiply every cost by 11 and leave the pin alone."""
+    active(TEST_CENTRED)
+    open_grid = dict(no_charge_from_grid=False, no_discharge_to_grid=False)
+    eur = _snowed_in(battery=open_grid, soc_init=0.5)
+    sek = _snowed_in(
+        battery=open_grid,
+        soc_init=0.5,
+        buy_price=_series([0.248 * 11] * 48),
+        sell_price=_series([0.230 * 11] * 48),
+    )
+
+    assert sek.soc == pytest.approx(eur.soc)
+    assert sek.details["band_high"] == pytest.approx(eur.details["band_high"])
+
+
+def test_an_energy_bound_target_is_flagged_without_grid_charging(active):
+    """Power could reach 50% in an hour; with no PV there is no energy to do it with."""
+    active(TEST_PRICED_COVER)
+    decision = _snowed_in(
+        soc_init=0.10,
+        battery=dict(soc_target=0.50),
+    )
+
+    assert decision.soc > 0.10
+    assert decision.details["unreachable"] is True
+
+
+def test_a_near_zero_median_price_keeps_a_band():
+    """Spot-only prices swinging around zero: the band is priced at their size."""
+    slots = [
+        terminal._PlanSlot(T0 + timedelta(hours=i), 0.0, price, 0.0, False)
+        for i, price in enumerate([-0.4, 0.4] * 12)
+    ]
+
+    assert terminal._price_scale(slots) == pytest.approx(0.4)
+
+
+def test_flat_reason_uses_the_scaled_band():
+    """An 11 kWh battery at 0.25 EUR: 0.04 EUR is no longer 'about the same'."""
+    assert terminal._tolerance(terminal.PIN_TOLERANCE, 11_000, 0.25) < 0.01
+    reason = terminal._plan_reason(
+        hours=48, pin_hours=24, soc=0.5, best=1.0, at_reserve=1.04, at_full=1.0, flat=0.006
+    )
+    assert "costs about the same" not in reason
+
+
 # --- the candidate registry --------------------------------------------------
 
 

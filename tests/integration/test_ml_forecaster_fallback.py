@@ -64,14 +64,16 @@ _HORIZON_END = _NOW + timedelta(hours=24)
 _FALLBACK_SENTINEL = ("naive", None)
 
 
-async def _coordinator(hass: HomeAssistant, *, method: str = "mlforecaster") -> EmhassCoordinator:
+async def _coordinator(
+    hass: HomeAssistant, *, method: str = "mlforecaster", **load_options: object
+) -> EmhassCoordinator:
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={"url": "http://localhost:5000"},
         options={
             CONF_LOAD: {
                 CONF_PROFILE: "load/sensor",
-                CONF_PROFILE_OPTIONS: {"entity": LOAD_SENSOR, "method": method},
+                CONF_PROFILE_OPTIONS: {"entity": LOAD_SENSOR, "method": method, **load_options},
             },
         },
     )
@@ -751,3 +753,129 @@ async def test_with_pv_off_a_trained_model_keeps_serving_mpc(hass: HomeAssistant
     assert built.payload["load_forecast_method"] == "mlforecaster"
     assert "load_power_forecast" not in built.payload
     assert "sensor_power_photovoltaics" not in built.payload
+
+
+@pytest.mark.parametrize(("stored", "expected"), [(30, 30), (30.0, 30), (14.0, 14)])
+async def test_configured_training_history_reaches_fit_and_prediction(
+    hass: HomeAssistant, stored: float, expected: int
+) -> None:
+    """The number selector stores a float; EMHASS needs whole days."""
+    coordinator = await _coordinator(hass, history_days=stored)
+    await coordinator.async_run_forecast_fit()
+    fit = coordinator.client.async_run_action.await_args.args[1]
+    with patch.object(coordinator, "_series", AsyncMock(return_value=Series.empty())):
+        _inputs, built = await coordinator._build("naive-mpc-optim")
+    assert fit["historic_days_to_retrieve"] == built.payload["historic_days_to_retrieve"]
+    assert fit["historic_days_to_retrieve"] == expected
+    assert type(fit["historic_days_to_retrieve"]) is int
+
+
+async def test_training_history_cannot_go_below_emhass_floor(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass, history_days=3)
+    await coordinator.async_run_forecast_fit()
+    assert coordinator.client.async_run_action.await_args.args[1]["historic_days_to_retrieve"] == 9
+
+
+async def test_changed_training_history_needs_a_refit(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass)
+    await coordinator.async_run_forecast_fit()
+    assert coordinator._ml_model_matches(
+        coordinator._effective_ml_settings(coordinator._forecast_profile_settings())
+    )
+    options = dict(coordinator.config_entry.options[CONF_LOAD][CONF_PROFILE_OPTIONS])
+    hass.config_entries.async_update_entry(
+        coordinator.config_entry,
+        options={
+            **coordinator.config_entry.options,
+            CONF_LOAD: {
+                CONF_PROFILE: "load/sensor",
+                CONF_PROFILE_OPTIONS: options | {"history_days": 30},
+            },
+        },
+    )
+    coordinator.config = type(coordinator.config).from_entry(hass, coordinator.config_entry)
+    assert not coordinator._ml_model_matches(
+        coordinator._effective_ml_settings(coordinator._forecast_profile_settings())
+    )
+
+
+@pytest.mark.parametrize("method", ["typical", "naive"])
+async def test_training_history_is_not_sent_for_other_methods(
+    hass: HomeAssistant, method: str
+) -> None:
+    coordinator = await _coordinator(hass, method=method, history_days=30)
+    assert coordinator.load_forecast_settings()["historic_days_to_retrieve"] is None
+    with patch.object(coordinator, "_series", AsyncMock(return_value=Series.empty())):
+        _inputs, built = await coordinator._build("naive-mpc-optim")
+    assert built.payload["historic_days_to_retrieve"] == 2
+
+
+@pytest.mark.parametrize(("keep_days", "warned"), [(10, True), (30, False)])
+async def test_fit_warns_when_history_exceeds_recorder_retention(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, keep_days: int, warned: bool
+) -> None:
+    coordinator = await _coordinator(hass, history_days=30)
+    with _recorder_keeping(keep_days):
+        await coordinator.async_run_forecast_fit()
+    assert ("purge_keep_days" in caplog.text) is warned
+    coordinator.client.async_run_action.assert_awaited_once()
+
+
+def _recorder_keeping(keep_days: int):
+    recorder = type("Recorder", (), {"keep_days": keep_days})()
+    return patch(
+        "custom_components.emhass_companion.profiles.engine.get_instance", return_value=recorder
+    )
+
+
+@pytest.mark.parametrize(
+    ("keep_days", "expected"), [(None, 9), (10, 9), (5, 9), (21, 20), (36, 30), (365, 30)]
+)
+async def test_unset_training_history_follows_the_recorder(
+    hass: HomeAssistant, keep_days: int | None, expected: int
+) -> None:
+    """Left empty, the window is the recorder's retention less one day, 9..30."""
+    coordinator = await _coordinator(hass)
+    if keep_days is None:
+        await coordinator.async_run_forecast_fit()  # no recorder in this test hass
+    else:
+        with _recorder_keeping(keep_days):
+            await coordinator.async_run_forecast_fit()
+    assert coordinator.client.async_run_action.await_args.args[1]["historic_days_to_retrieve"] == (
+        expected
+    )
+
+
+async def test_manual_training_history_is_not_capped_like_auto(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass, history_days=90.0)
+    with _recorder_keeping(365):
+        await coordinator.async_run_forecast_fit()
+    assert coordinator.client.async_run_action.await_args.args[1]["historic_days_to_retrieve"] == 90
+
+
+async def test_auto_training_history_retrains_when_retention_changes(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass)
+    with _recorder_keeping(10):
+        await coordinator.async_run_forecast_fit()
+        assert coordinator._ml_model_matches(
+            coordinator._effective_ml_settings(coordinator._forecast_profile_settings())
+        )
+    with _recorder_keeping(36):
+        assert not coordinator._ml_model_matches(
+            coordinator._effective_ml_settings(coordinator._forecast_profile_settings())
+        )
+
+
+async def test_fallback_run_does_not_carry_the_training_window(hass: HomeAssistant) -> None:
+    """An untrained ML setup runs naive/typical, which has no use for weeks of history."""
+    coordinator = await _coordinator(hass, history_days=30)
+    with (
+        patch.object(coordinator, "_has_enough_history", AsyncMock(return_value=False)),
+        patch.object(
+            coordinator, "_load_forecast_fallback", AsyncMock(return_value=_FALLBACK_SENTINEL)
+        ),
+        patch.object(coordinator, "_series", AsyncMock(return_value=Series.empty())),
+    ):
+        _inputs, built = await coordinator._build("naive-mpc-optim")
+    assert built.payload["load_forecast_method"] == "naive"
+    assert built.payload["historic_days_to_retrieve"] == 2

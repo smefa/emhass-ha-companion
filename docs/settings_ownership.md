@@ -38,13 +38,13 @@ The resolver never derives the persistent baseline from live action data.
 | Companion static: inverter / PV | Hybrid flag, AC input/output powers and efficiencies, both inverter power curves, inverter stress cost/segments, `compute_curtailment`, `set_use_pv`, PV module/inverter models, tilt/azimuth, modules/string, strings/inverter | Both; `Forecast` and `Optimization`. A supplied PV series enables PV unless the profile explicitly disables it. Native PV profile supplies its own model/geometry. Unselected geometry is not fabricated. |
 | Companion static: physical grid | `maximum_power_from_grid`, `maximum_power_to_grid` | Persistent projection uses configured scalars only; runtime request replaces them with sensor/phase/window-constrained limits. |
 | Companion static: solver | `lp_solver_timeout=45`, `lp_solver_mip_rel_gap=0.01` (both user-adjustable under Advanced settings; the choice outranks a profile), `num_threads=0` | Both; optimisation solver invocation. Solver **selection** (`lp_solver`, not in associations) and installed solver packages remain backend-owned. |
-| Companion static: native history | `historic_days_to_retrieve=2` (at least 9 for ML), `load_negative=false`, `set_zero_min=true`, `sensor_replace_zero=[]`, `sensor_linear_interp=[]`, profile-selected load/PV sensor | Both; `RetrieveHass` preprocessing. A profile may supply sensor-specific preprocessing; credentials and transport remain backend-owned. |
+| Companion static: native history | `historic_days_to_retrieve=2` (for ML, the load profile's **Training history**, at least 9; automatic is recorder `purge_keep_days` − 1, capped at 30), `load_negative=false`, `set_zero_min=true`, `sensor_replace_zero=[]`, `sensor_linear_interp=[]`, profile-selected load/PV sensor | Both; `RetrieveHass` preprocessing. A profile may supply sensor-specific preprocessing; credentials and transport remain backend-owned. |
 | Companion static: native forecasts / ML | Load/weather methods, PV quantile bias, Open-Meteo cache age, adjusted-PV flag and model settings, battery-identification flag/trust/model age, `var_model`, `num_lags`; explicit profile model/training options | Both; `Forecast`/ML configuration. The load sensor is the single source of `var_model` (a differing profile value is ignored with a warning, because prediction indexes the retrieved history by it). Default lags cover the whole-day-rounded day-ahead horizon. ML defaults are `model_type=long_train_data`, `sklearn_model=KNeighborsRegressor`, `split_date_delta=48h`, `perform_backtest=false`, `mlforecaster_weather_features=[]`. |
 | Companion static: native tariffs | Load/production forecast methods, HP periods/costs, constant sale price, tariff timezone, `set_total_pv_sell` | Both; native tariff forecasting and optimisation. Timestamped price inputs take precedence in the backend. |
 | Companion static: thermal defaults | `heat_topology={}`, `cop_solver=static`, `cop_solver_tolerance=0.5`, `cop_hx_approach=5` | Both where supported. Empty topology prevents post-merge compilation from replacing Companion's registry. COP settings affect native thermal forecasting. |
 | Runtime only: topology | `shared_thermal_tanks=[]`, `is_electric_load=[true, ...]`, `def_load_config=[{}, ...]`, `deferrable_load_groups`, `cost_forecast_per_deferrable_load=[null, ...]` | Action only. Independent inherited thermal/tank/group/cost models are cleared. Thermal configurations are rebuilt at each load's registry index; null **entries** disable optional costs, not null field-level overrides. |
 | Runtime only: load schedule and progress | Number of loads, nominal/minimum powers, operating hours/timesteps, start/end timesteps, semi-continuous/single-constant flags, startup penalties/limits, minimum on/off times, current state/power/completed/on/off timesteps | Action only. Even nominal arrays can contain parked or pinned live values, so none are exported as static load definitions. |
-| Runtime only: current inputs | `soc_init`, `soc_final`, five timestamped forecast mappings, MPC `alpha`/`beta`, `prediction_horizon`, day-ahead `delta_forecast_daily` | Action only. Forecast mappings retain explicit timestamps; backend resampling uses the same requested rounding. |
+| Runtime only: current inputs | `soc_init`, `soc_final`, MPC `soc_floor`, five timestamped forecast mappings, MPC `alpha`/`beta`, `prediction_horizon`, day-ahead `delta_forecast_daily` | Action only. Forecast mappings retain explicit timestamps; backend resampling uses the same requested rounding. |
 | Runtime only: grid / demand / lockout | Dynamic import/export limits, `capacity_cost_per_kw`, `current_period_peak`, charge windows, charge interval/history, time-varying discharge weights | Action only. Built by the existing safety, tariff and lockout code; baseline export must never capture these temporary values. |
 | Backend only | HA URL/token, location/timezone, provider/database credentials, transport/database connection options, data/model/storage paths, logger/process settings, installed solvers, publication lifecycle/identifiers, valid bootstrap config and saved trained models | Neither resolver projection. These remain prerequisites and may still affect retrieval, publication or native forecasting. The resolver is not a claim of complete backend statelessness. |
 
@@ -59,6 +59,10 @@ available as the `emhass_companion.train_load_forecaster` action; there is no
 button.
 History retrieval is explicitly at least nine days for ML, matching the
 backend's training minimum, and longer profile-selected history is preserved.
+The built-in load sensor profile's *Training history* sets it; left empty it is
+the recorder's `purge_keep_days` minus one day, between 9 and 30 days, and a
+manual value may go up to 365. A run that falls back to naive or typical sends
+the non-ML default instead.
 
 Companion persists the complete effective fit-settings snapshot only after a
 successful fit. Compatibility excludes request rounding, weather-provider
@@ -154,10 +158,11 @@ reload. Nothing is read from or written to backend files.
 
 ## Compatibility and explicit clearing
 
-The minimum supported baseline is EMHASS **0.17.9**. Unknown, missing or invalid
-versions receive only this known capability set. Below-baseline versions are
-already rejected at integration setup. New optional fields are omitted on older
-or unknown versions, including custom-profile contributions to those fields.
+Companion requires EMHASS **0.18.9** or newer for new connections. Existing
+entries with a reported older version show an upgrade repair. For unknown,
+missing or invalid versions, Companion uses the EMHASS 0.17.9 capability set
+when resolving settings. Optional fields are gated by the reported version,
+including custom-profile contributions to those fields.
 
 | First supported release | Runtime field | Default / clearing policy |
 | --- | --- | --- |
@@ -167,6 +172,7 @@ or unknown versions, including custom-profile contributions to those fields.
 | 0.18.3 | `battery_charge_power_derating` | `[]` means flat charge-power ceiling, not inherited derating. |
 | 0.18.5 | `battery_soc_final_reward_factor`, both inverter curves, tariff timezone | `0`, `[]`, `[]`, `""` respectively. |
 | 0.18.6 | Direct `shared_thermal_tanks` runtime handler, COP solver fields | `[]` clears shared tanks; pinned COP defaults prevent inheritance. |
+| 0.19.0 | Thermal battery `max_thermal_power` and per-step `supply_temperature` list (from `heating_curve`); MPC `soc_floor` (from battery reserve) | Omitted on older/unknown versions with a warning (heating curve falls back to scalar `supply_temperature`); `soc_floor` is sent only when an active or upcoming reserve overlaps the MPC horizon. |
 
 These gates were checked against upstream tagged `associations.csv` and the
 special handlers in `utils.treat_runtimeparams`, not just association presence.

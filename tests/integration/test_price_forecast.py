@@ -141,3 +141,29 @@ async def test_warning_threshold_counts_final_published_interval(
         assert source_end == spot.end
         assert series.end > spot.end
         assert list(series)[: len(spot)] == list(spot)
+
+
+async def test_calibration_pairs_accumulate_persist_and_convert_the_forecast(
+    hass, monkeypatch, hass_storage
+):
+    from custom_components.emhass_companion.price_forecast import CALIBRATION_HISTORY
+
+    coordinator = _coordinator(hass)
+    await coordinator.async_load_price_calibration()
+    forecast = Series(Point(NOW - 48 * HOUR + hour * HOUR, 50 + hour % 24) for hour in range(120))
+    spot = Series(
+        Point(NOW - 48 * HOUR + hour * HOUR, 0.011 * (50 + hour % 24)) for hour in range(70)
+    )
+    monkeypatch.setattr(coordinator.price_forecast, "async_get", AsyncMock(return_value=forecast))
+    series, _, _ = await coordinator._fill_spot_from_forecast(spot, NOW, NOW + 48 * HOUR)
+    assert len(coordinator.price_calibration) == 70
+    assert coordinator.price_calibration.factor() == pytest.approx(0.011)
+    expected = fill_with_forecast(spot, forecast, NOW + 48 * HOUR, 0.011)
+    assert expected.calibration == CALIBRATION_HISTORY
+    assert [p.value for p in series] == pytest.approx([p.value for p in expected.series])
+
+    await coordinator._price_calibration_store.async_save(coordinator.price_calibration.to_json())
+    restored = _coordinator(hass)
+    restored._price_calibration_store = coordinator._price_calibration_store
+    await restored.async_load_price_calibration()
+    assert len(restored.price_calibration) == 70

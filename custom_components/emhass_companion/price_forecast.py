@@ -12,12 +12,18 @@ below does not care what unit or currency a provider quotes.
 
 The eupowerprices forecast is quoted in EUR/MWh, the user's price entity in whatever
 currency and unit it likes, often with taxes folded in. Rather than configure
-a conversion, the forecast is rescaled to the real prices over the hours where
-both exist. Matching their spreads and means absorbs currency, units and fixed
-additions without flattening a weakly correlated forecast during calibration.
-Missing prices blend this adjusted forecast with the previous-day fallback,
-weighted by squared positive correlation. This is a conservative heuristic,
-not a calibrated probability or a guarantee of forecast skill.
+a conversion, the forecast is calibrated against the real prices themselves.
+:class:`CalibrationHistory` keeps up to a week of hourly (real, forecast) pairs,
+and their ratio of sums is the conversion: one factor that absorbs currency,
+units and VAT, and is far steadier than any fit on a single day, whose price
+level says little about tomorrow's. Until a couple of days have been
+collected, the forecast is instead matched to the mean and spread of the
+overlap with today's real prices.
+
+Missing prices then blend the converted forecast with the previous-day repeat
+at a fixed :data:`FORECAST_WEIGHT`. Replays against collected forecasts
+showed that today's overlap correlation does not predict tomorrow's forecast
+skill, and that a low forecast weight scrambles which hours look cheapest.
 """
 
 from __future__ import annotations
@@ -51,6 +57,23 @@ RETRY_AFTER_FAILURE: Final = timedelta(minutes=15)
 STALE_LIMIT: Final = timedelta(hours=36)
 
 MIN_OVERLAP_POINTS: Final = 12
+
+# Share of the converted forecast in a blended price; the rest is the
+# previous-day repeat. Replayed over collected forecasts, 0.85-1.0 gave the
+# lowest error and best hour ordering for the day ahead; lower weights let
+# yesterday's shape scramble which hours look cheapest.
+FORECAST_WEIGHT: Final = 0.85
+# How far back calibration pairs are kept, and how many distinct hours are
+# needed before their ratio replaces the single-day fit.
+CALIBRATION_WINDOW: Final = timedelta(days=7)
+MIN_CALIBRATION_HOURS: Final = 48
+# A history factor this many times away from today's own price/forecast ratio
+# means the units changed under it (a price entity switched from SEK to öre,
+# say), so it is ignored until the stale pairs age out.
+MAX_FACTOR_DRIFT: Final = 5.0
+
+CALIBRATION_HISTORY: Final = "history"
+CALIBRATION_TODAY: Final = "today"
 
 
 class PriceForecastError(Exception):
@@ -128,14 +151,21 @@ class ForecastFill:
     forecast_weight: float
     overlap: int
     forecast_from: datetime
+    calibration: str = CALIBRATION_TODAY
+    """:data:`CALIBRATION_HISTORY` or :data:`CALIBRATION_TODAY`."""
 
 
-def fill_with_forecast(spot: Series, forecast: Series, until: datetime) -> ForecastFill:
-    """Extend ``spot`` using confidence-weighted forecast/previous-day prices.
+def fill_with_forecast(
+    spot: Series, forecast: Series, until: datetime, history_factor: float | None = None
+) -> ForecastFill:
+    """Extend ``spot`` with the converted forecast blended with the previous day.
 
-    Match overlap standard deviations and means before blending; unlike a
-    regression slope, this scale does not also shrink with correlation.
-    Non-positive correlation or a flat overlap gives the forecast zero weight.
+    ``history_factor`` is :meth:`CalibrationHistory.factor`; when it is given
+    and plausible it is the conversion (no offset). Otherwise the overlap's
+    standard deviations and means are matched: unlike a regression slope,
+    that scale does not also shrink with correlation. The forecast gets
+    :data:`FORECAST_WEIGHT`, or all of it where there is no previous day to
+    repeat; a flat overlap with no history leaves only the previous day.
     Raises :class:`PriceForecastError` for insufficient or invalid data.
     """
     if not spot:
@@ -171,7 +201,13 @@ def fill_with_forecast(spot: Series, forecast: Series, until: datetime) -> Forec
     correlation = _correlation(pairs)
     if not (math.isfinite(scale) and math.isfinite(offset) and math.isfinite(correlation)):
         raise PriceForecastError("forecast could not be fitted")
-    forecast_weight = max(0.0, min(1.0, correlation)) ** 2
+    calibration = CALIBRATION_TODAY
+    if _plausible_factor(history_factor, mean_real, mean_fore):
+        assert history_factor is not None
+        scale, offset, calibration = history_factor, 0.0, CALIBRATION_HISTORY
+    # With no history, a flat overlap yields scale 0: the "forecast" would be a
+    # flat line at today's mean, which is no forecast at all.
+    forecast_weight = FORECAST_WEIGHT if scale > 0 else 0.0
 
     until = until.astimezone(UTC)
     extra: list[Point] = []
@@ -202,12 +238,18 @@ def fill_with_forecast(spot: Series, forecast: Series, until: datetime) -> Forec
         {point.time for point in extra}
         | {point.time for point in repeated if point.time >= extra[0].time}
     )
+    # Where no real price exists a day earlier, the repeat is only a hold of the
+    # final price (more than a day past the real prices, or before they began);
+    # the forecast then stands alone.
+    day = timedelta(days=1)
     blended: list[Point] = []
     for when in times:
         forecast_value = adjusted.value_at(when)
         previous_value = repeated.value_at(when)
         assert forecast_value is not None and previous_value is not None
-        value = forecast_weight * forecast_value + (1 - forecast_weight) * previous_value
+        has_previous = spot.start <= when - day <= spot.end
+        weight = forecast_weight if forecast_weight == 0 or has_previous else 1.0
+        value = weight * forecast_value + (1 - weight) * previous_value
         if not math.isfinite(value):
             raise PriceForecastError("adjusted forecast contains non-finite prices")
         blended.append(Point(when, value))
@@ -219,7 +261,87 @@ def fill_with_forecast(spot: Series, forecast: Series, until: datetime) -> Forec
         forecast_weight=forecast_weight,
         overlap=len(pairs),
         forecast_from=extra[0].time,
+        calibration=calibration,
     )
+
+
+def _plausible_factor(factor: float | None, mean_real: float, mean_fore: float) -> bool:
+    if factor is None or not math.isfinite(factor) or factor <= 0:
+        return False
+    if mean_real <= 0 or mean_fore <= 0:
+        return True  # no level to compare against (negative-price days)
+    today = mean_real / mean_fore
+    return 1 / MAX_FACTOR_DRIFT <= factor / today <= MAX_FACTOR_DRIFT
+
+
+class CalibrationHistory:
+    """Hourly (real price, forecast) pairs over the last week, for the conversion.
+
+    Each hour keeps the latest pair seen: the real price is the mean of the
+    entity's points in that hour, the forecast the latest issue's value for
+    it. The provider's series reaches a couple of days back and the entity's
+    covers today (and tomorrow once published), so the pairs accumulate from
+    ordinary runs; they are persisted to span restarts. Pairs are tied to one
+    provider and area and dropped if either changes.
+    """
+
+    def __init__(self, source: str) -> None:
+        self._source = source
+        self._pairs: dict[int, tuple[float, float]] = {}
+
+    def __len__(self) -> int:
+        return len(self._pairs)
+
+    def update(self, spot: Series, forecast: Series) -> None:
+        """Record the hours where ``spot`` and ``forecast`` both have prices."""
+        buckets: dict[int, list[float]] = {}
+        for point in spot:
+            if math.isfinite(point.value):
+                buckets.setdefault(int(point.time.timestamp() // 3600), []).append(point.value)
+        for hour, values in buckets.items():
+            when = datetime.fromtimestamp(hour * 3600, UTC)
+            if not forecast.start <= when <= forecast.end:
+                continue
+            fore = forecast.value_at(when)
+            if fore is not None and math.isfinite(fore):
+                self._pairs[hour] = (mean(values), fore)
+        if self._pairs:
+            oldest = max(self._pairs) - int(CALIBRATION_WINDOW.total_seconds() // 3600)
+            self._pairs = {hour: pair for hour, pair in self._pairs.items() if hour > oldest}
+
+    def factor(self) -> float | None:
+        """Real price per forecast unit, or None until there is enough history."""
+        if len(self._pairs) < MIN_CALIBRATION_HOURS:
+            return None
+        real = sum(r for r, _ in self._pairs.values())
+        fore = sum(f for _, f in self._pairs.values())
+        magnitude = sum(abs(f) for _, f in self._pairs.values())
+        # Mostly-negative or near-zero forecast sums make the ratio meaningless.
+        if real <= 0 or fore <= 0 or fore < 0.25 * magnitude:
+            return None
+        factor = real / fore
+        return factor if math.isfinite(factor) else None
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "source": self._source,
+            "pairs": [[hour, real, fore] for hour, (real, fore) in sorted(self._pairs.items())],
+        }
+
+    @classmethod
+    def from_json(cls, source: str, data: Any) -> CalibrationHistory:
+        history = cls(source)
+        if not isinstance(data, dict) or data.get("source") != source:
+            return history
+        rows = data.get("pairs")
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                hour, real, fore = int(row[0]), float(row[1]), float(row[2])
+            except (TypeError, ValueError, IndexError, OverflowError):
+                continue
+            if math.isfinite(real) and math.isfinite(fore):
+                history._pairs[hour] = (real, fore)
+        return history
 
 
 def _correlation(pairs: list[tuple[float, float]]) -> float:

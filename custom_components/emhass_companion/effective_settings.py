@@ -261,8 +261,12 @@ def resolve_effective_settings(
     overrides: dict[str, Any] = {}
     warnings: list[str] = []
     for name, value in profile_settings.items():
+        if value is None:
+            # A profile template renders `none` to contribute nothing, e.g. an
+            # ML-only setting while another forecast method is selected.
+            continue
         rule = SETTINGS.get(name)
-        if rule is None or not rule.profile_override or value is None:
+        if rule is None or not rule.profile_override:
             warnings.append(f"Ignored unsupported profile setting {name!r}.")
             continue
         overrides[name] = deepcopy(value)
