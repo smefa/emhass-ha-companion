@@ -57,7 +57,8 @@ method is *Machine-learning forecaster*; otherwise the action fails with an
 explanation.
 
 You rarely need it: the model trains itself once the sensor has enough history
-(nine days), whenever the time step, load sensor or lag count changes, and
+(nine days), whenever the time step, load sensor, lag count or training history
+changes, and
 **every week** — a trained model does not keep learning from new data, so the
 weekly retraining is what keeps it following the seasons. Call it to retrain
 immediately, for example after a big change in how your household uses power.

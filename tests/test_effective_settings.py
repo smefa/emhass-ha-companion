@@ -169,6 +169,7 @@ def test_explicit_false_zero_and_empty_are_not_replaced_by_backend_values():
 
 def test_none_does_not_clear_and_projection_copies_do_not_share_lists():
     settings = _resolve(profile_settings={"inverter_stress_cost": None})
+    assert not settings.warnings  # `none` from a profile template means "not contributed"
     runtime = settings.runtime()
     runtime["inverter_power_curve_dc_ac"].append([1, 1])
     runtime["soc_init"] = 0.7

@@ -137,6 +137,7 @@ from .profiles import (
     ProfileError,
     async_load_profiles,
     async_resolve_series,
+    recorder_keep_days,
     resolve_network,
     resolve_settings,
 )
@@ -465,6 +466,21 @@ class EmhassData:
             return self.load_order.index(subentry_id)
         except ValueError:
             return None
+
+
+def _set_load_forecast_method(settings: dict[str, Any], method: str) -> None:
+    """Swap the request's load forecast method, e.g. to a fallback while ML is not ready.
+
+    The load profile renders its ML training window only for mlforecaster; a
+    fallback must not carry it, or a naive/typical run would ask EMHASS for
+    weeks of history it has no use for.
+    """
+    if (
+        settings.get(EMHASS_CONF_LOAD_FORECAST_METHOD) == LOAD_FORECAST_METHOD_MLFORECASTER
+        and method != LOAD_FORECAST_METHOD_MLFORECASTER
+    ):
+        settings.pop("historic_days_to_retrieve", None)
+    settings[EMHASS_CONF_LOAD_FORECAST_METHOD] = method
 
 
 class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
@@ -2449,7 +2465,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             method, load_bootstrap = await self._resolve_load_forecast_method(
                 settings, now, horizon_end
             )
-            settings[EMHASS_CONF_LOAD_FORECAST_METHOD] = method
+            _set_load_forecast_method(settings, method)
             if load_bootstrap is not None:
                 load = load_bootstrap
 
@@ -3122,6 +3138,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             EMHASS_CONF_VAR_MODEL
         ):
             raise EmhassError("Select a load sensor before training the load forecaster")
+        self._warn_history_beyond_recorder(runtime_params.get("historic_days_to_retrieve"))
         self._ml_trained_settings = None
         self._ml_trained_at = None
         await self._async_save_ml_state()
@@ -3130,6 +3147,23 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         self._ml_trained_at = dt_util.utcnow()
         await self._async_save_ml_state()
         self._track_ml_not_ready_issue(False)
+
+    def _warn_history_beyond_recorder(self, days: Any) -> None:
+        """Log when the ML training window reaches past the recorder's purge.
+
+        Not an error: EMHASS trains on whatever history exists, so the extra
+        days only add nothing (and EMHASS may read from InfluxDB instead).
+        """
+        keep_days = recorder_keep_days(self.hass)
+        if isinstance(days, int) and keep_days is not None and days > keep_days:
+            _LOGGER.warning(
+                "Load forecaster training asks for %d days of history, but the recorder "
+                "keeps %d (purge_keep_days); the fit uses at most %d days unless EMHASS "
+                "reads history from another source",
+                days,
+                keep_days,
+                keep_days,
+            )
 
     async def _has_history_since(self, entity_id: str, lookback: timedelta) -> bool:
         """Whether ``entity_id``'s recorder history reaches back ``lookback``.
@@ -3392,7 +3426,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             "needs without a load series; sending the integration's own load series"
         )
         method, series = await self._load_forecast_fallback(sensor, now, horizon_end)
-        settings[EMHASS_CONF_LOAD_FORECAST_METHOD] = method
+        _set_load_forecast_method(settings, method)
         return series
 
     def _ml_attempt_cooling_down(self, now: datetime) -> bool:

@@ -242,6 +242,16 @@ the horizon instead of inferring it from the previous day.
       step, load sensor or lag count makes the saved model unusable until it
       is trained again, which also happens automatically. To retrain right
       away, call the `emhass_companion.train_load_forecaster` action.
+      **Training history** (under Advanced) sets how many days it trains on.
+      Left empty, it is automatic: what the recorder keeps
+      (`purge_keep_days`, 10 by default) minus one day, between 9 (the EMHASS
+      minimum) and 30 days. With the recorder default that is 9 days, and the
+      48-hour test split and the lag window leave only about 5-6 days to learn
+      from, so raising `purge_keep_days` to a few weeks usually gives a better
+      fit. Enter a number to override it, including more than 30 days. Days
+      beyond what the recorder keeps add nothing, and the integration logs a
+      warning when training asks for more. A change, including a new
+      `purge_keep_days` under automatic, retrains the model.
 - **Typical household profile** — **Average power**, your household's typical
   average draw in watts. The generic shape is scaled so its own average
   matches it. A rough starting point: last year's bill in kWh, divided by

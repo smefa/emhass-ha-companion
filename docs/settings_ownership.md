@@ -38,7 +38,7 @@ The resolver never derives the persistent baseline from live action data.
 | Companion static: inverter / PV | Hybrid flag, AC input/output powers and efficiencies, both inverter power curves, inverter stress cost/segments, `compute_curtailment`, `set_use_pv`, PV module/inverter models, tilt/azimuth, modules/string, strings/inverter | Both; `Forecast` and `Optimization`. A supplied PV series enables PV unless the profile explicitly disables it. Native PV profile supplies its own model/geometry. Unselected geometry is not fabricated. |
 | Companion static: physical grid | `maximum_power_from_grid`, `maximum_power_to_grid` | Persistent projection uses configured scalars only; runtime request replaces them with sensor/phase/window-constrained limits. |
 | Companion static: solver | `lp_solver_timeout=45`, `lp_solver_mip_rel_gap=0.01` (both user-adjustable under Advanced settings; the choice outranks a profile), `num_threads=0` | Both; optimisation solver invocation. Solver **selection** (`lp_solver`, not in associations) and installed solver packages remain backend-owned. |
-| Companion static: native history | `historic_days_to_retrieve=2` (at least 9 for ML), `load_negative=false`, `set_zero_min=true`, `sensor_replace_zero=[]`, `sensor_linear_interp=[]`, profile-selected load/PV sensor | Both; `RetrieveHass` preprocessing. A profile may supply sensor-specific preprocessing; credentials and transport remain backend-owned. |
+| Companion static: native history | `historic_days_to_retrieve=2` (for ML, the load profile's **Training history**, at least 9; automatic is recorder `purge_keep_days` − 1, capped at 30), `load_negative=false`, `set_zero_min=true`, `sensor_replace_zero=[]`, `sensor_linear_interp=[]`, profile-selected load/PV sensor | Both; `RetrieveHass` preprocessing. A profile may supply sensor-specific preprocessing; credentials and transport remain backend-owned. |
 | Companion static: native forecasts / ML | Load/weather methods, PV quantile bias, Open-Meteo cache age, adjusted-PV flag and model settings, battery-identification flag/trust/model age, `var_model`, `num_lags`; explicit profile model/training options | Both; `Forecast`/ML configuration. The load sensor is the single source of `var_model` (a differing profile value is ignored with a warning, because prediction indexes the retrieved history by it). Default lags cover the whole-day-rounded day-ahead horizon. ML defaults are `model_type=long_train_data`, `sklearn_model=KNeighborsRegressor`, `split_date_delta=48h`, `perform_backtest=false`, `mlforecaster_weather_features=[]`. |
 | Companion static: native tariffs | Load/production forecast methods, HP periods/costs, constant sale price, tariff timezone, `set_total_pv_sell` | Both; native tariff forecasting and optimisation. Timestamped price inputs take precedence in the backend. |
 | Companion static: thermal defaults | `heat_topology={}`, `cop_solver=static`, `cop_solver_tolerance=0.5`, `cop_hx_approach=5` | Both where supported. Empty topology prevents post-merge compilation from replacing Companion's registry. COP settings affect native thermal forecasting. |
@@ -59,6 +59,10 @@ available as the `emhass_companion.train_load_forecaster` action; there is no
 button.
 History retrieval is explicitly at least nine days for ML, matching the
 backend's training minimum, and longer profile-selected history is preserved.
+The built-in load sensor profile's *Training history* sets it; left empty it is
+the recorder's `purge_keep_days` minus one day, between 9 and 30 days, and a
+manual value may go up to 365. A run that falls back to naive or typical sends
+the non-ML default instead.
 
 Companion persists the complete effective fit-settings snapshot only after a
 successful fit. Compatibility excludes request rounding, weather-provider
