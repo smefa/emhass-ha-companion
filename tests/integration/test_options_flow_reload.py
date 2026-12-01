@@ -100,7 +100,10 @@ async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) 
     assert result["type"] == "create_entry"
     assert entry.options[CONF_LOAD] == {
         "profile": "load/sensor",
-        "profile_options": {"entity": "sensor.house_load", "method": "mlforecaster"},
+        "profile_options": {
+            "entity": "sensor.house_load",
+            "method": "mlforecaster",
+        },
     }
 
 
@@ -183,7 +186,10 @@ async def test_create_a_house_load_sensor_lets_you_pick_the_forecast_method(
         "sensor", DOMAIN, f"{entry.entry_id}_{NET_HOUSE_LOAD_KEY}"
     )
     assert registry_entity is not None
-    assert config.load.options == {"entity": registry_entity, "method": "mlforecaster"}
+    assert config.load.options == {
+        "entity": registry_entity,
+        "method": "mlforecaster",
+    }
 
 
 async def test_the_pv_profile_is_reachable_and_saves(hass: HomeAssistant) -> None:
@@ -436,7 +442,14 @@ async def _reload_and_get_config(hass: HomeAssistant, entry: MockConfigEntry) ->
 @pytest.mark.parametrize(
     ("profile", "profile_options"),
     [
-        ("load/sensor", {"entity": "sensor.external_house_load", "method": "mlforecaster"}),
+        (
+            "load/sensor",
+            {
+                "entity": "sensor.external_house_load",
+                "method": "mlforecaster",
+                "history_days": 30.0,
+            },
+        ),
         ("load/emhass_native", {"average_w": 800}),
     ],
 )
@@ -469,8 +482,9 @@ async def test_switching_from_created_sensor_uses_the_selected_source_after_relo
     # Merely navigating to the other source must not mutate the saved entry.
     assert entry.options[CONF_HOUSE_LOAD_TOTAL_ENTITY] == "sensor.total_house_power"
     user_input = dict(profile_options)
-    if "method" in user_input:
-        user_input["advanced"] = {"method": user_input.pop("method")}
+    advanced = {key: user_input.pop(key) for key in ("method", "history_days") if key in user_input}
+    if advanced:
+        user_input["advanced"] = advanced
     result = await hass.config_entries.options.async_configure(result["flow_id"], user_input)
     assert result["type"] == "create_entry"
     assert CONF_HOUSE_LOAD_TOTAL_ENTITY not in entry.options

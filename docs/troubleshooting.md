@@ -182,9 +182,10 @@ writing would have reset every other setting, or a profile no longer resolves
 (fix it as under *A plan looks wrong* and try again).
 
 **"Machine-learning load forecaster is not trained yet", after changing the time
-step, load sensor or lag count.** The Companion remembers the settings of its
+step, load sensor, lag count or training history.** The Companion remembers the settings of its
 last successful training. If the time step, load sensor, lag count, model or
-history settings differ, the saved model is not used; runs fall back to the
+history settings differ, the saved model is not used (with an automatic
+*Training history*, a new recorder `purge_keep_days` changes the history too); runs fall back to the
 sensor's recent readings until a new training succeeds, which happens
 automatically once the sensor has enough history, or when you call the
 `emhass_companion.train_load_forecaster` action. A model replaced or deleted inside EMHASS cannot be detected this
