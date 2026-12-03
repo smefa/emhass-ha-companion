@@ -144,6 +144,11 @@ def _is_detected(hass: HomeAssistant, profile: Profile) -> bool:
     if not detect or detect.get("always"):
         return True
 
+    if (required := detect.get("service")) and not hass.services.has_service(
+        *str(required).partition(".")[::2]
+    ):
+        return False
+
     candidates: list[str] = []
     if single := detect.get("integration"):
         candidates.append(single)

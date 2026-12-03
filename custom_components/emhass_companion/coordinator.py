@@ -158,6 +158,13 @@ from .thermal import ThermalConfig, step_average_power
 from .util import schema_major, version_at_least
 from .water_tank import TankShortfall, WaterTankConfig
 
+try:
+    # HA 2026.12+: logged at info level rather than as an error, since EMHASS
+    # being down for a restart or an add-on update is routine.
+    from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
+except ImportError:  # Home Assistant before 2026.12
+    UpdateFailedUnreachable = UpdateFailed  # type: ignore[assignment,misc]
+
 _LOGGER = logging.getLogger(__name__)
 
 # How long an auto-triggered fit failure (or a not-enough-history verdict) is
@@ -1842,7 +1849,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         except EmhassError as err:
             self._note_failed_run()
             self._track_run_failed_issue(True, action, str(err))
-            raise UpdateFailed(f"EMHASS error: {err}") from err
+            failure = (
+                UpdateFailedUnreachable if isinstance(err, EmhassConnectionError) else UpdateFailed
+            )
+            raise failure(f"EMHASS error: {err}") from err
         except UpdateFailed as err:
             # Raised directly by _run() when EMHASS answers 200 but flags the
             # run itself as failed (last_run.status == "error"), rather than

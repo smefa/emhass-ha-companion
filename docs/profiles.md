@@ -50,6 +50,12 @@ detect:
   always: true                    # always offered
 ```
 
+```yaml
+detect:
+  integration: forecast_solar
+  service: forecast_solar.get_forecast  # and only once this action exists
+```
+
 This is what keeps the setup flow short: nobody is asked to choose between thirty sources when only two are installed.
 
 ## `options` — the questions asked during setup
@@ -141,6 +147,8 @@ series:
 ```
 
 A call for a *future* day that fails is skipped rather than failing the run, since tomorrow's data does not exist for most of the day. A failure on day `0` is an error.
+
+The path should land on a list of records. An action that answers with a flat `{timestamp: number}` map instead, such as `forecast_solar.get_forecast`, is read as records with the fields `time` and `value`.
 
 ### `template` — the escape hatch
 
@@ -315,17 +323,19 @@ The fixture is required. It is what lets maintainers verify a profile for an int
 
 ## Before writing a source profile: check there is a series to read
 
-Not every integration exposes one. Home Assistant's core `forecast_solar`, for
-example, has only single-value sensors — production now, next hour, today's
-total — with no list attribute and no action returning a series. A profile
-reading from it could not work. The way around that is to have EMHASS query
-the underlying service directly instead, via an `emhass:` block, rather than
+Not every integration exposes one. Many have only single-value sensors —
+production now, next hour, today's total — with no list attribute and no
+action returning a series, and a profile reading from them could not work.
+(Home Assistant's core `forecast_solar` was like that until 2026.12 added its
+`get_forecast` action.) The way around that is to have EMHASS query the
+underlying service directly instead, via an `emhass:` block, rather than
 going through the Home Assistant integration at all.
 
 Look for one of these before starting:
 
 - a list-valued attribute on some entity (most common), or
-- an action returning response data containing a list
+- an action returning response data containing a list, or a flat
+  `{timestamp: number}` map
 
 If neither exists, the source cannot be a `source` profile. It may still be
 worth an `emhass:` profile if EMHASS itself can fetch it.

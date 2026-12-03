@@ -2,7 +2,8 @@
 
 ## What you need
 
-- Home Assistant 2026.7 or newer.
+- Home Assistant 2026.7 or newer. The Forecast.Solar solar source needs
+  2026.12 or newer.
 - EMHASS itself, already installed and running — either the add-on or a
   container. EMHASS Companion talks to it; it doesn't include it.
 - **EMHASS 0.18.9 or newer.** Battery reserve, heat pump maximum thermal power

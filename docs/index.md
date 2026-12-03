@@ -33,7 +33,7 @@ Home Assistant owns all state. EMHASS is treated as a **stateless calculator**: 
 
 Three consequences worth knowing:
 
-**Your existing integrations are the data sources.** This integration ships no API clients. Prices come from your Nord Pool / ENTSO-E / Tibber integration, solar from Solcast, hardware from whatever inverter integration you already run. Reading Solcast's cached forecast attribute costs **zero** API calls, so re-optimising every few minutes never touches your daily quota. See [Data sources](data_sources.md).
+**Your existing integrations are the data sources.** This integration ships no API clients. Prices come from your Nord Pool / ENTSO-E / Tibber integration, solar from Solcast or Forecast.Solar, hardware from whatever inverter integration you already run. Reading Solcast's cached forecast attribute costs **zero** API calls, so re-optimising every few minutes never touches your daily quota. See [Data sources](data_sources.md).
 
 **Configuration cannot drift.** The integration talks to EMHASS only through its HTTP API. Every optimisation request carries the static settings the integration owns, plus the live inputs, as runtime parameters, so what EMHASS has saved does not decide how a run behaves. Setup and reload no longer write any of your settings to EMHASS. (A consequence: EMHASS's own web UI can show values that differ from what the integration sends. The *Last request to EMHASS* diagnostic sensor is the authoritative record, and the **Write settings to EMHASS** action saves the static values there on request; see [Settings ownership](settings_ownership.md) and [Hub controls](guide/hub_controls.md#write-settings-to-emhass).)
 
@@ -41,7 +41,7 @@ Three consequences worth knowing:
 
 ## Requirements
 
-- Home Assistant 2026.7 or newer
+- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source, and logs EMHASS being unreachable (for example during an add-on update) as information rather than an error.
 - **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer.
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.

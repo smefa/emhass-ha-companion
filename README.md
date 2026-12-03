@@ -20,11 +20,16 @@ EMHASS automatically analyzes your solar forecasts, household usage patterns, an
 ## Installation
 
 1. Install and start EMHASS (the add-on, or a container).
+
+<!-- ha-marketplace:exclude-start -->
+
 2. Add this repository to the Marketplace, then install **EMHASS Companion**. Either select the button below, or go to **Settings → Marketplace**, select **Add from link**, and enter `https://github.com/smefa/emhass-ha-companion`. (Home Assistant 2026.10 and older: add this repository to HACS as a custom repository, category Integration, and install from there.)
 
    <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=smefa&repository=emhass-ha-companion&category=integration" target="_blank">
      <img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.">
    </a>
+
+<!-- ha-marketplace:exclude-end -->
 
 3. Restart Home Assistant.
 4. **Settings → Devices & Services → Add Integration → EMHASS Companion**.
@@ -49,7 +54,7 @@ Home Assistant owns all state. EMHASS is treated as a **stateless calculator**: 
 
 Three consequences worth knowing:
 
-**Your existing integrations are the data sources.** This integration ships no API clients. Prices come from existing price integrations, solar from Solcast, hardware from whatever inverter integration you already run. See [Data sources](docs/data_sources.md).
+**Your existing integrations are the data sources.** This integration ships no API clients. Prices come from existing price integrations, solar from Solcast or Forecast.Solar, hardware from whatever inverter integration you already run. See [Data sources](docs/data_sources.md).
 
 **Configuration cannot drift.** The integration talks to EMHASS only through its HTTP API. Every optimisation request carries the static settings the integration owns, plus the live inputs, as runtime parameters, so what EMHASS has saved does not decide how a run behaves. Setup and reload no longer write any of your settings to EMHASS. (A consequence: EMHASS's own web UI can show values that differ from what the integration sends. The **Write settings to EMHASS** action saves them there on request; see [Settings ownership](docs/settings_ownership.md).)
 
@@ -57,7 +62,7 @@ Three consequences worth knowing:
 
 ## Requirements
 
-- Home Assistant 2026.7 or newer
+- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source, and logs EMHASS being unreachable (for example during an add-on update) as information rather than an error.
 - **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer.
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.
@@ -66,6 +71,8 @@ Nothing else is required. No battery, no solar, no dynamic tariff and no support
 ## Setup
 
 The config flow asks a few questions at a time, and only ever offers data sources you actually have installed: connect to EMHASS, electricity prices, buy/sell composition, solar forecast, house consumption, battery, and how often to recalculate.
+
+If you have set up the Energy dashboard, its meters are suggested for you: the grid, solar and battery energy meters, and, when it has exactly one battery, the battery's charge level and power sensors and its capacity. Battery meters split per direction (Home Assistant 2026.12) are suggested where one sensor covers the whole direction. You can change any suggestion.
 
 See **[docs/setup.md](docs/setup.md)** for the full flow, composing real tariffs from raw spot prices, and how the optimisation time step and schedule are chosen.
 
@@ -91,7 +98,7 @@ Every source is a **YAML profile** — so adding support for another integration
 | Kind | Profiles |
 |---|---|
 | Price | Nord Pool (core), Nord Pool (Marketplace), ENTSO-E, Amber, Tibber, Fixed tariff, Any entity attribute |
-| Solar | Solcast, EMHASS built-in (Open-Meteo), Any entity attribute, No solar |
+| Solar | Solcast, Forecast.Solar (HA 2026.12+), EMHASS built-in (Open-Meteo), Any entity attribute, No solar |
 | Load | House load sensor, Any entity attribute, Typical household (no sensor needed) |
 | Inverter | Deye, Ferroamp, Growatt, Sungrow, Sigenergy, Solax, Solis, Generic |
 | Tariffs | Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
@@ -103,10 +110,14 @@ See **[docs/data_sources.md](docs/data_sources.md)** for more detail, and **[doc
 
 See **[docs/troubleshooting.md](docs/troubleshooting.md)** — testing a data source in isolation, diagnosing a wrong-looking plan, and resolving an infeasible optimisation.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Contributing
 
 Development setup, native Ubuntu/T3 commands, tests and translations are in
 [CONTRIBUTING.md](CONTRIBUTING.md). Local tests need no Docker or live Home Assistant.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Licence
 
@@ -117,8 +128,12 @@ Licensed under the GNU Affero General Public License, version 3 or later
 as a network service, the AGPL requires you to offer that service's users the
 modified source.
 
+<!-- ha-marketplace:exclude-start -->
+
 Commits published before this change were made available under the MIT licence
 and stay available under it. The AGPL applies from this commit onwards.
+
+<!-- ha-marketplace:exclude-end -->
 
 Not affiliated with the EMHASS project, which is licensed separately. This
 integration talks to EMHASS over HTTP and includes none of its code.

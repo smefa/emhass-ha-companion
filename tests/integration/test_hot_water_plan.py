@@ -250,3 +250,18 @@ async def test_disabled_tank_plan_edits_save_without_refresh(hass, tank):
     await hass.async_block_till_done(wait_background_tasks=True)
     assert load.hot_water_periods == [_period(enabled=False)]
     coordinator.async_request_settings_refresh.assert_not_awaited()
+
+
+async def test_load_device_is_child_of_main_device(hass, tank):
+    """The load's device hangs off the main device (via_device_id, set without item assignment)."""
+    entry, _coordinator, load = tank
+    devices = {
+        identifier: device
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        for _domain, identifier in device.identifiers
+    }
+    main = devices.get(entry.entry_id)
+    child = devices.get(f"{entry.entry_id}_{load.subentry_id}")
+    assert main is not None and child is not None
+    assert child.via_device_id == main.id
+    assert child.model == "Thermal load"
