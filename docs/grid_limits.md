@@ -95,7 +95,7 @@ Under **Advanced settings** on the grid step:
 - **Main fuse per phase** — the fuse rating in A: 16, 20, 25… Leaving it
   empty turns the guard off, even with the phase readings still filled in.
 - **Fuse margin** — how far below the rating every phase is kept. Default
-  1 A. It covers meter lag, power factor, and a load that switches on between
+  0.3 A. It covers meter lag, power factor, and a load that switches on between
   two readings. Because a gG fuse holds a modest overload for a long time,
   the margin doesn't have to absorb the seconds the guard takes to react.
 - **Phase voltage** — for converting watt readings to current. Default 230 V.

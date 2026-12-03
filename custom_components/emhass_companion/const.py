@@ -502,7 +502,7 @@ STALE_PLAN_FACTOR: Final = 2
 # Headroom kept below the fuse rating, per phase. Covers meter lag, the gap
 # between a power reading and the current the fuse actually sees at a poor
 # power factor, and a load switching on between two readings.
-DEFAULT_PHASE_MARGIN_A: Final = 1.0
+DEFAULT_PHASE_MARGIN_A: Final = 0.3
 DEFAULT_PHASE_VOLTAGE_V: Final = 230.0
 # A voltage sensor reading further than this from the fixed voltage is treated
 # as unreadable and the fixed voltage is used instead -- a line-to-line 400 V
