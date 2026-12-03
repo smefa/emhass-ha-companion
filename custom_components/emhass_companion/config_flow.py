@@ -254,7 +254,11 @@ from .heat_pump_room import (
     HeatPumpModel,
     parse_heating_curve,
 )
-from .metering import async_energy_dashboard_defaults, has_grid_import_meter
+from .metering import (
+    async_energy_battery_defaults,
+    async_energy_dashboard_defaults,
+    has_grid_import_meter,
+)
 from .models import parse_charge_power_derating
 from .naming import async_taken_standard_ids
 from .price_forecast import PROVIDER_NONE, PROVIDERS
@@ -1138,7 +1142,12 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
                 return await self.async_step_inverter_settings()
 
-        defaults = _battery_form_defaults(user_input) if user_input is not None else {}
+        if user_input is not None:
+            defaults = _battery_form_defaults(user_input)
+        else:
+            # First setup: whatever the Energy dashboard already knows about
+            # the battery is offered as a starting point.
+            defaults = await async_energy_battery_defaults(self.hass)
         return self.async_show_form(
             last_step=False,
             step_id="battery",
@@ -4120,6 +4129,14 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 CONF_BATTERY_POWER_ENTITY: options.get(CONF_BATTERY_POWER_ENTITY) or "",
                 CONF_BATTERY_POWER_INVERT: bool(options.get(CONF_BATTERY_POWER_INVERT)),
             }
+            # Only blanks are filled from the Energy dashboard: a stored
+            # answer, even one that differs from the dashboard, always wins.
+            for key, value in (await async_energy_battery_defaults(self.hass)).items():
+                if not defaults.get(key):
+                    defaults[key] = value
+                    if key == CONF_BATTERY_POWER_ENTITY:
+                        # The dashboard's sensor is EMHASS's way round.
+                        defaults[CONF_BATTERY_POWER_INVERT] = False
         return self.async_show_form(
             step_id="battery",
             data_schema=vol.Schema(battery_schema(defaults, advanced_open="base" in errors)),

@@ -242,6 +242,66 @@ async def test_response_path_digs_through_a_dotted_entity_id(hass: HomeAssistant
     assert list(series.values) == [4.5, 5.0]
 
 
+async def test_forecast_solar_profile_maps_the_hourly_energy(hass: HomeAssistant) -> None:
+    """get_forecast answers with flat {timestamp: value} maps, not records."""
+    data = _fixture("forecast_solar.json")
+    calls: list[dict] = []
+
+    async def _handler(call):
+        calls.append(dict(call.data))
+        return data
+
+    hass.services.async_register(
+        "forecast_solar", "get_forecast", _handler, supports_response=SupportsResponse.ONLY
+    )
+
+    series = await async_resolve_series(
+        hass, _builtin("pv/forecast_solar"), {"config_entry": "abc"}
+    )
+
+    assert calls == [{"config_entry": "abc", "resolution": "hourly"}]
+    assert len(series) == len(data["wh_period"])
+    # Wh over the hour, i.e. mean W -- not the instantaneous watts.
+    assert list(series.values)[:3] == [23.0, 598.0, 1543.0]
+    # Site-timezone keys are normalised to UTC.
+    assert series.start == dt_util.parse_datetime("2026-06-15T02:00:00+00:00")
+
+
+async def test_a_response_path_landing_on_a_nested_mapping_is_still_reported(
+    hass: HomeAssistant,
+) -> None:
+    """Only a flat {timestamp: number} map is read as a series."""
+
+    async def _handler(call):
+        return {"wh_period": {"2026-06-15T04:00:00+02:00": {"value": 23}}}
+
+    hass.services.async_register(
+        "forecast_solar", "get_forecast", _handler, supports_response=SupportsResponse.ONLY
+    )
+
+    with pytest.raises(ProfileError, match="expected a list"):
+        await async_resolve_series(hass, _builtin("pv/forecast_solar"), {"config_entry": "abc"})
+
+
+async def test_forecast_solar_is_offered_only_where_the_action_exists(
+    hass: HomeAssistant,
+) -> None:
+    """Before HA 2026.12 the integration has no get_forecast action."""
+    from custom_components.emhass_companion.profiles import _is_detected
+
+    profile = _builtin("pv/forecast_solar")
+    hass.config.components.add("forecast_solar")
+    assert not _is_detected(hass, profile)
+
+    async def _handler(call):
+        return {}
+
+    hass.services.async_register(
+        "forecast_solar", "get_forecast", _handler, supports_response=SupportsResponse.ONLY
+    )
+    assert _is_detected(hass, profile)
+
+
 # --- typical household load ---------------------------------------------------
 
 

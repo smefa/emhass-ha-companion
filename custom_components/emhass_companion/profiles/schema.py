@@ -173,6 +173,9 @@ DETECT_SCHEMA = vol.Schema(
         vol.Optional("integration"): cv.string,
         vol.Optional("any_integration"): vol.All(cv.ensure_list, [cv.string]),
         vol.Optional("always", default=False): cv.boolean,
+        # An action the source needs, as domain.service. Offered only when it
+        # is registered, for an integration that gained it in a later release.
+        vol.Optional("service"): cv.string,
     }
 )
 

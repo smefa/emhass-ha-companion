@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -74,17 +76,21 @@ class EmhassLoadEntity(CoordinatorEntity[EmhassCoordinator]):
         entry = coordinator.config_entry
         self.load = load
         self._attr_unique_id = f"{entry.entry_id}_{load.subentry_id}_{key}"
-        info = DeviceInfo(
+        # Parent link passed to the constructor: HA 2026.12 made DeviceInfo a
+        # dataclass and deprecated item assignment (removed in 2027.12), while
+        # keyword arguments work on both the old TypedDict and the dataclass.
+        via: dict[str, Any] = (
+            {"via_device_id": _main_device_id(coordinator.hass, coordinator)}
+            if _HAS_VIA_DEVICE_ID
+            else {"via_device": (DOMAIN, entry.entry_id)}
+        )
+        self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry.entry_id}_{load.subentry_id}")},
             name=load.name,
             manufacturer="EMHASS",
             model="Thermal load" if load.is_thermal else "Deferrable load",
+            **via,
         )
-        if _HAS_VIA_DEVICE_ID:
-            info["via_device_id"] = _main_device_id(coordinator.hass, coordinator)
-        else:
-            info["via_device"] = (DOMAIN, entry.entry_id)  # type: ignore[typeddict-unknown-key]
-        self._attr_device_info = info
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

@@ -824,7 +824,7 @@ PRICE_PROFILE_ORDER: Final = (
     "price/nordpool_core",
     "price/nordpool_custom",
 )
-PV_PROFILE_ORDER: Final = ("pv/solcast",)
+PV_PROFILE_ORDER: Final = ("pv/solcast", "pv/forecast_solar")
 
 # The outdoor temperature sources kept in the collapsed Advanced section of
 # the picker: everything except a Home Assistant weather entity. As with

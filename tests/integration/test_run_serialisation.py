@@ -22,9 +22,17 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.emhass_companion.api import EmhassBusyError, EmhassClient
+from custom_components.emhass_companion.api import (
+    EmhassBusyError,
+    EmhassClient,
+    EmhassConnectionError,
+    EmhassError,
+)
 from custom_components.emhass_companion.const import ACTION_DAYAHEAD, ACTION_MPC, DOMAIN
-from custom_components.emhass_companion.coordinator import EmhassCoordinator
+from custom_components.emhass_companion.coordinator import (
+    EmhassCoordinator,
+    UpdateFailedUnreachable,
+)
 from custom_components.emhass_companion.deferrable import DeferrableRegistry
 from custom_components.emhass_companion.models import LastRun
 
@@ -121,3 +129,24 @@ async def test_busy_run_preserves_plan_and_does_not_trigger_failure_recovery(has
     assert coordinator._no_list_run_failed_at is None
     issue.assert_not_called()
     publish.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (EmhassConnectionError("connection refused"), UpdateFailedUnreachable),
+        (EmhassError("solver blew up"), UpdateFailed),
+    ],
+)
+async def test_unreachable_emhass_is_reported_as_unreachable(hass, error, expected):
+    """HA 2026.12 logs UpdateFailedUnreachable at info level; older HA aliases it."""
+    coordinator = _coordinator(hass)
+    with (
+        patch.object(coordinator, "_run", AsyncMock(side_effect=error)),
+        patch.object(coordinator, "_track_run_failed_issue") as issue,
+        pytest.raises(UpdateFailed, match="EMHASS error") as raised,
+    ):
+        await coordinator.async_run(ACTION_MPC)
+    assert type(raised.value) is expected
+    # Still a failed run: the repair issue is tracked as before.
+    issue.assert_called_once()
