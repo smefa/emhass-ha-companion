@@ -133,6 +133,13 @@ sources — which is why the screen can resolve them instead of asking. They are
 **stored when you submit**, so reorganising that dashboard months later cannot
 silently repoint a savings figure at a different meter.
 
+Since Home Assistant 2026.12 the Energy dashboard can record a battery per
+direction (charged from grid, from solar; discharged to home, to grid) instead
+of as two totals. A direction measured by one sensor is suggested as usual. A
+direction split over two sensors is left for you to fill, because either sensor
+alone would undercount it. Use a sensor that measures the whole direction, or
+leave it empty to fall back on the battery power sensor.
+
 | Quantity | Needed for | If absent |
 |---|---|---|
 | Grid import + export | Everything. The one requirement | No cost tracking at all |
