@@ -181,6 +181,12 @@ charging from grid*, the self-consumption threshold and the dynamic limits.
 The inverter's own limits and the live PV sensor are on the
 [Inverter](#inverter) step.
 
+With exactly one battery on the Energy dashboard, the SOC sensor, power sensor
+(its sign convention is the plan's, so *positive when charging* stays off) and
+capacity are suggested from it. A capacity sensor is converted to Wh; if it is
+unavailable, the capacity typed into the Energy dashboard is used. Reconfiguring
+only fills fields that are empty.
+
 | Setting | Meaning |
 |---|---|
 | Battery SOC sensor | Read at the start of every run so the plan starts from reality |

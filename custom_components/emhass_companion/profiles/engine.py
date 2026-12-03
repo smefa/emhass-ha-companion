@@ -148,6 +148,23 @@ def _read_attributes(
     return records
 
 
+def _is_time_value_map(value: Any) -> bool:
+    """Whether *value* is a non-empty ``{timestamp: number-or-None}`` mapping.
+
+    Kept narrow on purpose: a response path that lands on any other mapping
+    is almost certainly a path stopping one level short, and is still reported.
+    """
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(isinstance(key, str) for key in value)
+        and all(
+            item is None or (isinstance(item, int | float) and not isinstance(item, bool))
+            for item in value.values()
+        )
+    )
+
+
 async def _call_service(
     hass: HomeAssistant, source: dict[str, Any], variables: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -186,6 +203,10 @@ async def _call_service(
         extracted = _dig(response, render(hass, source.get("response_path"), scoped))
         if extracted is None:
             continue
+        if _is_time_value_map(extracted):
+            # Some actions (forecast_solar.get_forecast) answer with a flat
+            # {timestamp: value} map rather than a list of records.
+            extracted = [{"time": key, "value": value} for key, value in extracted.items()]
         if not isinstance(extracted, list):
             raise ProfileError(
                 f"Service {domain}.{service} response path yielded "

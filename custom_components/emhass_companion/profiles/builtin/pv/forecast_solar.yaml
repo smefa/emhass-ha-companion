@@ -1,0 +1,41 @@
+name: Forecast.Solar (Home Assistant core)
+kind: pv
+version: 1
+description: >-
+  Uses the core Forecast.Solar integration's get_forecast action to fetch the
+  hourly production forecast for every configured plane.
+notes: >-
+  Needs Home Assistant 2026.12 or later, which added the get_forecast action;
+  on older versions this source is not offered. All planes (subentries) of the
+  selected Forecast.Solar entry are already summed. The free tier covers today
+  and tomorrow and refreshes hourly (every 30 minutes with an API key).
+
+detect:
+  integration: forecast_solar
+  service: forecast_solar.get_forecast
+
+options:
+  config_entry:
+    name: Forecast.Solar configuration
+    selector:
+      config_entry:
+        integration: forecast_solar
+
+source:
+  type: service
+  service: forecast_solar.get_forecast
+  # One call returns the whole forecast, today and tomorrow included.
+  for_days: [0]
+  data:
+    config_entry: "{{ options.config_entry }}"
+    resolution: hourly
+  # Energy per hour starting at each timestamp. Wh over one hour is the mean
+  # power in W, which is what EMHASS wants -- unlike the instantaneous
+  # "watts", which would misplace the shoulders of the day.
+  response_path: wh_period
+
+series:
+  time: time
+  value: value
+
+unit: watts

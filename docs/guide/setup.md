@@ -155,6 +155,10 @@ non-commercial use only.
 - **Solar forecast source**:
     - **Solcast PV Forecast** — reads the `detailedForecast` attribute of the
       Solcast integration's daily sensors.
+    - **Forecast.Solar (Home Assistant core)** — fetches the hourly forecast
+      for every configured plane from the core Forecast.Solar integration.
+      Only listed on Home Assistant 2026.12 or newer, which added the action
+      it reads.
 
   The other three sources are under **Advanced settings**, which stays
   collapsed until you open it (it opens by itself if one of them is already
@@ -183,6 +187,10 @@ non-commercial use only.
   sun that may not arrive — and *P90* is optimistic. Reading is local and
   costs no Solcast API calls, so selecting more sensors than you need costs
   nothing.
+- **Forecast.Solar (Home Assistant core)** — **Forecast.Solar
+  configuration**: the Forecast.Solar entry to read. All its planes are
+  already added together. The free tier covers today and tomorrow and
+  refreshes hourly.
 - **EMHASS built-in forecast (Open-Meteo)** — **Array peak power** (total DC
   peak power of your panels, in W), **Inverter AC power** (in W), **Panel
   tilt** (0 horizontal, 90 vertical) and **Panel azimuth** (0 north, 90 east,
@@ -266,6 +274,11 @@ the horizon instead of inferring it from the previous day.
 
 Leave **I have a battery** off if you don't have one — everything else on
 this screen is then ignored.
+
+If your Energy dashboard has exactly one battery, its charge level sensor,
+power sensor and capacity are filled in for you. Check them and change any
+that are wrong. Later, under **Configure → Battery**, only empty fields are
+filled this way.
 
 Under **Advanced settings** you'll find the charge taper, the battery's own
 efficiencies, the cycle, comfort and stress costs, the target charge level,

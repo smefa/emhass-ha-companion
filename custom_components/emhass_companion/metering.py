@@ -58,11 +58,13 @@ from .configuration import EmhassConfig
 from .const import (
     CONF_BATTERY_CHARGE_ENERGY_ENTITY,
     CONF_BATTERY_DISCHARGE_ENERGY_ENTITY,
+    CONF_BATTERY_POWER_ENTITY,
     CONF_GRID_EXPORT_ENERGY_ENTITY,
     CONF_GRID_IMPORT_ENERGY_ENTITY,
     CONF_METERING,
     CONF_METERING_ENABLED,
     CONF_PV_ENERGY_ENTITY,
+    CONF_SOC_ENTITY,
     DOMAIN,
 )
 from .energy_counter import advance_counter
@@ -1094,6 +1096,73 @@ def build_prices_callable(coordinator: Any) -> Callable[[datetime], Prices | Non
     return _prices
 
 
+async def _async_energy_prefs(hass: HomeAssistant) -> Mapping[str, Any]:
+    """The Energy dashboard's stored preferences, or ``{}`` if there are none.
+
+    Only ever used for suggestions, so anything going wrong -- the energy
+    component not set up, no preferences saved yet -- is not worth an error.
+    """
+    try:
+        from homeassistant.components.energy import data as energy_data
+
+        manager = await energy_data.async_get_manager(hass)
+    except Exception:  # a suggestion is never worth an error
+        _LOGGER.debug("No Energy dashboard preferences to pre-fill from", exc_info=True)
+        return {}
+    return getattr(manager, "data", None) or {}
+
+
+def _sole_stat(source: Mapping[str, Any], *keys: str) -> str | None:
+    """The one statistic set among *keys*, or ``None`` if none or several are."""
+    stats = [stat for key in keys if (stat := source.get(key))]
+    return stats[0] if len(stats) == 1 else None
+
+
+async def async_energy_battery_defaults(hass: HomeAssistant) -> dict[str, Any]:
+    """Pre-fill the battery form from the Energy dashboard's battery.
+
+    The dashboard can know the battery's state-of-charge sensor (``stat_soc``),
+    its usable capacity (a typed ``capacity`` in kWh or, since HA 2026.12, an
+    ``entity_capacity`` sensor) and its power sensor (``stat_rate``, positive
+    while discharging -- the same way round as EMHASS, so no inversion).
+
+    Suggestions only, and only for a single battery: with several, neither a
+    state of charge nor a power sensor can be picked for "the" battery.
+    Returns ``capacity_wh`` and the entity option keys, each only when known.
+    """
+    prefs = await _async_energy_prefs(hass)
+    batteries = [
+        source for source in prefs.get("energy_sources") or [] if source.get("type") == "battery"
+    ]
+    if len(batteries) != 1:
+        return {}
+    battery = batteries[0]
+
+    defaults: dict[str, Any] = {}
+    for key, stat in (
+        (CONF_SOC_ENTITY, battery.get("stat_soc")),
+        (CONF_BATTERY_POWER_ENTITY, battery.get("stat_rate")),
+    ):
+        if stat and hass.states.get(stat) is not None:
+            defaults[key] = stat
+
+    capacity_kwh: float | None = None
+    if (entity_id := battery.get("entity_capacity")) and (state := hass.states.get(entity_id)):
+        try:
+            capacity_kwh = EnergyConverter.convert(
+                float(state.state),
+                state.attributes.get("unit_of_measurement"),
+                UnitOfEnergy.KILO_WATT_HOUR,
+            )
+        except (ValueError, TypeError, HomeAssistantError):
+            capacity_kwh = None
+    if capacity_kwh is None and isinstance(battery.get("capacity"), int | float):
+        capacity_kwh = float(battery["capacity"])
+    if capacity_kwh is not None and math.isfinite(capacity_kwh) and capacity_kwh > 0:
+        defaults["capacity_wh"] = round(capacity_kwh * 1000)
+    return defaults
+
+
 async def async_energy_dashboard_defaults(hass: HomeAssistant) -> dict[str, str]:
     """Pre-fill the cost tracking form from Home Assistant's Energy dashboard.
 
@@ -1110,15 +1179,7 @@ async def async_energy_dashboard_defaults(hass: HomeAssistant) -> dict[str, str]
     error on a screen whose whole purpose is to save the user some typing, so
     anything unrecognised simply yields no suggestion.
     """
-    try:
-        from homeassistant.components.energy import data as energy_data
-
-        manager = await energy_data.async_get_manager(hass)
-    except Exception:  # see docstring: a suggestion is never worth an error
-        _LOGGER.debug("No Energy dashboard preferences to pre-fill from", exc_info=True)
-        return {}
-
-    prefs = getattr(manager, "data", None) or {}
+    prefs = await _async_energy_prefs(hass)
     defaults: dict[str, str] = {}
     for source in prefs.get("energy_sources") or []:
         kind = source.get("type")
@@ -1141,10 +1202,22 @@ async def async_energy_dashboard_defaults(hass: HomeAssistant) -> dict[str, str]
             # view: energy "from" the battery is discharge, energy "to" it is
             # charge. Getting these the wrong way round would invert the whole
             # battery component, so it is worth spelling out.
-            if stat := source.get("stat_energy_from"):
-                defaults[CONF_BATTERY_DISCHARGE_ENERGY_ENTITY] = stat
-            if stat := source.get("stat_energy_to"):
-                defaults[CONF_BATTERY_CHARGE_ENERGY_ENTITY] = stat
+            #
+            # Since HA 2026.12 a battery may instead be measured per direction
+            # (from grid / from solar in, to home / to grid out). This form
+            # takes one meter each way, so a direction measured by a single
+            # sensor is suggested and one split over two is left to the user:
+            # either half alone would undercount.
+            discharge = source.get("stat_energy_from") or _sole_stat(
+                source, "stat_energy_to_home", "stat_energy_to_grid"
+            )
+            charge = source.get("stat_energy_to") or _sole_stat(
+                source, "stat_energy_from_grid", "stat_energy_from_solar"
+            )
+            if discharge:
+                defaults[CONF_BATTERY_DISCHARGE_ENERGY_ENTITY] = discharge
+            if charge:
+                defaults[CONF_BATTERY_CHARGE_ENERGY_ENTITY] = charge
 
     # Statistic ids that are not entity ids (external statistics, which the
     # dashboard also accepts) cannot be read from the state machine, so they
