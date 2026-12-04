@@ -1237,6 +1237,12 @@ ISSUE_PV_TAIL_SHORT: Final = "pv_tail_short"
 # from the sensor's own recorded history meanwhile. Clears once an auto- or
 # button-triggered fit against that sensor succeeds.
 ISSUE_ML_FORECASTER_NOT_READY: Final = "ml_forecaster_not_ready"
+# EMHASS refused its own (trained) mlforecaster because the load sensor was
+# unavailable/unknown somewhere in the window the model reads, rather than
+# interpolate over it. Runs carry the integration's own load series meanwhile.
+# Clears on the next run EMHASS forecasts by itself, or when the profile no
+# longer asks for mlforecaster.
+ISSUE_ML_HISTORY_GAP: Final = "ml_history_gap"
 # One or more loads still point their control entity at a script, from when the
 # form accepted one. The load is left uncontrolled until the user picks a
 # switch, which is better than firing the script over and over; see
