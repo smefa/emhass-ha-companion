@@ -444,6 +444,7 @@ class Executor:
             return
 
         self._last_applied.pop(AXIS_BATTERY, None)
+        self._note_guard_command(action, 0.0, dt_util.utcnow())
         self._held.discard(AXIS_BATTERY)
         self._prepared = False
         _LOGGER.info("Restored inverter control: %s", reason)
@@ -606,6 +607,23 @@ class Executor:
         )
 
     # -- phase guard ----------------------------------------------------------
+
+    def _note_guard_command(self, action: str, power_w: float, at: datetime) -> None:
+        """Tell the phase guard what the battery was just told to do, if anything fixed.
+
+        Positive charging, as the guard counts it. Self-consumption, or any
+        action without a setpoint, leaves the battery to the inverter: no
+        command to compare a reading against.
+        """
+        guard = self.coordinator.phase_guard
+        if guard is None:
+            return
+        command_w = {
+            MODE_FORCE_CHARGE: power_w,
+            MODE_IDLE: 0.0,
+            MODE_FORCE_DISCHARGE: -power_w,
+        }.get(action)
+        guard.note_command(command_w, at)
 
     @callback
     def async_phase_changed(self) -> None:
@@ -780,6 +798,9 @@ class Executor:
             return
 
         self._last_applied[AXIS_BATTERY] = _Command(resolved_action, decision.power_w, now)
+        # Timed from when the write landed: the settle window is about the
+        # battery sensor catching up with it, not with the decision.
+        self._note_guard_command(resolved_action, decision.power_w, dt_util.utcnow())
         decision.applied = True
         _LOGGER.info(
             "Applied %s at %.0f W (%s)", resolved_action, decision.power_w, decision.reason

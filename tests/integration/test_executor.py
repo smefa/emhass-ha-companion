@@ -1962,6 +1962,124 @@ async def test_the_cut_is_released_only_after_the_phases_stay_clear(
     assert calls[-2].data["value"] == 5000
 
 
+def _meter_only(hass: HomeAssistant, coordinator: EmhassCoordinator, *watts: float) -> None:
+    """A phase meter update the battery sensor has not caught up with yet."""
+    for entity_id, value in zip(("sensor.l1", "sensor.l2", "sensor.l3"), watts, strict=True):
+        hass.states.async_set(entity_id, str(value), {"unit_of_measurement": "W"})
+    assert coordinator.phase_guard is not None
+    coordinator.phase_guard.async_update()
+
+
+async def _raise_after_release(hass: HomeAssistant, freezer) -> tuple[Executor, EmhassCoordinator]:
+    """Cut to 1350 W by a heater on L1, then released to the plan's 5000 W.
+
+    After the release the house leaves L1 1600 W: 5550 W of symmetric charge
+    fits, so the raise is right.
+    """
+    executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    _phases(hass, coordinator, 3000)
+    coordinator.data = EmhassData(plan=_plan(-5000), last_success=dt_util.utcnow())
+    coordinator.control_enabled = True
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    assert executor.last_decision.power_w == pytest.approx(1350)
+
+    _phases(hass, coordinator, 1600 + 450, 300 + 450, 300 + 450, battery=1350)
+    freezer.tick(timedelta(seconds=61))
+    coordinator.phase_guard.async_update()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert executor.last_decision.power_w == 5000
+    return executor, coordinator
+
+
+async def test_a_raise_is_not_cut_by_a_battery_sensor_that_has_not_polled_yet(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    """The live 2026-12-04 sawtooth: raise, cut 10 s later, raise a minute later.
+
+    The meter shows the new 5000 W charge seconds before the battery sensor's
+    next poll. Read against the old 1350 W, the extra 3650 W looks like house
+    load on every phase and only 3100 W would fit.
+    """
+    executor, coordinator = await _raise_after_release(hass, freezer)
+
+    freezer.tick(timedelta(seconds=2))
+    _meter_only(hass, coordinator, 1600 + 1667, 300 + 1667, 300 + 1667)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert executor.last_decision.power_w == 5000
+    assert executor.last_decision.phase_cut_w == 0
+    assert coordinator.phase_guard.battery_w == 5000
+
+    # The battery sensor catches up; nothing changes.
+    freezer.tick(timedelta(seconds=18))
+    _phases(hass, coordinator, 1600 + 1667, 300 + 1667, 300 + 1667, battery=5000)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert executor.last_decision.power_w == 5000
+
+
+async def test_a_fresh_battery_reading_is_believed_over_the_command(
+    hass: HomeAssistant, freezer
+) -> None:
+    """A battery that did not follow shows on its next poll, and the cut is real."""
+    executor, coordinator = await _raise_after_release(hass, freezer)
+
+    # The battery stayed at 1350 W and something else took the same 3650 W.
+    freezer.tick(timedelta(seconds=20))
+    _phases(hass, coordinator, 1600 + 1667, 300 + 1667, 300 + 1667, battery=1350)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert coordinator.phase_guard.battery_w == 1350
+    assert executor.last_decision.power_w < 5000
+
+
+async def test_the_command_is_trusted_only_for_a_while(hass: HomeAssistant, freezer) -> None:
+    """A battery sensor that never reports again cannot hold the command forever."""
+    _executor, coordinator = await _raise_after_release(hass, freezer)
+
+    freezer.tick(timedelta(seconds=31))
+    _meter_only(hass, coordinator, 1600 + 1667, 300 + 1667, 300 + 1667)
+
+    assert coordinator.phase_guard.battery_w == 1350
+
+
+async def test_a_cut_still_waits_for_the_measured_drop(hass: HomeAssistant) -> None:
+    """Never lower than measured: the meter carries the old charge until the ramp-down."""
+    _executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    guard = coordinator.phase_guard
+    _phases(hass, coordinator, 2000, battery=5000)
+
+    guard.note_command(1000, dt_util.utcnow())
+    _meter_only(hass, coordinator, 2000, 300, 300)
+
+    assert guard.battery_w == 5000
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"),
+    [
+        (MODE_FORCE_CHARGE, 2000),
+        (MODE_IDLE, 0),
+        (MODE_FORCE_DISCHARGE, -2000),
+        (MODE_SELF_CONSUME, None),
+    ],
+)
+async def test_the_guard_is_told_each_write_as_charge_positive(
+    hass: HomeAssistant, action: str, expected: float | None
+) -> None:
+    """Self-consumption has no setpoint, so there is nothing to hold a reading to."""
+    executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    guard = coordinator.phase_guard
+    guard.note_command(1234, dt_util.utcnow())
+
+    executor._note_guard_command(action, 2000, dt_util.utcnow())
+
+    assert guard._command_w == expected
+    if expected is None:
+        _phases(hass, coordinator, 2000, battery=500)
+        assert guard.battery_w == 500
+
+
 async def test_the_plans_charge_resumes_when_the_phases_clear(hass: HomeAssistant, freezer) -> None:
     """A hold the guard chose never counts as the plan's own self-consumption.
 
