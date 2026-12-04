@@ -109,7 +109,7 @@ Under **Advanced settings** on the grid step:
   already in A. The voltage in use shows in `sensor.*_phase_headroom`'s
   `voltage_v` / `voltage_measured` attributes.
 - **Phase limit look-back** — see [The plan's limit](#the-plans-limit).
-  Default 30 minutes.
+  Default 10 minutes.
 
 If you were using a hand-written import limit template for this, clear it
 from **Import limit sensor** and delete it. If you keep both, the plan uses

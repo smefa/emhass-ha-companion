@@ -512,7 +512,7 @@ PHASE_VOLTAGE_TOLERANCE: Final = 0.2
 # The plan's import limit is the lowest the phases allowed over this window,
 # not the reading at the instant of the solve -- a dishwasher between heating
 # cycles otherwise hands the plan its whole fuse. See phase_guard.SlidingMin.
-DEFAULT_PHASE_LIMIT_WINDOW_MIN: Final = 30
+DEFAULT_PHASE_LIMIT_WINDOW_MIN: Final = 10
 # The executor's charge cap is the lowest of this window: it drops at once,
 # and comes back up only after the phases have stayed clear this long, so a
 # heater cycling on and off does not drag the inverter up and down with it.
