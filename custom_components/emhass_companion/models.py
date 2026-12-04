@@ -269,10 +269,14 @@ class Series:
         Repeating yesterday's shape at least preserves the peak/off-peak
         pattern.
 
-        Falls back to hold-last (via :meth:`value_at`'s own behaviour) once
-        there is no 24h-earlier point left to copy, e.g. more than a day past
-        the original coverage, or when the series holds less than a day of
-        history to begin with.
+        Each filled point copies the value 24h before it from the series *as
+        extended so far*, so a horizon more than a day past the original
+        coverage keeps repeating the last day instead of flat-lining at the
+        final value. That matters for the load fallback, which extends 48h of
+        history across a horizon that can reach a full day past it.
+
+        Holds the last value only where nothing exists 24h earlier at all,
+        i.e. when the series holds less than a day of history to begin with.
 
         ``step`` names the spacing to extend at, for callers that know the
         grid they want rather than the one this series happens to have. A
@@ -287,14 +291,23 @@ class Series:
         step = step or self.step() or timedelta(hours=1)
         day = timedelta(days=1)
         points = list(self._points)
+        filled_times: list[datetime] = []
         cursor = self.end + step
         while cursor <= until:
-            value = self.value_at(cursor - day)
+            source = cursor - day
+            if filled_times and source >= filled_times[0]:
+                # A day past the original coverage: copy what was filled in
+                # for the day before, so the last day keeps repeating.
+                index = len(points) - len(filled_times) + bisect_right(filled_times, source) - 1
+                value = points[index].value
+            else:
+                value = self.value_at(source)
             if value is None:
                 # Before the series even started a day ago -- nothing to
                 # copy, so hold the last known value instead of guessing.
                 value = points[-1].value
             points.append(Point(cursor, value))
+            filled_times.append(cursor)
             cursor += step
         return Series(points)
 

@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 import logging
+import re
 from typing import Any
 
 from homeassistant.components.recorder import get_instance, history
@@ -32,6 +33,7 @@ from packaging.version import InvalidVersion, Version
 
 from . import battery_reserve, snow_cover
 from .api import (
+    EmhassApiError,
     EmhassAuthConfigurationError,
     EmhassAuthError,
     EmhassBusyError,
@@ -62,6 +64,7 @@ from .const import (
     ISSUE_HEAT_TOPOLOGY_REPLACES,
     ISSUE_LOAD_NEVER_STARTED,
     ISSUE_ML_FORECASTER_NOT_READY,
+    ISSUE_ML_HISTORY_GAP,
     ISSUE_OPTIMIZATION_INFEASIBLE,
     ISSUE_PLAN_DEGRADED,
     ISSUE_PLAN_SCHEMA,
@@ -204,6 +207,38 @@ _SETTINGS_REFRESH_DELAY = 3
 # costs exactly one failed run, which is what stops this masking a real
 # misconfiguration forever.
 _NO_LIST_RETRY_COOLDOWN = timedelta(hours=1)
+
+# EMHASS (0.18.8+) refuses a trained mlforecaster outright, with a 400, when the
+# load sensor was unavailable or unknown during any timestep of the window the
+# model reads, rather than feed interpolated values into it. The refusal lasts
+# until that gap has aged out of the window -- up to two days -- however healthy
+# the sensor is again in the meantime, so it is worth recognising: it is the
+# one failure of EMHASS's own load path that is certain to repeat, and one the
+# user can see the cause of. Matched loosely, since only the prefix is a stable
+# part of the message; the sensor and the sample counts are optional extras.
+_ML_HISTORY_REFUSAL = "ML load history is missing, stale or irregular"
+_ML_HISTORY_GAP_DETAIL = re.compile(
+    r"(?P<sensor>[\w.]+) was unavailable or unknown during \d+ "
+    r"of the last (?P<samples>\d+) samples"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MlHistoryGap:
+    """What EMHASS said about the gap behind an ML load forecast refusal."""
+
+    sensor: str | None
+    samples: int | None
+
+
+def ml_history_gap(message: str) -> MlHistoryGap | None:
+    """Recognise EMHASS refusing mlforecaster over gaps in the load history."""
+    if _ML_HISTORY_REFUSAL not in message:
+        return None
+    match = _ML_HISTORY_GAP_DETAIL.search(message)
+    if match is None:
+        return MlHistoryGap(None, None)
+    return MlHistoryGap(match["sensor"], int(match["samples"]))
 
 
 class WaterTankError(UpdateFailed):
@@ -1824,9 +1859,41 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         if not self._sent_load_list:
             self._no_list_run_failed_at = dt_util.utcnow()
 
+    async def _run_with_fallback_retry(self, action: str) -> EmhassData:
+        """Run once, and again at once if EMHASS refused its own ML forecast.
+
+        A refusal over gaps in the load history (see :func:`ml_history_gap`)
+        is certain to repeat, and it only ever happens on a run that left the
+        forecast to EMHASS. Arming the cooldown and running again sends the
+        integration's own load series instead, so this cycle still gets a
+        fresh plan rather than waiting for the next tick. Every other failure
+        is raised unchanged: it may well be unrelated to the load forecast,
+        and retrying it would only hide it.
+        """
+        try:
+            return await self._run(action)
+        except EmhassApiError as err:
+            if isinstance(err, EmhassBusyError | EmhassAuthError) or self._sent_load_list:
+                raise
+            gap = ml_history_gap(str(err))
+            if gap is None:
+                raise
+            self._note_failed_run()
+            _LOGGER.warning(
+                "EMHASS refused its ML load forecast (%s); running again now on "
+                "the integration's own load series, and for the next %s",
+                err,
+                _NO_LIST_RETRY_COOLDOWN,
+            )
+            data = await self._run(action)
+            # Only now: the repair says runs keep succeeding, which a failed
+            # rerun would contradict -- that one is the run-failed repair's.
+            self._track_ml_history_gap_issue(gap)
+            return data
+
     async def _async_run(self, action: str, *, notify: bool) -> EmhassData:
         try:
-            data = await self._run(action)
+            data = await self._run_with_fallback_retry(action)
         except WaterTankError as err:
             self._track_run_failed_issue(True, action, str(err))
             raise
@@ -1862,6 +1929,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             raise
 
         self._track_run_failed_issue(False, action, "")
+        if not self._sent_load_list:
+            # EMHASS forecast the load itself, so whatever it refused before
+            # it has accepted now.
+            self._track_ml_history_gap_issue(None)
         # Last moment the outgoing plan is still self.data, whichever way this
         # run publishes: async_set_updated_data below, or the coordinator
         # storing what _async_update_data returns.
@@ -3349,6 +3420,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         "naive" send no series either, and fail the same way for the same
         reason.
         """
+        if settings.get(EMHASS_CONF_LOAD_FORECAST_METHOD) != LOAD_FORECAST_METHOD_MLFORECASTER:
+            self._track_ml_history_gap_issue(None)
         if (
             self._no_list_run_failed_at is not None
             and now - self._no_list_run_failed_at < _NO_LIST_RETRY_COOLDOWN
@@ -3465,6 +3538,34 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             )
             return False
         return True
+
+    def _track_ml_history_gap_issue(self, gap: MlHistoryGap | None) -> None:
+        """Raise or clear the "ML load forecast paused by a sensor gap" repair.
+
+        A warning, not an error: runs keep succeeding on the integration's own
+        load series. EMHASS reads ``samples`` timesteps back, so the gap has
+        aged out -- and the repair clears on the next run EMHASS forecasts by
+        itself -- within that span of the sensor reporting steadily again.
+        """
+        if gap is None:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_ML_HISTORY_GAP)
+            return
+        # EMHASS names the sensor and the window in every refusal so far; the
+        # defaults only cover a reworded message (a setting name is
+        # language-neutral, and two days is the longest window it reads).
+        hours = gap.samples * self.config.time_step_minutes / 60 if gap.samples else 48
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_ML_HISTORY_GAP,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_ML_HISTORY_GAP,
+            translation_placeholders={
+                "sensor": gap.sensor or "sensor_power_load",
+                "hours": f"{hours:g}",
+            },
+        )
 
     def _track_ml_not_ready_issue(self, not_ready: bool) -> None:
         """Raise or clear the "mlforecaster not trained yet" repair.

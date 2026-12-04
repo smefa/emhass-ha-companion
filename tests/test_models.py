@@ -541,6 +541,40 @@ def test_extended_with_previous_day_repeats_yesterdays_shape():
     assert extended.values[24:27] == (10.0, 20.0, 30.0)
 
 
+def test_extended_with_previous_day_keeps_repeating_past_a_full_day():
+    """The load fallback extends 48h of history across a horizon reaching a
+    full day past it. More than a day past the original coverage the copy
+    must come from the day just filled in, not hold the final reading flat
+    (seen live 2026-12-04: the second day of the horizon flat at 1250 W)."""
+    today = [float(hour) for hour in range(24)]
+    series = _series(*today, step_minutes=60)
+    until = T0 + timedelta(hours=71)  # two full days past the data
+    extended = series.extended_with_previous_day(until)
+    assert extended.covers(until)
+    assert extended.values == tuple(today) * 3
+
+
+def test_extended_with_previous_day_repeats_on_a_step_that_does_not_divide_a_day():
+    """With no point exactly 24h back the nearest earlier filled point is used,
+    so the fill keeps following the hour of day rather than drifting."""
+    series = _series(*[float(i) for i in range(24)], step_minutes=60)  # 0..23 hourly
+    step = timedelta(minutes=50)
+    until = series.end + timedelta(hours=50)
+    extended = series.extended_with_previous_day(until, step)
+    assert extended.covers(until)
+    # Two and three days on -- well past anything a single day-back lookup
+    # into the original data could reach.
+    expected = {
+        timedelta(days=2, minutes=0): 23.0,  # <- day 1 00:00 <- day 0 23:50
+        timedelta(days=2, minutes=50): 0.0,  # <- day 1 00:40
+        timedelta(days=2, hours=14, minutes=10): 14.0,
+        timedelta(days=2, hours=23, minutes=20): 23.0,
+        timedelta(days=3, hours=1): 0.0,
+    }
+    for offset, value in expected.items():
+        assert extended.value_at(T0 + offset) == value, offset
+
+
 def test_extended_with_previous_day_falls_back_to_hold_last_without_history():
     """Less than a day of data to begin with -- nothing 24h back to copy, so
     it degrades to the old hold-last behaviour instead of guessing."""
