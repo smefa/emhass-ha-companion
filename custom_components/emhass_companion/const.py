@@ -529,6 +529,17 @@ PHASE_GUARD_RECHECK_S: Final = 10
 # the last PHASE_GUARD_SKEW_S. Set it above the gap between a meter's first and
 # last phase; a real overload outlasts it, and a fuse takes minutes.
 PHASE_GUARD_SKEW_S: Final = 10
+# The battery sensor usually updates more slowly than the phase meter (a
+# Modbus poll every 10-30 s against a P1 meter every few seconds). After a write
+# that raises the charge, the meter already carries the new charge while the
+# battery sensor still shows the old one, and the difference reads as house
+# load: the guard cuts the raise it just made (the 2026-12-04 sawtooth). So a
+# battery reading reported before PHASE_GUARD_COMMAND_SETTLE_S after a write
+# counts as no lower than the written command, for at most
+# PHASE_GUARD_COMMAND_TRUST_S. Never lower: a cut still waits for the measured
+# drop, as before.
+PHASE_GUARD_COMMAND_SETTLE_S: Final = 5
+PHASE_GUARD_COMMAND_TRUST_S: Final = 30
 # Below this, a capped charge is not worth commanding: the battery is held at
 # 0 W instead. Never handed to self-consumption -- on a hybrid that lets the
 # battery cover the house, so it would feed whatever is overloading the phase

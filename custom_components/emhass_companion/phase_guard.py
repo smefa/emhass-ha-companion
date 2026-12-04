@@ -50,6 +50,8 @@ from .const import (
     MODE_FORCE_CHARGE,
     MODE_FORCE_DISCHARGE,
     MODE_IDLE,
+    PHASE_GUARD_COMMAND_SETTLE_S,
+    PHASE_GUARD_COMMAND_TRUST_S,
     PHASE_GUARD_MAX_WRITE_INTERVAL_S,
     PHASE_GUARD_MIN_CHARGE_W,
     PHASE_GUARD_MIN_DISCHARGE_W,
@@ -363,6 +365,11 @@ class PhaseGuard:
         # Measured battery power, positive charging; None when there is a
         # battery but no usable reading of it.
         self.battery_w: float | None = None
+        # The executor's latest battery write (watts, positive charging) and
+        # when it went out; None when the inverter decides for itself. See
+        # note_command.
+        self._command_w: float | None = None
+        self._command_at: datetime | None = None
         self.unreadable: list[str] = []
         self.overload = OVERLOAD_NONE
         # The voltage the latest reading was converted with, and whether it
@@ -434,6 +441,16 @@ class PhaseGuard:
         return _remove
 
     @callback
+    def note_command(self, power_w: float | None, at: datetime) -> None:
+        """Record a battery write: watts, positive charging, or None for no setpoint.
+
+        Only lets a reading taken before the battery could have followed count
+        as at least this much; see PHASE_GUARD_COMMAND_SETTLE_S.
+        """
+        self._command_w = power_w
+        self._command_at = None if power_w is None else at
+
+    @callback
     def _async_state_changed(self, _event: Event) -> None:
         self.async_update()
 
@@ -480,7 +497,7 @@ class PhaseGuard:
             limit_a = self.grid.phase_limit_a
             voltage = self.voltage_v
             self.currents_a = currents
-            self.battery_w = self._read_battery_w() if self.battery_enabled else 0.0
+            self.battery_w = self._read_battery_w(now) if self.battery_enabled else 0.0
             # Without a battery reading the headroom is only what fits on top
             # of whatever the battery is doing -- published, but never used to
             # clamp (charge_ready). The window is dropped rather than fed it.
@@ -566,14 +583,16 @@ class PhaseGuard:
         self.voltage_measured = volts is not None
         self.voltage_v = volts if volts is not None else self.grid.phase_voltage_v
 
-    def _read_battery_w(self) -> float | None:
+    def _read_battery_w(self, now: datetime) -> float | None:
         """The battery's measured power, positive charging, or None.
 
-        Measured only -- never the commanded setpoint, which the battery may
-        not be drawing (see clamp_blocker). Errs safe in both directions on a
-        DC-side sensor: a DC charge reads below its AC draw, and a DC
-        discharge above its AC output, so either way the house looks
-        slightly heavier than it is.
+        Measured, not the commanded setpoint, which the battery may not be
+        drawing (see clamp_blocker) -- with one exception: a reading the
+        battery sensor reported before it could reflect the latest write
+        counts as no lower than that write (see _with_command). Errs safe in
+        both directions on a DC-side sensor: a DC charge reads below its AC
+        draw, and a DC discharge above its AC output, so either way the house
+        looks slightly heavier than it is.
         """
         if not self.battery_power_entity:
             return None
@@ -586,7 +605,32 @@ class PhaseGuard:
         watts = value * _WATT_UNITS[unit]
         # EMHASS's convention is positive for discharge; the invert option is
         # for a sensor that is positive while charging.
-        return watts if self.battery_power_invert else -watts
+        measured = watts if self.battery_power_invert else -watts
+        return self._with_command(measured, state, now)
+
+    def _with_command(self, measured_w: float, state: State, now: datetime) -> float:
+        """Raise a stale battery reading to the command the battery was just given.
+
+        After a raise, the phase meter shows the new charge seconds before
+        the battery sensor's next poll does, and the gap reads as house load:
+        the guard would cut the raise it just made, release it a window
+        later, and cut it again. A reading reported before the write had
+        PHASE_GUARD_COMMAND_SETTLE_S to land is taken as no lower than the
+        command, for PHASE_GUARD_COMMAND_TRUST_S at most -- a battery that
+        does not follow (full, tapering) shows up on its next poll. Never
+        lower than measured: after a cut, a stale higher reading is what the
+        meter still carries until the battery has ramped down, and taking the
+        lower command early would make the house look heavier and cut again.
+        """
+        if self._command_w is None or self._command_at is None:
+            return measured_w
+        if now - self._command_at > timedelta(seconds=PHASE_GUARD_COMMAND_TRUST_S):
+            return measured_w
+        if state.last_reported >= self._command_at + timedelta(
+            seconds=PHASE_GUARD_COMMAND_SETTLE_S
+        ):
+            return measured_w
+        return max(measured_w, self._command_w)
 
     def _refresh_discharge_confirmation(self, now: datetime) -> None:
         settled = self._room_skew.value(now)
