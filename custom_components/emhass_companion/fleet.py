@@ -15,7 +15,7 @@ pick an inverter type manually.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import math
 from types import MappingProxyType
@@ -85,6 +85,14 @@ def _freeze_value(value: Any) -> Any:
     return value
 
 
+def _thaw_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _thaw_value(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_value(item) for item in value]
+    return value
+
+
 def _freeze_mapping(data: Mapping[str, Any] | None) -> Mapping[str, Any]:
     if not data:
         return _EMPTY_MAPPING
@@ -145,6 +153,10 @@ class ForecastSource:
 
     def __bool__(self) -> bool:
         return bool(self.profile) and self.profile != PV_PROFILE_NONE
+
+    def options_dict(self) -> dict[str, Any]:
+        """The profile options as plain, mutable data (the stored shape)."""
+        return {key: _thaw_value(value) for key, value in self.options.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -838,4 +850,118 @@ def derive_emhass_topology(topology: Topology) -> EmhassTopology:
         inverter_ids=tuple(inv.id for inv in topology.inverters),
         battery_ids=tuple(battery.id for battery in topology.batteries),
         pv_array_ids=tuple(pv.id for pv in topology.pv_arrays),
+    )
+
+
+# EMHASS key -> Battery attribute. An explicit allowlist: only these keys go out
+# as per-battery lists, so a new Battery field never reaches a request by accident.
+# The lists are always full length: a runtime scalar overrides a configured list.
+PER_BATTERY_LIST_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        "battery_nominal_energy_capacity": "capacity_wh",
+        "battery_charge_power_max": "charge_power_max_w",
+        "battery_discharge_power_max": "discharge_power_max_w",
+        "battery_charge_efficiency": "charge_efficiency",
+        "battery_discharge_efficiency": "discharge_efficiency",
+        "battery_minimum_state_of_charge": "soc_min",
+        "battery_maximum_state_of_charge": "soc_max",
+        "battery_target_state_of_charge": "soc_target",
+        "battery_stress_cost": "stress_cost",
+        "battery_soc_deficit_threshold": "soc_deficit_threshold",
+        "battery_soc_deficit_cost": "soc_deficit_cost",
+        "battery_soc_surplus_threshold": "soc_surplus_threshold",
+        "battery_soc_surplus_cost": "soc_surplus_cost",
+    }
+)
+# Per-battery weights are read by EMHASS as one entry per battery, each a scalar.
+PER_BATTERY_WEIGHT_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        "weight_battery_charge": "weight_battery_charge",
+        "weight_battery_discharge": "weight_battery_discharge",
+    }
+)
+
+
+def battery_lists(batteries: Sequence[Battery]) -> dict[str, list[float]]:
+    """Per-battery request lists in battery order, one entry per battery."""
+    return {
+        key: [getattr(battery, attribute) for battery in batteries]
+        for key, attribute in (*PER_BATTERY_LIST_KEYS.items(), *PER_BATTERY_WEIGHT_KEYS.items())
+    }
+
+
+def split_end_soc(batteries: Sequence[Battery], fleet_soc: float) -> list[float]:
+    """Split a fleet end-SOC fraction into one target per battery, by capacity.
+
+    The targets are equal where every battery's min..max band allows it, and a
+    battery whose band excludes that level takes its nearest bound, the rest
+    absorbing the difference, so the capacity-weighted mean stays ``fleet_soc``
+    as far as the bands allow. Each target lies inside its battery's band.
+    """
+    lows = [battery.soc_min for battery in batteries]
+    highs = [max(battery.soc_max, battery.soc_min) for battery in batteries]
+    capacities = [max(battery.capacity_wh, 0.0) for battery in batteries]
+    total = sum(capacities)
+    if total <= 0:
+        return [min(max(fleet_soc, lo), hi) for lo, hi in zip(lows, highs, strict=True)]
+
+    def energy(level: float) -> float:
+        return sum(
+            cap * min(max(level, lo), hi)
+            for cap, lo, hi in zip(capacities, lows, highs, strict=True)
+        )
+
+    wanted = fleet_soc * total
+    low, high = min(lows), max(highs)
+    for _ in range(60):
+        mid = (low + high) / 2
+        if energy(mid) < wanted:
+            low = mid
+        else:
+            high = mid
+    level = (low + high) / 2
+    return [min(max(round(level, 4), lo), hi) for lo, hi in zip(lows, highs, strict=True)]
+
+
+def aggregate_soc(batteries: Sequence[Battery], soc_by_id: Mapping[str, float]) -> float | None:
+    """Capacity-weighted fleet SOC, or None when any battery's SOC is unknown."""
+    if not batteries or any(battery.id not in soc_by_id for battery in batteries):
+        return None
+    total = sum(max(battery.capacity_wh, 0.0) for battery in batteries)
+    if total <= 0:
+        return None
+    return sum(max(battery.capacity_wh, 0.0) * soc_by_id[battery.id] for battery in batteries) / (
+        total
+    )
+
+
+def aggregate_battery(base: BatteryConfig, batteries: Sequence[Battery]) -> BatteryConfig:
+    """The fleet read as one battery, for decisions that need a single battery.
+
+    Capacity and power add up; bounds and efficiencies are capacity-weighted.
+    Everything else (modes, flags, weights) stays as in ``base``.
+    """
+    total = sum(max(battery.capacity_wh, 0.0) for battery in batteries)
+    if not batteries or total <= 0:
+        return base
+
+    def weighted(attribute: str) -> float:
+        return (
+            sum(
+                max(battery.capacity_wh, 0.0) * getattr(battery, attribute) for battery in batteries
+            )
+            / total
+        )
+
+    return replace(
+        base,
+        enabled=True,
+        capacity_wh=total,
+        charge_power_max_w=sum(battery.charge_power_max_w for battery in batteries),
+        discharge_power_max_w=sum(battery.discharge_power_max_w for battery in batteries),
+        soc_min=weighted("soc_min"),
+        soc_max=weighted("soc_max"),
+        soc_target=weighted("soc_target"),
+        charge_efficiency=weighted("charge_efficiency"),
+        discharge_efficiency=weighted("discharge_efficiency"),
     )

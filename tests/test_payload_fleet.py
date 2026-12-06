@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
+from custom_components.emhass_companion import payload as payload_module
+from custom_components.emhass_companion.battery_reserve import BatteryReserve
 from custom_components.emhass_companion.const import ACTION_DAYAHEAD, ACTION_MPC
 from custom_components.emhass_companion.fleet import (
+    PER_BATTERY_LIST_KEYS,
+    PER_BATTERY_WEIGHT_KEYS,
     PV_PROFILE_EMHASS_NATIVE,
     Battery,
     ForecastSource,
@@ -16,10 +20,13 @@ from custom_components.emhass_companion.fleet import (
     PVArray,
     Topology,
     build_topology,
+    derive_emhass_topology,
+    split_end_soc,
 )
 from custom_components.emhass_companion.infeasibility import diagnose
 from custom_components.emhass_companion.models import (
     BatteryConfig,
+    DeferrableLoad,
     GridConfig,
     HybridInverterConfig,
     Point,
@@ -28,6 +35,7 @@ from custom_components.emhass_companion.models import (
 from custom_components.emhass_companion.payload import (
     PayloadError,
     PayloadInputs,
+    _validate_fleet_request,
     build_payload,
 )
 
@@ -41,14 +49,15 @@ def _series(values: list[float], *, start: datetime = START) -> Series:
     return Series(Point(start + STEP * i, value) for i, value in enumerate(values))
 
 
-def _battery(battery_id: str, inverter_id: str) -> Battery:
-    return Battery(
-        id=battery_id,
-        inverter_id=inverter_id,
-        capacity_wh=10000.0,
-        charge_power_max_w=3000.0,
-        discharge_power_max_w=3000.0,
-    )
+def _battery(battery_id: str, inverter_id: str, **overrides) -> Battery:
+    values = {
+        "id": battery_id,
+        "inverter_id": inverter_id,
+        "capacity_wh": 10000.0,
+        "charge_power_max_w": 3000.0,
+        "discharge_power_max_w": 3000.0,
+    }
+    return Battery(**{**values, **overrides})
 
 
 def _array(array_id: str, inverter_id: str, **kwargs) -> PVArray:
@@ -63,8 +72,9 @@ def _array(array_id: str, inverter_id: str, **kwargs) -> PVArray:
 def _tester_topology() -> Topology:
     """Shape EMHASS 0.19 accepted for the #33 tester: 3 inverters, batteries on 0 and 1.
 
-    Shows the accepted shape only. The limits are the tester's; the efficiencies
-    are Companion defaults, not the tester's tuning.
+    Shows the accepted shape only: the AC limits are the tester's, and the
+    efficiencies and battery values are Companion defaults. None of it is a
+    default a user gets, and the tester's own tuning is not used.
     """
     return Topology(
         inverters=(
@@ -124,7 +134,7 @@ def test_tester_topology_sends_per_inverter_lists_and_nested_pv():
     assert [len(entry) for entry in forecast] == [0, 0, STEPS]
     assert forecast[0] == [] and forecast[1] == []
     assert forecast[2] == {(START + STEP * i).isoformat(): 1235 for i in range(STEPS)}
-    assert any("battery 0's values" in warning for warning in result.warnings)
+    assert not any("battery 0's values" in warning for warning in result.warnings)
 
 
 def test_pv_array_may_sit_on_a_battery_inverter_with_the_others_empty():
@@ -306,3 +316,230 @@ def test_several_batteries_on_one_inverter_are_refused_for_now():
     )
     with pytest.raises(PayloadError, match="one inverter"):
         build_payload(_inputs(topology))
+
+
+def _with_batteries(*batteries: Battery) -> Topology:
+    topology = _tester_topology()
+    return replace(topology, batteries=batteries)
+
+
+def test_every_battery_key_is_a_full_length_list_even_when_batteries_are_equal():
+    payload = build_payload(_inputs(_tester_topology())).payload
+
+    for key in PER_BATTERY_LIST_KEYS:
+        assert isinstance(payload[key], list), key
+        assert len(payload[key]) == 2, key
+        assert payload[key][0] == payload[key][1], key
+    for key in PER_BATTERY_WEIGHT_KEYS:
+        assert payload[key] == [payload[key][0]] * 2, key
+    assert payload["battery_charge_efficiency"] == [0.95, 0.95]
+    assert payload["battery_nominal_energy_capacity"] == [10000.0, 10000.0]
+
+
+def test_unequal_batteries_send_their_own_values_in_order():
+    first = Battery.from_legacy(
+        BatteryConfig(
+            enabled=True,
+            capacity_wh=10000.0,
+            charge_power_max_w=3000.0,
+            discharge_power_max_w=2500.0,
+            soc_min=0.1,
+            soc_max=0.9,
+            soc_target=0.3,
+            charge_efficiency=0.92,
+            discharge_efficiency=0.93,
+            weight_battery_discharge=0.05,
+            stress_cost=0.4,
+            soc_surplus_threshold=0.8,
+            soc_surplus_cost=0.2,
+        )
+    )
+    second = Battery.with_defaults(
+        id="battery_1",
+        inverter_id="inverter_1",
+        capacity_wh=5000.0,
+        charge_power_max_w=2000.0,
+        discharge_power_max_w=2000.0,
+        soc_max=0.8,
+        weight_battery_charge=0.01,
+        defaults_from=first,
+    )
+    payload = build_payload(_inputs(_with_batteries(first, second))).payload
+
+    assert payload["battery_nominal_energy_capacity"] == [10000.0, 5000.0]
+    assert payload["battery_charge_power_max"] == [3000.0, 2000.0]
+    assert payload["battery_discharge_power_max"] == [2500.0, 2000.0]
+    assert payload["battery_maximum_state_of_charge"] == [0.9, 0.8]
+    # Omitted tuning on battery 1 comes from battery 0.
+    assert payload["battery_minimum_state_of_charge"] == [0.1, 0.1]
+    assert payload["battery_target_state_of_charge"] == [0.3, 0.3]
+    assert payload["battery_charge_efficiency"] == [0.92, 0.92]
+    assert payload["battery_discharge_efficiency"] == [0.93, 0.93]
+    assert payload["battery_stress_cost"] == [0.4, 0.4]
+    assert payload["battery_soc_surplus_threshold"] == [0.8, 0.8]
+    assert payload["battery_soc_surplus_cost"] == [0.2, 0.2]
+    assert payload["weight_battery_charge"] == [0.0, 0.01]
+    assert payload["weight_battery_discharge"] == [0.05, 0.05]
+
+
+def test_ac_coupled_inverters_and_batteries_default_below_unity():
+    payload = build_payload(_inputs(_tester_topology())).payload
+
+    assert payload["inverter_efficiency_dc_ac"][:2] == [0.95, 0.95]
+    assert payload["inverter_efficiency_ac_dc"][:2] == [0.95, 0.95]
+    assert 1.0 not in payload["battery_charge_efficiency"] + payload["battery_discharge_efficiency"]
+
+
+def test_the_soc_final_reward_factor_stays_one_plant_wide_scalar():
+    topology = _tester_topology()
+    first = replace(topology.batteries[0], soc_final_reward_factor=0.3)
+    second = replace(topology.batteries[1], soc_final_reward_factor=0.9)
+    inputs = _inputs(
+        replace(topology, batteries=(first, second)),
+        battery=BatteryConfig(enabled=True, soc_final_reward_factor=0.3),
+        send_soc_final_reward=True,
+    )
+    payload = build_payload(inputs).payload
+
+    assert payload["battery_soc_final_reward_factor"] == 0.3
+
+
+def test_differing_derating_tables_are_not_sent_and_say_so():
+    topology = _tester_topology()
+    first = replace(topology.batteries[0], charge_power_derating=((0.8, 0.5),))
+    inputs = _inputs(
+        replace(topology, batteries=(first, topology.batteries[1])), send_charge_power_derating=True
+    )
+    result = build_payload(inputs)
+
+    assert result.payload["battery_charge_power_derating"] == []
+    assert any("derating differs" in warning for warning in result.warnings)
+
+
+def test_a_profile_override_of_a_battery_key_is_ignored_with_a_warning():
+    result = build_payload(_inputs(_tester_topology(), extra_settings={"battery_stress_cost": 9.0}))
+
+    assert result.payload["battery_stress_cost"] == [0.0, 0.0]
+    assert any("battery_stress_cost" in warning for warning in result.warnings)
+
+
+def test_soc_lists_follow_battery_order_with_the_end_target_split_by_capacity():
+    topology = _with_batteries(
+        _battery("battery_0", "inverter_0", capacity_wh=10000.0),
+        _battery("battery_1", "inverter_1", capacity_wh=30000.0, soc_max=0.4),
+    )
+    payload = build_payload(
+        _inputs(
+            topology,
+            soc_init=0.5,
+            soc_final=0.5,
+            battery_soc={"battery_0": 0.2, "battery_1": 0.6},
+        )
+    ).payload
+
+    assert payload["soc_init"] == [0.2, 0.6]
+    # Battery 1 cannot end above 40%, so battery 0 carries the rest of the 50%.
+    assert payload["soc_final"] == [0.8, 0.4]
+    capacities = payload["battery_nominal_energy_capacity"]
+    held = sum(cap * soc for cap, soc in zip(capacities, payload["soc_final"], strict=True))
+    assert held / sum(capacities) == pytest.approx(0.5)
+
+
+def test_without_an_end_target_each_battery_ends_where_it_started():
+    payload = build_payload(
+        _inputs(_tester_topology(), battery_soc={"battery_0": 0.3, "battery_1": 0.7})
+    ).payload
+
+    assert payload["soc_init"] == payload["soc_final"] == [0.3, 0.7]
+
+
+def test_a_battery_without_a_soc_reading_leaves_soc_to_emhass_and_says_so():
+    result = build_payload(
+        _inputs(_tester_topology(), soc_final=0.5, battery_soc={"battery_0": 0.3})
+    )
+
+    assert "soc_init" not in result.payload and "soc_final" not in result.payload
+    assert any("battery_1" in warning and "SOC" in warning for warning in result.warnings)
+
+
+def test_split_end_soc_stays_inside_each_batterys_band():
+    batteries = (
+        _battery("a", "x", capacity_wh=10000.0),
+        _battery("b", "y", capacity_wh=10000.0, soc_min=0.3),
+    )
+
+    assert split_end_soc(batteries, 0.2) == [0.1, 0.3]
+    assert split_end_soc(batteries, 0.99) == [0.95, 0.95]
+    assert split_end_soc((_battery("a", "x", capacity_wh=0.0),), 0.5) == [0.5]
+
+
+def test_fleet_refuses_a_battery_reserve_for_now():
+    reserve = BatteryReserve(target_soc_pct=60, start_at=START, end_at=START + 4 * STEP)
+    with pytest.raises(PayloadError, match="reserve"):
+        build_payload(_inputs(_tester_topology(), battery_reserve=reserve))
+
+
+def test_fleet_refuses_battery_lockout_windows_for_now():
+    load = DeferrableLoad(
+        subentry_id="washer",
+        name="Washer",
+        nominal_power_w=2000,
+        operating_hours=1,
+        battery_lockout_windows=((START, START + STEP),),
+    )
+    with pytest.raises(PayloadError, match="lockout"):
+        build_payload(_inputs(_tester_topology(), loads=[load]))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("battery_charge_power_max", 3000.0),
+        ("battery_minimum_state_of_charge", [0.05]),
+        ("weight_battery_discharge", [0.02, "high"]),
+        ("soc_init", 0.5),
+        ("inverter_ac_output_max", [3000, 3000]),
+        ("pv_power_forecast", {}),
+        ("battery_inverter_index", [0, 3]),
+    ],
+)
+def test_the_final_fleet_request_is_checked_for_list_shapes(key, value):
+    topology = _tester_topology()
+    result = build_payload(_inputs(topology))
+    broken = {**result.payload, key: value}
+
+    with pytest.raises(PayloadError, match=key):
+        _validate_fleet_request(broken, topology, derive_emhass_topology(topology))
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_step_budget_counts_the_later_window_rows_it_transmits(monkeypatch):
+    load = DeferrableLoad(
+        subentry_id="washer",
+        name="Washer",
+        nominal_power_w=2000,
+        operating_hours=2,
+        earliest_start=time(14),
+        latest_end=time(18),
+        repeats_daily=True,
+    )
+    inputs = _inputs(_tester_topology(), loads=[load], horizon_steps=96)
+    result = build_payload(inputs)
+    assert [row.name for row in result.extra_rows] == ["Washer (day 2)"]
+    assert result.payload["number_of_deferrable_loads"] == 2
+    # One real row, one later window and two batteries, over 96 steps.
+    needed = (2 + 2) * 96
+
+    monkeypatch.setattr(payload_module, "MAX_EMHASS_LOAD_STEPS", needed)
+    assert build_payload(inputs).payload["number_of_batteries"] == 2
+    monkeypatch.setattr(payload_module, "MAX_EMHASS_LOAD_STEPS", needed - 1)
+    with pytest.raises(PayloadError, match=f"{needed} load steps"):
+        build_payload(inputs)
+
+
+def test_day_ahead_step_budget_uses_whole_days_of_steps(monkeypatch):
+    inputs = _inputs(_tester_topology(), action=ACTION_DAYAHEAD)
+    # 2 batteries over one day of 30-minute steps.
+    monkeypatch.setattr(payload_module, "MAX_EMHASS_LOAD_STEPS", 2 * 48 - 1)
+    with pytest.raises(PayloadError, match="96 load steps"):
+        build_payload(inputs)
