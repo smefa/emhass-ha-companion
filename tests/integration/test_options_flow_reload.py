@@ -22,6 +22,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.emhass_companion.api import EmhassClient
+from custom_components.emhass_companion.config_flow import EmhassCompanionConfigFlow
 from custom_components.emhass_companion.configuration import EmhassConfig
 from custom_components.emhass_companion.const import (
     CONF_HOUSE_LOAD_TOTAL_ENTITY,
@@ -546,3 +547,344 @@ async def test_legacy_total_sensor_setting_does_not_override_an_explicit_load_se
         "entity": "sensor.external_house_load",
         "method": "mlforecaster",
     }
+
+
+# --- single-battery golden snapshots (entities + options flow) ---------------
+
+_SINGLE_SITE_GOLDEN_OPTIONS = {
+    "battery": {
+        "use_battery": True,
+        "capacity_wh": 10000,
+        "charge_power_max_w": 5000,
+        "discharge_power_max_w": 5000,
+        "soc_min": 0.1,
+        "soc_max": 0.9,
+        "soc_target": 0.5,
+        "charge_efficiency": 0.95,
+        "discharge_efficiency": 0.95,
+        "hybrid_inverter": True,
+        "inverter_ac_output_max_w": 10000,
+        "inverter_ac_input_max_w": 8000,
+        "inverter_efficiency_dc_ac": 0.97,
+        "inverter_efficiency_ac_dc": 0.96,
+    },
+    "pv": {
+        "profile": "pv/solcast",
+        "profile_options": {
+            "entity_today": "sensor.solcast_today",
+            "entity_tomorrow": "sensor.solcast_tomorrow",
+        },
+    },
+    "grid": {
+        "grid_import_max_w": 11000,
+        "grid_export_max_w": 11000,
+        "compute_curtailment": True,
+    },
+    "soc_entity": "sensor.battery_soc",
+    "pv_entity": "sensor.pv_power",
+}
+
+_SINGLE_SITE_GOLDEN_ENTITIES = [
+    (
+        "binary_sensor",
+        "single_site_golden_plan_stale",
+        "binary_sensor.emhass_companion_plan_out_of_date",
+    ),
+    (
+        "binary_sensor",
+        "single_site_golden_snow_cover",
+        "binary_sensor.emhass_companion_panels_snow_covered",
+    ),
+    (
+        "binary_sensor",
+        "single_site_golden_solar_surplus",
+        "binary_sensor.emhass_companion_spare_solar",
+    ),
+    (
+        "binary_sensor",
+        "single_site_golden_sources_blind",
+        "binary_sensor.emhass_companion_source_readings_unavailable",
+    ),
+    (
+        "button",
+        "single_site_golden_run_mpc",
+        "button.emhass_companion_recalculate_now",
+    ),
+    (
+        "number",
+        "single_site_golden_mix_beta",
+        "number.emhass_companion_live_value_weight",
+    ),
+    (
+        "number",
+        "single_site_golden_surplus_threshold",
+        "number.emhass_companion_spare_solar_threshold",
+    ),
+    (
+        "select",
+        "single_site_golden_cost_fun",
+        "select.emhass_companion_cost_function",
+    ),
+    (
+        "select",
+        "single_site_golden_system_mode",
+        "select.emhass_companion_mode",
+    ),
+    (
+        "sensor",
+        "single_site_golden_battery_action",
+        "sensor.emhass_companion_battery_action",
+    ),
+    (
+        "sensor",
+        "single_site_golden_battery_power",
+        "sensor.emhass_companion_planned_battery_power",
+    ),
+    (
+        "sensor",
+        "single_site_golden_battery_reserve",
+        "sensor.emhass_companion_battery_reserve",
+    ),
+    (
+        "sensor",
+        "single_site_golden_battery_soc",
+        "sensor.emhass_companion_planned_battery_level",
+    ),
+    (
+        "sensor",
+        "single_site_golden_buy_price",
+        "sensor.emhass_companion_import_price",
+    ),
+    (
+        "sensor",
+        "single_site_golden_end_soc_target",
+        "sensor.emhass_companion_end_soc_target",
+    ),
+    (
+        "sensor",
+        "single_site_golden_forecast_cost_24h",
+        "sensor.emhass_companion_forecast_cost_next_24_h",
+    ),
+    (
+        "sensor",
+        "single_site_golden_forecast_savings_24h",
+        "sensor.emhass_companion_forecast_savings_next_24_h",
+    ),
+    (
+        "sensor",
+        "single_site_golden_grid_forecast",
+        "sensor.emhass_companion_planned_grid_power",
+    ),
+    (
+        "sensor",
+        "single_site_golden_hybrid_inverter",
+        "sensor.emhass_companion_planned_inverter_power",
+    ),
+    (
+        "sensor",
+        "single_site_golden_last_payload",
+        "sensor.emhass_companion_last_request_to_emhass",
+    ),
+    (
+        "sensor",
+        "single_site_golden_load_forecast",
+        "sensor.emhass_companion_planned_house_consumption",
+    ),
+    (
+        "sensor",
+        "single_site_golden_network_tariff_status",
+        "sensor.emhass_companion_network_tariff_status",
+    ),
+    (
+        "sensor",
+        "single_site_golden_optimization_status",
+        "sensor.emhass_companion_optimisation_status",
+    ),
+    (
+        "sensor",
+        "single_site_golden_plan_cost",
+        "sensor.emhass_companion_planned_cost",
+    ),
+    (
+        "sensor",
+        "single_site_golden_pv_curtailment",
+        "sensor.emhass_companion_planned_solar_curtailment",
+    ),
+    (
+        "sensor",
+        "single_site_golden_pv_forecast",
+        "sensor.emhass_companion_planned_solar_production",
+    ),
+    (
+        "sensor",
+        "single_site_golden_sell_price",
+        "sensor.emhass_companion_export_price",
+    ),
+    (
+        "sensor",
+        "single_site_golden_solar_surplus",
+        "sensor.emhass_companion_spare_solar",
+    ),
+    (
+        "sensor",
+        "single_site_golden_solar_surplus_end",
+        "sensor.emhass_companion_spare_solar_until",
+    ),
+    (
+        "sensor",
+        "single_site_golden_solar_surplus_energy",
+        "sensor.emhass_companion_spare_solar_energy",
+    ),
+    (
+        "sensor",
+        "single_site_golden_solar_surplus_start",
+        "sensor.emhass_companion_spare_solar_from",
+    ),
+    (
+        "switch",
+        "single_site_golden_control_enabled",
+        "switch.emhass_companion_control_enabled",
+    ),
+]
+
+
+async def test_single_battery_entity_ids_and_unique_ids_are_unchanged(
+    hass: HomeAssistant,
+) -> None:
+    """Single-battery install registers the exact baseline entity set and IDs."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="single_site_golden",
+        data={"url": "http://localhost:5000"},
+        options=_SINGLE_SITE_GOLDEN_OPTIONS,
+    )
+    entry.add_to_hass(hass)
+
+    with patch("custom_components.emhass_companion.EmhassClient") as client_cls:
+        client_cls.return_value = AsyncMock(spec=EmhassClient)
+        client_cls.return_value.async_get_version = AsyncMock(return_value="0.18.9")
+        client_cls.return_value.base_url = "http://localhost:5000"
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    actual = sorted(
+        (entity.domain, entity.unique_id, entity.entity_id)
+        for entity in registry.entities.values()
+        if entity.config_entry_id == entry.entry_id
+    )
+    assert actual == _SINGLE_SITE_GOLDEN_ENTITIES
+
+
+async def test_single_battery_options_flow_menu_schemas_and_output_are_unchanged(
+    hass: HomeAssistant,
+) -> None:
+    """Options menu, subentry types, battery/inverter forms and saved options stay identical."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="single_site_golden_flow",
+        data={"url": "http://localhost:5000"},
+        options=_SINGLE_SITE_GOLDEN_OPTIONS,
+        version=EmhassCompanionConfigFlow.VERSION,
+        minor_version=EmhassCompanionConfigFlow.MINOR_VERSION,
+    )
+    entry.add_to_hass(hass)
+
+    with patch("custom_components.emhass_companion.EmhassClient") as client_cls:
+        client_cls.return_value = AsyncMock(spec=EmhassClient)
+        client_cls.return_value.async_get_version = AsyncMock(return_value="0.18.9")
+        client_cls.return_value.base_url = "http://localhost:5000"
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert (EmhassCompanionConfigFlow.VERSION, EmhassCompanionConfigFlow.MINOR_VERSION) == (
+            1,
+            2,
+        )
+        assert sorted(EmhassCompanionConfigFlow.async_get_supported_subentry_types(entry)) == [
+            "deferrable_load",
+            "load_group",
+            "thermal_load",
+        ]
+
+        init_result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert init_result["step_id"] == "init"
+        assert init_result["menu_options"] == [
+            "load",
+            "pv",
+            "battery",
+            "inverter_settings",
+            "grid",
+            "tariff",
+            "inverter",
+            "temperature",
+            "network",
+            "metering",
+            "compatibility",
+            "advanced",
+        ]
+
+        bat_form = await hass.config_entries.options.async_configure(
+            init_result["flow_id"], {"next_step_id": "battery"}
+        )
+        assert [str(key) for key in bat_form["data_schema"].schema] == [
+            "use_battery",
+            "capacity_wh",
+            "charge_power_max_w",
+            "discharge_power_max_w",
+            "no_discharge_to_grid",
+            "soc_min",
+            "soc_max",
+            "soc_entity",
+            "battery_power_entity",
+            "battery_power_invert",
+            "advanced",
+        ]
+        bat_saved = await hass.config_entries.options.async_configure(
+            bat_form["flow_id"],
+            {
+                "use_battery": True,
+                "capacity_wh": 10000,
+                "charge_power_max_w": 5000,
+                "discharge_power_max_w": 5000,
+                "no_discharge_to_grid": False,
+                "soc_min": 0.1,
+                "soc_max": 0.9,
+                "soc_entity": "sensor.battery_soc",
+                "battery_power_invert": False,
+                "advanced": {},
+            },
+        )
+        assert bat_saved["type"] == "create_entry"
+        # Existing hybrid inverter fields inside options["battery"] survive untouched.
+        assert entry.options["battery"]["hybrid_inverter"] is True
+        assert entry.options["battery"]["inverter_ac_output_max_w"] == 10000
+        assert entry.options["battery"]["inverter_ac_input_max_w"] == 8000
+
+        init_result2 = await hass.config_entries.options.async_init(entry.entry_id)
+        inv_form = await hass.config_entries.options.async_configure(
+            init_result2["flow_id"], {"next_step_id": "inverter_settings"}
+        )
+        assert [str(key) for key in inv_form["data_schema"].schema] == [
+            "hybrid_inverter",
+            "inverter_ac_output_max_w",
+            "inverter_ac_input_max_w",
+            "advanced",
+        ]
+        inv_saved = await hass.config_entries.options.async_configure(
+            inv_form["flow_id"],
+            {
+                "hybrid_inverter": True,
+                "inverter_ac_output_max_w": 10000,
+                "inverter_ac_input_max_w": 8000,
+                "advanced": {
+                    "inverter_efficiency_dc_ac": 0.97,
+                    "inverter_efficiency_ac_dc": 0.96,
+                    "pv_entity": "sensor.pv_power",
+                },
+            },
+        )
+        assert inv_saved["type"] == "create_entry"
+        assert entry.options["battery"]["inverter_efficiency_dc_ac"] == 0.97
+        assert entry.options["battery"]["inverter_efficiency_ac_dc"] == 0.96
+        assert entry.options["pv_entity"] == "sensor.pv_power"

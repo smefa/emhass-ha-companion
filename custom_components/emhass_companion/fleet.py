@@ -1,0 +1,812 @@
+"""Immutable multi-inverter / multi-battery topology model and EMHASS derivation.
+
+Phase 1 foundation for multi-battery and multi-inverter sites. Legacy entry
+options (``options["battery"]``, ``options["pv"]``, ``options["inverter"]``,
+``options["soc_entity"]``, ``options["pv_entity"]``) remain the sole stored
+source for element 0: :func:`build_topology` projects them without copying or
+mutating stored configuration.
+
+EMHASS topology fields (``number_of_inverters``, ``battery_inverter_index``,
+``pv_plant_inverter_index``) and inverter roles (hybrid, AC-coupled, PV-only)
+are derived purely from order and attachments; users never type raw indices or
+pick an inverter type manually.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+import math
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+from .const import (
+    CONF_BATTERY,
+    CONF_BATTERY_POWER_ENTITY,
+    CONF_BATTERY_POWER_INVERT,
+    CONF_BATTERY_SOC_DEFICIT_COST,
+    CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
+    CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
+    CONF_BATTERY_SOC_SURPLUS_COST,
+    CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
+    CONF_BATTERY_STRESS_COST,
+    CONF_CHARGE_POWER_DERATING,
+    CONF_INVERTER,
+    CONF_PROFILE,
+    CONF_PROFILE_OPTIONS,
+    CONF_PV,
+    CONF_PV_ENTITY,
+    CONF_SOC_ENTITY,
+    CONF_WEIGHT_BATTERY_CHARGE,
+    CONF_WEIGHT_BATTERY_DISCHARGE,
+    DEFAULT_BATTERY_SOC_DEFICIT_COST,
+    DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
+    DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR,
+    DEFAULT_BATTERY_SOC_SURPLUS_COST,
+    DEFAULT_BATTERY_SOC_SURPLUS_THRESHOLD,
+    DEFAULT_BATTERY_STRESS_COST,
+    DEFAULT_CHARGE_EFFICIENCY,
+    DEFAULT_DISCHARGE_EFFICIENCY,
+    DEFAULT_INVERTER_EFFICIENCY,
+    DEFAULT_SOC_MAX,
+    DEFAULT_SOC_MIN,
+    DEFAULT_SOC_TARGET,
+    DEFAULT_WEIGHT_BATTERY_CHARGE,
+    DEFAULT_WEIGHT_BATTERY_DISCHARGE,
+)
+from .models import (
+    BatteryConfig,
+    HybridInverterConfig,
+    parse_charge_power_derating,
+    parse_soc_final_reward_factor,
+)
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
+PRIMARY_INVERTER_ID = "inverter_0"
+PRIMARY_BATTERY_ID = "battery_0"
+PRIMARY_PV_ARRAY_ID = "pv_array_0"
+
+PV_PROFILE_NONE = "pv/none"
+PV_PROFILE_EMHASS_NATIVE = "pv/emhass_native"
+_INVERTER_PROFILE_NONE = "none"
+
+_EMPTY_MAPPING: Mapping[str, Any] = MappingProxyType({})
+
+
+def _freeze_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({k: _freeze_value(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_value(item) for item in value)
+    return value
+
+
+def _freeze_mapping(data: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if not data:
+        return _EMPTY_MAPPING
+    return MappingProxyType({k: _freeze_value(v) for k, v in data.items()})
+
+
+def _is_finite_number(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+    )
+
+
+class TopologyError(ValueError):
+    """Raised when a site topology violates EMHASS or Companion invariants."""
+
+    def __init__(self, message: str, *, errors: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.errors: tuple[str, ...] = tuple(errors) if errors else (message,)
+
+
+class InverterType(StrEnum):
+    """Inverter role inferred strictly from attached batteries and PV arrays."""
+
+    HYBRID = "hybrid"
+    AC_COUPLED = "ac_coupled"
+    PV_ONLY = "pv_only"
+
+
+def derive_inverter_type(*, has_battery: bool, has_pv: bool) -> InverterType:
+    """Infer an inverter's role from what is attached to it."""
+    if has_battery and has_pv:
+        return InverterType.HYBRID
+    if has_battery:
+        return InverterType.AC_COUPLED
+    if has_pv:
+        return InverterType.PV_ONLY
+    raise TopologyError("An inverter must have at least one battery or PV array attached.")
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastSource:
+    """Immutable PV forecast profile selection."""
+
+    profile: str | None = None
+    options: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "options", _freeze_mapping(self.options))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> ForecastSource:
+        raw = data or {}
+        profile = raw.get(CONF_PROFILE) or None
+        options = raw.get(CONF_PROFILE_OPTIONS) or {}
+        return cls(profile=profile, options=options)
+
+    def __bool__(self) -> bool:
+        return bool(self.profile) and self.profile != PV_PROFILE_NONE
+
+
+@dataclass(frozen=True, slots=True)
+class Inverter:
+    """Immutable physical inverter specification.
+
+    Role (hybrid / AC-coupled / PV-only) is derived from attachments inside a
+    :class:`Topology`, never entered by the user or stored as a separate toggle.
+    """
+
+    id: str
+    name: str
+    ac_output_max_w: float = 0.0
+    ac_input_max_w: float = 0.0
+    efficiency_dc_ac: float = DEFAULT_INVERTER_EFFICIENCY
+    efficiency_ac_dc: float = DEFAULT_INVERTER_EFFICIENCY
+    control_profile: str | None = None
+    control_profile_options: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "control_profile_options", _freeze_mapping(self.control_profile_options)
+        )
+
+    @property
+    def effective_ac_input_max_w(self) -> float:
+        """AC input limit, falling back to output max when unset (matching EMHASS)."""
+        return self.ac_input_max_w if self.ac_input_max_w > 0 else self.ac_output_max_w
+
+    def derived_type(self, *, has_battery: bool, has_pv: bool) -> InverterType:
+        """Infer hybrid / AC-coupled / PV-only from attached assets."""
+        return derive_inverter_type(has_battery=has_battery, has_pv=has_pv)
+
+
+@dataclass(frozen=True, slots=True)
+class Battery:
+    """Immutable specification of one battery attached to an inverter."""
+
+    id: str
+    inverter_id: str
+    name: str = ""
+    capacity_wh: float = 0.0
+    charge_power_max_w: float = 0.0
+    discharge_power_max_w: float = 0.0
+    soc_entity: str | None = None
+    power_entity: str | None = None
+    power_invert: bool = False
+    soc_min: float = DEFAULT_SOC_MIN
+    soc_max: float = DEFAULT_SOC_MAX
+    soc_target: float = DEFAULT_SOC_TARGET
+    charge_efficiency: float = DEFAULT_CHARGE_EFFICIENCY
+    discharge_efficiency: float = DEFAULT_DISCHARGE_EFFICIENCY
+    charge_power_derating: tuple[tuple[float, float], ...] = ()
+    weight_battery_charge: float = DEFAULT_WEIGHT_BATTERY_CHARGE
+    weight_battery_discharge: float = DEFAULT_WEIGHT_BATTERY_DISCHARGE
+    soc_final_reward_factor: float = DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR
+    stress_cost: float = DEFAULT_BATTERY_STRESS_COST
+    soc_deficit_threshold: float = DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD
+    soc_deficit_cost: float = DEFAULT_BATTERY_SOC_DEFICIT_COST
+    soc_surplus_threshold: float = DEFAULT_BATTERY_SOC_SURPLUS_THRESHOLD
+    soc_surplus_cost: float = DEFAULT_BATTERY_SOC_SURPLUS_COST
+
+    @classmethod
+    def from_legacy(
+        cls,
+        battery: BatteryConfig,
+        *,
+        inverter_id: str = PRIMARY_INVERTER_ID,
+        soc_entity: str | None = None,
+        power_entity: str | None = None,
+        power_invert: bool = False,
+        battery_id: str = PRIMARY_BATTERY_ID,
+        name: str = "Battery",
+    ) -> Battery:
+        """Project legacy :class:`BatteryConfig` as element 0 without copying options."""
+        return cls(
+            id=battery_id,
+            inverter_id=inverter_id,
+            name=name,
+            capacity_wh=battery.capacity_wh,
+            charge_power_max_w=battery.charge_power_max_w,
+            discharge_power_max_w=battery.discharge_power_max_w,
+            soc_entity=soc_entity or None,
+            power_entity=power_entity or None,
+            power_invert=power_invert,
+            soc_min=battery.soc_min,
+            soc_max=battery.soc_max,
+            soc_target=battery.soc_target,
+            charge_efficiency=battery.charge_efficiency,
+            discharge_efficiency=battery.discharge_efficiency,
+            charge_power_derating=battery.charge_power_derating,
+            weight_battery_charge=battery.weight_battery_charge,
+            weight_battery_discharge=battery.weight_battery_discharge,
+            soc_final_reward_factor=battery.soc_final_reward_factor,
+            stress_cost=battery.stress_cost,
+            soc_deficit_threshold=battery.soc_deficit_threshold,
+            soc_deficit_cost=battery.soc_deficit_cost,
+            soc_surplus_threshold=battery.soc_surplus_threshold,
+            soc_surplus_cost=battery.soc_surplus_cost,
+        )
+
+    @classmethod
+    def with_defaults(
+        cls,
+        *,
+        id: str,
+        inverter_id: str,
+        name: str = "",
+        capacity_wh: float = 0.0,
+        charge_power_max_w: float = 0.0,
+        discharge_power_max_w: float = 0.0,
+        soc_entity: str | None = None,
+        defaults_from: Battery | None = None,
+        power_entity: str | None = None,
+        power_invert: bool = False,
+        soc_min: float | None = None,
+        soc_max: float | None = None,
+        soc_target: float | None = None,
+        charge_efficiency: float | None = None,
+        discharge_efficiency: float | None = None,
+        charge_power_derating: tuple[tuple[float, float], ...] | None = None,
+        weight_battery_charge: float | None = None,
+        weight_battery_discharge: float | None = None,
+        soc_final_reward_factor: float | None = None,
+        stress_cost: float | None = None,
+        soc_deficit_threshold: float | None = None,
+        soc_deficit_cost: float | None = None,
+        soc_surplus_threshold: float | None = None,
+        soc_surplus_cost: float | None = None,
+    ) -> Battery:
+        """Build a battery, inheriting omitted per-battery tuning from ``defaults_from``."""
+        base = defaults_from
+        return cls(
+            id=id,
+            inverter_id=inverter_id,
+            name=name,
+            capacity_wh=capacity_wh,
+            charge_power_max_w=charge_power_max_w,
+            discharge_power_max_w=discharge_power_max_w,
+            soc_entity=soc_entity or None,
+            power_entity=power_entity or None,
+            power_invert=power_invert,
+            soc_min=(
+                soc_min
+                if soc_min is not None
+                else (base.soc_min if base is not None else DEFAULT_SOC_MIN)
+            ),
+            soc_max=(
+                soc_max
+                if soc_max is not None
+                else (base.soc_max if base is not None else DEFAULT_SOC_MAX)
+            ),
+            soc_target=(
+                soc_target
+                if soc_target is not None
+                else (base.soc_target if base is not None else DEFAULT_SOC_TARGET)
+            ),
+            charge_efficiency=(
+                charge_efficiency
+                if charge_efficiency is not None
+                else (base.charge_efficiency if base is not None else DEFAULT_CHARGE_EFFICIENCY)
+            ),
+            discharge_efficiency=(
+                discharge_efficiency
+                if discharge_efficiency is not None
+                else (
+                    base.discharge_efficiency if base is not None else DEFAULT_DISCHARGE_EFFICIENCY
+                )
+            ),
+            charge_power_derating=(
+                charge_power_derating
+                if charge_power_derating is not None
+                else (base.charge_power_derating if base is not None else ())
+            ),
+            weight_battery_charge=(
+                weight_battery_charge
+                if weight_battery_charge is not None
+                else (
+                    base.weight_battery_charge
+                    if base is not None
+                    else DEFAULT_WEIGHT_BATTERY_CHARGE
+                )
+            ),
+            weight_battery_discharge=(
+                weight_battery_discharge
+                if weight_battery_discharge is not None
+                else (
+                    base.weight_battery_discharge
+                    if base is not None
+                    else DEFAULT_WEIGHT_BATTERY_DISCHARGE
+                )
+            ),
+            soc_final_reward_factor=(
+                soc_final_reward_factor
+                if soc_final_reward_factor is not None
+                else (
+                    base.soc_final_reward_factor
+                    if base is not None
+                    else DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR
+                )
+            ),
+            stress_cost=(
+                stress_cost
+                if stress_cost is not None
+                else (base.stress_cost if base is not None else DEFAULT_BATTERY_STRESS_COST)
+            ),
+            soc_deficit_threshold=(
+                soc_deficit_threshold
+                if soc_deficit_threshold is not None
+                else (
+                    base.soc_deficit_threshold
+                    if base is not None
+                    else DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD
+                )
+            ),
+            soc_deficit_cost=(
+                soc_deficit_cost
+                if soc_deficit_cost is not None
+                else (
+                    base.soc_deficit_cost if base is not None else DEFAULT_BATTERY_SOC_DEFICIT_COST
+                )
+            ),
+            soc_surplus_threshold=(
+                soc_surplus_threshold
+                if soc_surplus_threshold is not None
+                else (
+                    base.soc_surplus_threshold
+                    if base is not None
+                    else DEFAULT_BATTERY_SOC_SURPLUS_THRESHOLD
+                )
+            ),
+            soc_surplus_cost=(
+                soc_surplus_cost
+                if soc_surplus_cost is not None
+                else (
+                    base.soc_surplus_cost if base is not None else DEFAULT_BATTERY_SOC_SURPLUS_COST
+                )
+            ),
+        )
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: Mapping[str, Any] | None,
+        *,
+        id: str,
+        inverter_id: str,
+        defaults_from: Battery | None = None,
+    ) -> Battery:
+        """Build a battery from a raw mapping, defaulting omitted tuning to ``defaults_from``."""
+        raw = data or {}
+
+        def _opt_float(key: str) -> float | None:
+            value = raw.get(key)
+            return None if value is None else float(value)
+
+        reward_raw = raw.get(CONF_BATTERY_SOC_FINAL_REWARD_FACTOR)
+        reward = None if reward_raw is None else parse_soc_final_reward_factor(reward_raw)
+        derating_raw = raw.get(CONF_CHARGE_POWER_DERATING)
+        derating = None if derating_raw is None else parse_charge_power_derating(derating_raw)
+
+        return cls.with_defaults(
+            id=id,
+            inverter_id=inverter_id,
+            name=str(raw.get("name") or ""),
+            capacity_wh=float(raw.get("capacity_wh", 0) or 0),
+            charge_power_max_w=float(raw.get("charge_power_max_w", 0) or 0),
+            discharge_power_max_w=float(raw.get("discharge_power_max_w", 0) or 0),
+            soc_entity=raw.get(CONF_SOC_ENTITY) or None,
+            power_entity=raw.get(CONF_BATTERY_POWER_ENTITY) or None,
+            power_invert=bool(raw.get(CONF_BATTERY_POWER_INVERT, False)),
+            defaults_from=defaults_from,
+            soc_min=_opt_float("soc_min"),
+            soc_max=_opt_float("soc_max"),
+            soc_target=_opt_float("soc_target"),
+            charge_efficiency=_opt_float("charge_efficiency"),
+            discharge_efficiency=_opt_float("discharge_efficiency"),
+            charge_power_derating=derating,
+            weight_battery_charge=_opt_float(CONF_WEIGHT_BATTERY_CHARGE),
+            weight_battery_discharge=_opt_float(CONF_WEIGHT_BATTERY_DISCHARGE),
+            soc_final_reward_factor=reward,
+            stress_cost=_opt_float(CONF_BATTERY_STRESS_COST),
+            soc_deficit_threshold=_opt_float(CONF_BATTERY_SOC_DEFICIT_THRESHOLD),
+            soc_deficit_cost=_opt_float(CONF_BATTERY_SOC_DEFICIT_COST),
+            soc_surplus_threshold=_opt_float(CONF_BATTERY_SOC_SURPLUS_THRESHOLD),
+            soc_surplus_cost=_opt_float(CONF_BATTERY_SOC_SURPLUS_COST),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PVArray:
+    """Immutable specification of one PV array attached to an inverter."""
+
+    id: str
+    inverter_id: str
+    forecast: ForecastSource = field(default_factory=ForecastSource)
+    name: str = ""
+    live_power_entity: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Topology:
+    """Immutable site inverter/battery/PV topology.
+
+    Tuple order defines the deterministic EMHASS indices when projected by
+    :func:`derive_emhass_topology`.
+    """
+
+    inverters: tuple[Inverter, ...] = ()
+    batteries: tuple[Battery, ...] = ()
+    pv_arrays: tuple[PVArray, ...] = ()
+
+    @property
+    def is_fleet(self) -> bool:
+        """Whether this site has multiple inverters or multiple batteries."""
+        return len(self.inverters) > 1 or len(self.batteries) > 1
+
+    def inverter_by_id(self, inverter_id: str) -> Inverter | None:
+        for inverter in self.inverters:
+            if inverter.id == inverter_id:
+                return inverter
+        return None
+
+    def batteries_for_inverter(self, inverter_id: str) -> tuple[Battery, ...]:
+        return tuple(battery for battery in self.batteries if battery.inverter_id == inverter_id)
+
+    def pv_arrays_for_inverter(self, inverter_id: str) -> tuple[PVArray, ...]:
+        return tuple(pv for pv in self.pv_arrays if pv.inverter_id == inverter_id)
+
+    def inverter_type(self, inverter_id: str) -> InverterType:
+        """Derive the role of ``inverter_id`` from its attachments."""
+        inverter = self.inverter_by_id(inverter_id)
+        if inverter is None:
+            raise TopologyError(f"Unknown inverter id {inverter_id!r}.")
+        return inverter.derived_type(
+            has_battery=any(battery.inverter_id == inverter_id for battery in self.batteries),
+            has_pv=any(pv.inverter_id == inverter_id for pv in self.pv_arrays),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EmhassTopology:
+    """EMHASS topology indices and roles derived from a validated :class:`Topology`."""
+
+    number_of_inverters: int
+    battery_inverter_index: tuple[int, ...]
+    pv_plant_inverter_index: tuple[int, ...]
+    inverter_types: tuple[InverterType, ...]
+    inverter_ids: tuple[str, ...]
+    battery_ids: tuple[str, ...]
+    pv_array_ids: tuple[str, ...]
+
+
+def build_topology(
+    options: Mapping[str, Any] | None,
+    *,
+    extra_inverters: Sequence[Inverter] = (),
+    extra_batteries: Sequence[Battery] = (),
+    extra_pv_arrays: Sequence[PVArray] = (),
+    primary_pv_inverter_id: str | None = None,
+) -> Topology:
+    """Build an immutable :class:`Topology` from existing config-entry options.
+
+    Legacy ``options["battery"]`` plus existing PV and inverter options form
+    element 0 (``inverter_0``, ``battery_0``, ``pv_array_0``) without copying
+    or mutating stored options. With a legacy single-battery + PV config and no
+    extra assets, the returned topology has exactly one inverter, one battery,
+    and one PV array.
+
+    ``primary_pv_inverter_id`` allows PV array 0 to attach to a different
+    inverter (e.g. a dedicated PV-only inverter) rather than being hard-bound
+    to ``inverter_0``.
+    """
+    opts = options or {}
+    battery_raw = opts.get(CONF_BATTERY)
+    battery_dict = dict(battery_raw) if isinstance(battery_raw, Mapping) else None
+    battery_cfg = BatteryConfig.from_dict(battery_dict)
+    hybrid_cfg = HybridInverterConfig.from_dict(battery_dict)
+    pv_source = ForecastSource.from_dict(
+        opts.get(CONF_PV) if isinstance(opts.get(CONF_PV), Mapping) else None
+    )
+
+    inverter_raw = opts.get(CONF_INVERTER)
+    inverter_profile: str | None = None
+    inverter_profile_options: Mapping[str, Any] = _EMPTY_MAPPING
+    if isinstance(inverter_raw, Mapping):
+        raw_profile = inverter_raw.get(CONF_PROFILE)
+        if raw_profile and raw_profile != _INVERTER_PROFILE_NONE:
+            inverter_profile = str(raw_profile)
+            raw_opts = inverter_raw.get(CONF_PROFILE_OPTIONS)
+            if isinstance(raw_opts, Mapping):
+                inverter_profile_options = raw_opts
+
+    has_primary_battery = battery_cfg.enabled
+    has_primary_pv = bool(pv_source)
+    pv0_inverter_id = primary_pv_inverter_id or PRIMARY_INVERTER_ID
+
+    batteries: list[Battery] = []
+    if has_primary_battery:
+        batteries.append(
+            Battery.from_legacy(
+                battery_cfg,
+                inverter_id=PRIMARY_INVERTER_ID,
+                soc_entity=opts.get(CONF_SOC_ENTITY) or None,
+                power_entity=opts.get(CONF_BATTERY_POWER_ENTITY) or None,
+                power_invert=bool(opts.get(CONF_BATTERY_POWER_INVERT, False)),
+            )
+        )
+    batteries.extend(extra_batteries)
+
+    pv_arrays: list[PVArray] = []
+    if has_primary_pv:
+        pv_arrays.append(
+            PVArray(
+                id=PRIMARY_PV_ARRAY_ID,
+                inverter_id=pv0_inverter_id,
+                forecast=pv_source,
+                name="Solar",
+                live_power_entity=opts.get(CONF_PV_ENTITY) or None,
+            )
+        )
+    pv_arrays.extend(extra_pv_arrays)
+
+    primary_inverter_needed = (
+        has_primary_battery
+        or (has_primary_pv and pv0_inverter_id == PRIMARY_INVERTER_ID)
+        or any(battery.inverter_id == PRIMARY_INVERTER_ID for battery in extra_batteries)
+        or any(pv.inverter_id == PRIMARY_INVERTER_ID for pv in extra_pv_arrays)
+    )
+
+    inverters: list[Inverter] = []
+    if primary_inverter_needed:
+        inverters.append(
+            Inverter(
+                id=PRIMARY_INVERTER_ID,
+                name="Inverter",
+                ac_output_max_w=hybrid_cfg.ac_output_max_w,
+                ac_input_max_w=hybrid_cfg.ac_input_max_w,
+                efficiency_dc_ac=hybrid_cfg.efficiency_dc_ac,
+                efficiency_ac_dc=hybrid_cfg.efficiency_ac_dc,
+                control_profile=inverter_profile,
+                control_profile_options=inverter_profile_options,
+            )
+        )
+    inverters.extend(extra_inverters)
+
+    return Topology(
+        inverters=tuple(inverters),
+        batteries=tuple(batteries),
+        pv_arrays=tuple(pv_arrays),
+    )
+
+
+def build_topology_from_entry(entry: ConfigEntry) -> Topology:
+    """Build a :class:`Topology` directly from a Home Assistant config entry."""
+    return build_topology(entry.options)
+
+
+def validate_topology(topology: Topology) -> tuple[str, ...]:
+    """Validate ``topology`` and return clear error messages (empty when valid)."""
+    errors: list[str] = []
+
+    inverter_ids: set[str] = set()
+    for inverter in topology.inverters:
+        if not inverter.id or not inverter.id.strip():
+            errors.append("Inverter id must not be empty.")
+        elif inverter.id in inverter_ids:
+            errors.append(f"Duplicate inverter id {inverter.id!r}.")
+        else:
+            inverter_ids.add(inverter.id)
+
+        label = inverter.name or inverter.id or "<unnamed>"
+        for field_name, value in (
+            ("ac_output_max_w", inverter.ac_output_max_w),
+            ("ac_input_max_w", inverter.ac_input_max_w),
+        ):
+            if not _is_finite_number(value) or value < 0:
+                errors.append(
+                    f"Inverter {label!r} has invalid {field_name}: {value!r} (must be >= 0)."
+                )
+        for field_name, value in (
+            ("efficiency_dc_ac", inverter.efficiency_dc_ac),
+            ("efficiency_ac_dc", inverter.efficiency_ac_dc),
+        ):
+            if not _is_finite_number(value) or not 0 < value <= 1:
+                errors.append(
+                    f"Inverter {label!r} has invalid {field_name}: {value!r} "
+                    "(must be within (0, 1])."
+                )
+
+    battery_ids: set[str] = set()
+    inverters_with_battery: set[str] = set()
+    for battery in topology.batteries:
+        if not battery.id or not battery.id.strip():
+            errors.append("Battery id must not be empty.")
+        elif battery.id in battery_ids:
+            errors.append(f"Duplicate battery id {battery.id!r}.")
+        else:
+            battery_ids.add(battery.id)
+
+        label = battery.name or battery.id or "<unnamed>"
+        if battery.inverter_id not in inverter_ids:
+            errors.append(
+                f"Battery {label!r} ({battery.id!r}) references unknown inverter "
+                f"{battery.inverter_id!r}."
+            )
+        else:
+            inverters_with_battery.add(battery.inverter_id)
+
+        for field_name, value in (
+            ("capacity_wh", battery.capacity_wh),
+            ("charge_power_max_w", battery.charge_power_max_w),
+            ("discharge_power_max_w", battery.discharge_power_max_w),
+            ("stress_cost", battery.stress_cost),
+            ("soc_deficit_cost", battery.soc_deficit_cost),
+            ("soc_surplus_cost", battery.soc_surplus_cost),
+        ):
+            if not _is_finite_number(value) or value < 0:
+                errors.append(
+                    f"Battery {label!r} has invalid {field_name}: {value!r} (must be >= 0)."
+                )
+        for field_name, value in (
+            ("charge_efficiency", battery.charge_efficiency),
+            ("discharge_efficiency", battery.discharge_efficiency),
+        ):
+            if not _is_finite_number(value) or not 0 < value <= 1:
+                errors.append(
+                    f"Battery {label!r} has invalid {field_name}: {value!r} "
+                    "(must be within (0, 1])."
+                )
+        for field_name, value in (
+            ("soc_min", battery.soc_min),
+            ("soc_max", battery.soc_max),
+            ("soc_target", battery.soc_target),
+            ("soc_deficit_threshold", battery.soc_deficit_threshold),
+            ("soc_surplus_threshold", battery.soc_surplus_threshold),
+            ("soc_final_reward_factor", battery.soc_final_reward_factor),
+        ):
+            if not _is_finite_number(value) or not 0 <= value <= 1:
+                errors.append(
+                    f"Battery {label!r} has invalid {field_name}: {value!r} "
+                    "(must be within [0, 1])."
+                )
+        if (
+            _is_finite_number(battery.soc_min)
+            and _is_finite_number(battery.soc_max)
+            and battery.soc_min > battery.soc_max
+        ):
+            errors.append(
+                f"Battery {label!r} has soc_min ({battery.soc_min}) > soc_max ({battery.soc_max})."
+            )
+        elif (
+            _is_finite_number(battery.soc_min)
+            and _is_finite_number(battery.soc_max)
+            and _is_finite_number(battery.soc_target)
+            and not battery.soc_min <= battery.soc_target <= battery.soc_max
+        ):
+            errors.append(
+                f"Battery {label!r} has soc_target ({battery.soc_target}) outside "
+                f"[{battery.soc_min}, {battery.soc_max}]."
+            )
+        for field_name, value in (
+            ("weight_battery_charge", battery.weight_battery_charge),
+            ("weight_battery_discharge", battery.weight_battery_discharge),
+        ):
+            if not _is_finite_number(value):
+                errors.append(f"Battery {label!r} has non-finite {field_name}: {value!r}.")
+
+    pv_ids: set[str] = set()
+    inverters_with_pv: set[str] = set()
+    multi_inverter = len(topology.inverters) > 1
+    for pv in topology.pv_arrays:
+        if not pv.id or not pv.id.strip():
+            errors.append("PV array id must not be empty.")
+        elif pv.id in pv_ids:
+            errors.append(f"Duplicate PV array id {pv.id!r}.")
+        else:
+            pv_ids.add(pv.id)
+
+        label = pv.name or pv.id or "<unnamed>"
+        if pv.inverter_id not in inverter_ids:
+            errors.append(
+                f"PV array {label!r} ({pv.id!r}) references unknown inverter {pv.inverter_id!r}."
+            )
+        else:
+            inverters_with_pv.add(pv.inverter_id)
+
+        if pv.forecast.profile == PV_PROFILE_NONE:
+            errors.append(
+                f"PV array {label!r} uses {PV_PROFILE_NONE!r} and cannot be attached as solar."
+            )
+        elif multi_inverter and pv.forecast.profile == PV_PROFILE_EMHASS_NATIVE:
+            errors.append(
+                f"PV array {label!r} uses {PV_PROFILE_EMHASS_NATIVE!r}, which is not supported "
+                "in multi-inverter fleet mode."
+            )
+
+    for inverter in topology.inverters:
+        if (
+            inverter.id in inverter_ids
+            and inverter.id not in inverters_with_battery
+            and inverter.id not in inverters_with_pv
+        ):
+            label = inverter.name or inverter.id
+            errors.append(
+                f"Inverter {label!r} ({inverter.id!r}) must have at least one battery "
+                "or PV array attached."
+            )
+
+    return tuple(errors)
+
+
+def topology_warnings(topology: Topology) -> tuple[str, ...]:
+    """Non-fatal warnings for valid topologies (e.g. lossless cross-inverter loop)."""
+    if len(topology.inverters) < 2:
+        return ()
+    inverters_with_battery = {battery.inverter_id for battery in topology.batteries}
+    lossless_dc_ac = [inv for inv in topology.inverters if inv.efficiency_dc_ac >= 1.0]
+    lossless_ac_dc = [
+        inv
+        for inv in topology.inverters
+        if inv.id in inverters_with_battery and inv.efficiency_ac_dc >= 1.0
+    ]
+    for source in lossless_dc_ac:
+        for sink in lossless_ac_dc:
+            if source.id != sink.id:
+                return (
+                    f"Inverter {source.name or source.id!r} has lossless DC-AC efficiency "
+                    f"(1.0) while {sink.name or sink.id!r} has lossless AC-DC efficiency "
+                    "(1.0); EMHASS may cycle energy between inverters for free.",
+                )
+    return ()
+
+
+def derive_emhass_topology(topology: Topology) -> EmhassTopology:
+    """Validate ``topology`` and derive EMHASS index lists and inverter roles.
+
+    Raises :class:`TopologyError` if ``topology`` fails validation.
+    """
+    errors = validate_topology(topology)
+    if errors:
+        raise TopologyError("; ".join(errors), errors=errors)
+
+    index_by_inverter_id = {inv.id: idx for idx, inv in enumerate(topology.inverters)}
+    inverters_with_battery = {battery.inverter_id for battery in topology.batteries}
+    inverters_with_pv = {pv.inverter_id for pv in topology.pv_arrays}
+
+    return EmhassTopology(
+        number_of_inverters=len(topology.inverters),
+        battery_inverter_index=tuple(
+            index_by_inverter_id[battery.inverter_id] for battery in topology.batteries
+        ),
+        pv_plant_inverter_index=tuple(
+            index_by_inverter_id[pv.inverter_id] for pv in topology.pv_arrays
+        ),
+        inverter_types=tuple(
+            inv.derived_type(
+                has_battery=inv.id in inverters_with_battery,
+                has_pv=inv.id in inverters_with_pv,
+            )
+            for inv in topology.inverters
+        ),
+        inverter_ids=tuple(inv.id for inv in topology.inverters),
+        battery_ids=tuple(battery.id for battery in topology.batteries),
+        pv_array_ids=tuple(pv.id for pv in topology.pv_arrays),
+    )
