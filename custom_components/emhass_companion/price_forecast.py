@@ -20,10 +20,11 @@ level says little about tomorrow's. Until a couple of days have been
 collected, the forecast is instead matched to the mean and spread of the
 overlap with today's real prices.
 
-Missing prices then blend the converted forecast with the previous-day repeat
-at a fixed :data:`FORECAST_WEIGHT`. Replays against collected forecasts
-showed that today's overlap correlation does not predict tomorrow's forecast
-skill, and that a low forecast weight scrambles which hours look cheapest.
+Missing prices then use the converted forecast at a fixed
+:data:`FORECAST_WEIGHT`; any remainder is blended with the previous-day repeat.
+Replays against collected forecasts showed that today's overlap correlation
+does not predict tomorrow's forecast skill, and that a low forecast weight
+scrambles which hours look cheapest.
 """
 
 from __future__ import annotations
@@ -61,8 +62,9 @@ MIN_OVERLAP_POINTS: Final = 12
 # Share of the converted forecast in a blended price; the rest is the
 # previous-day repeat. Replayed over collected forecasts, 0.85-1.0 gave the
 # lowest error and best hour ordering for the day ahead; lower weights let
-# yesterday's shape scramble which hours look cheapest.
-FORECAST_WEIGHT: Final = 0.85
+# yesterday's shape scramble which hours look cheapest. 1.0 keeps the provider's
+# shape untouched and was within 1% of 0.85 on error.
+FORECAST_WEIGHT: Final = 1.0
 # How far back calibration pairs are kept, and how many distinct hours are
 # needed before their ratio replaces the single-day fit.
 CALIBRATION_WINDOW: Final = timedelta(days=7)

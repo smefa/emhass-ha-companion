@@ -161,7 +161,8 @@ def test_confidence_blending_has_no_correlation_cutoff_or_double_shrinkage(corre
         assert point.value == pytest.approx(expected)
 
 
-def test_blending_retains_quarter_hour_changes_from_the_previous_day():
+def test_blending_retains_quarter_hour_changes_from_the_previous_day(monkeypatch):
+    monkeypatch.setattr("custom_components.emhass_companion.price_forecast.FORECAST_WEIGHT", 0.85)
     forecast = hourly(T0, day_shape(72))
     quarter = timedelta(minutes=15)
     spot = Series(
