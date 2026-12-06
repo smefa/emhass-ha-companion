@@ -2120,6 +2120,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                     "EMHASS reported errors for %s: %s", action, "; ".join(last_run.errors)
                 )
             warnings = [*warnings, *(f"EMHASS: {message}" for message in last_run.warnings)]
+            if plan is not None:
+                warnings.extend(plan.warnings)
 
         return EmhassData(
             plan=plan,
@@ -3106,19 +3108,20 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         for battery in topology.batteries:
             if not battery.soc_entity:
                 continue
-            soc = self._read_soc_entity(battery.soc_entity)
+            soc = self._read_soc_entity(battery.soc_entity, fallback="no plan is made")
             if soc is not None:
                 socs[battery.id] = soc
         return socs
 
-    def _read_soc_entity(self, entity_id: str) -> float | None:
+    def _read_soc_entity(
+        self,
+        entity_id: str,
+        *,
+        fallback: str = "EMHASS will fall back to its configured initial SOC",
+    ) -> float | None:
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", ""):
-            _LOGGER.warning(
-                "Battery SOC entity %s is unavailable; EMHASS will fall back to "
-                "its configured initial SOC",
-                entity_id,
-            )
+            _LOGGER.warning("Battery SOC entity %s is unavailable; %s", entity_id, fallback)
             return None
         try:
             return min(max(float(state.state) / 100.0, 0.0), 1.0)

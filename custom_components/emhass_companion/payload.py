@@ -882,6 +882,7 @@ def _battery_lockout_weights(
     step: timedelta,
     count: int,
     settings: dict[str, Any],
+    batteries: int | None = None,
 ) -> dict[str, Any]:
     """Per-timestep ``weight_battery_discharge``, pricing every flagged load's window.
 
@@ -906,6 +907,12 @@ def _battery_lockout_weights(
     hardcoded bigM of 1e3 while applying ``weight_battery_discharge`` without
     that markup, so the lockout price is scaled by the same bigM or the
     battery still wins against grid inside the window.
+
+    With ``batteries`` set (a multi-battery site) the result nests one series
+    per battery, each from that battery's own baseline weight: EMHASS reads the
+    list entry by entry, and a flat list of exactly that length would be taken
+    for one scalar per battery. Every battery is locked out in the window,
+    since the load must not be served from any of them.
     """
     windows = [window for load in inputs.loads for window in load.battery_lockout_windows]
     if not settings["set_use_battery"] or not windows:
@@ -916,16 +923,34 @@ def _battery_lockout_weights(
     if settings["costfun"] == COST_FUN_SELF_CONSUMPTION:
         price *= BATTERY_LOCKOUT_SELF_CONSUMPTION_BIGM
     baseline = settings["weight_battery_discharge"]
-    values = (
-        [baseline[min(index, len(baseline) - 1)] for index in range(count)]
-        if isinstance(baseline, list) and baseline
-        else [baseline if not isinstance(baseline, list) else 0.0] * count
-    )
-    for index in range(count):
-        start = grid_start + step * index
-        if any(window_start <= start < window_end for window_start, window_end in windows):
+    locked = [
+        index
+        for index in range(count)
+        if any(
+            window_start <= grid_start + step * index < window_end
+            for window_start, window_end in windows
+        )
+    ]
+
+    def weights(base: Any) -> list[float]:
+        values = (
+            [base[min(index, len(base) - 1)] for index in range(count)]
+            if isinstance(base, list) and base
+            else [base if not isinstance(base, list) else 0.0] * count
+        )
+        for index in locked:
             values[index] = price
-    return {"weight_battery_discharge": values}
+        return values
+
+    if batteries is None:
+        return {"weight_battery_discharge": weights(baseline)}
+    per_battery = baseline if isinstance(baseline, list) and len(baseline) == batteries else None
+    return {
+        "weight_battery_discharge": [
+            weights(per_battery[k] if per_battery is not None else baseline)
+            for k in range(batteries)
+        ]
+    }
 
 
 def _import_floor_w(inputs: PayloadInputs, horizon_end: datetime) -> float:
@@ -1255,6 +1280,70 @@ def _hold_minimum_soc_without_charge_source(
     return message
 
 
+def _surplus_wh_of(pv: Series, inputs: PayloadInputs, step: timedelta) -> float:
+    """Energy of ``pv`` above the house load over the horizon, in Wh."""
+    hours = step.total_seconds() / 3600
+    row_zero = inputs.row_zero(step)
+    total = 0.0
+    for index in range(inputs.horizon_steps):
+        when = row_zero + step * index
+        load = (inputs.load.value_at(when) or 0.0) if inputs.load else 0.0
+        total += max(0.0, (pv.value_at(when) or 0.0) - load) * hours
+    return total
+
+
+def _hold_minimum_soc_per_battery(
+    payload: dict[str, Any],
+    topology: Topology,
+    inverter_pv: Mapping[int, Series],
+    inputs: PayloadInputs,
+    step: timedelta,
+) -> list[str]:
+    """The below-minimum-SOC workaround of :func:`_hold_minimum_soc_without_charge_source`, per battery.
+
+    EMHASS checks the recovery per battery, so the gap does too: a battery
+    starting under its own minimum is held there when nothing can charge it. With
+    grid charging off (``set_nocharge_from_grid``) that leaves the PV of the whole
+    site. Every battery inverter has an AC input in a request (an unset limit falls
+    back to the output limit), so the site's PV reaches any battery. The surplus
+    is counted once against the summed need of the deficient batteries, so two of
+    them cannot both claim the same PV; a recovery the forecast covers is left to
+    EMHASS as in the single-battery case. With grid charging on nothing is held.
+    """
+    soc_init = payload.get("soc_init")
+    soc_min = payload.get("battery_minimum_state_of_charge")
+    if not payload.get("set_use_battery") or not payload.get("set_nocharge_from_grid"):
+        return []
+    if not soc_init or not soc_min:
+        return []
+    capacities = payload["battery_nominal_energy_capacity"]
+    efficiencies = payload["battery_charge_efficiency"]
+    needed = {
+        k: (soc_min[k] - soc_init[k]) * capacities[k] / max(efficiencies[k], 0.1)
+        for k in range(len(topology.batteries))
+        if soc_init[k] < soc_min[k]
+    }
+    if not needed:
+        return []
+    site_pv = _summed(list(inverter_pv.values())) if inverter_pv else None
+    if site_pv and _surplus_wh_of(site_pv, inputs, step) >= sum(needed.values()):
+        return []
+
+    messages = []
+    for k in sorted(needed):
+        battery = topology.batteries[k]
+        messages.append(
+            f"Battery {battery.name or battery.id} is at {soc_init[k]:.1%}, below its "
+            f"{soc_min[k]:.0%} minimum, and nothing can charge it back. The minimum was held "
+            "at the current SOC for this run so EMHASS can still plan; it is not discharged "
+            "further."
+        )
+        soc_min[k] = soc_init[k]
+    for message in messages:
+        _LOGGER.info(message)
+    return messages
+
+
 def _fleet_topology(inputs: PayloadInputs) -> tuple[Topology, EmhassTopology] | None:
     """The validated topology when the request is a multi-inverter (fleet) one.
 
@@ -1361,38 +1450,55 @@ def _fleet_battery_settings(
     return warnings
 
 
-def _fleet_soc_settings(
-    inputs: PayloadInputs, topology: Topology
-) -> tuple[dict[str, list[float]], list[str]]:
-    """Per-battery ``soc_init`` and ``soc_final``, or nothing when a SOC is unknown.
+def _fleet_soc_settings(inputs: PayloadInputs, topology: Topology) -> dict[str, list[float]]:
+    """Per-battery ``soc_init`` and ``soc_final``; refuses to plan without every SOC.
 
     ``inputs.soc_final`` is the fleet end-SOC target, split by capacity over the
-    batteries; without one each battery is held at its own starting SOC. A
-    battery with no reading leaves both out, for EMHASS to default.
+    batteries; without one each battery is held at its own starting SOC.
+
+    Every battery needs a current reading. A request carries ``soc_init`` as a
+    full-length list, so a battery cannot be left out, and omitting the lot would
+    have EMHASS plan from a configured starting SOC that has no relation to how
+    full the batteries are. Neither a stale value nor a guess is sent: the run
+    fails, the previous plan ages out and the executor falls back.
     """
     batteries = topology.batteries
-    missing = [
-        battery.name or battery.id for battery in batteries if battery.id not in inputs.battery_soc
-    ]
+    missing = [battery for battery in batteries if battery.id not in inputs.battery_soc]
     if missing:
-        return {}, [
-            f"No SOC reading for {', '.join(missing)}: soc_init and soc_final are left "
-            "for EMHASS to default."
-        ]
+        details = ", ".join(
+            f"{battery.name or battery.id}"
+            + ("" if battery.soc_entity else " (no SOC sensor configured)")
+            for battery in missing
+        )
+        raise PayloadError(
+            f"No SOC reading for {details}. A site with several batteries is not planned "
+            "without a current SOC for every battery, since EMHASS would start the missing "
+            "one from a configured value. Check the SOC sensors."
+        )
     start = [round(inputs.battery_soc[battery.id], 4) for battery in batteries]
     end = (
         split_end_soc(batteries, inputs.soc_final) if inputs.soc_final is not None else list(start)
     )
-    return {"soc_init": start, "soc_final": end}, []
+    return {"soc_init": start, "soc_final": end}
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _is_number_list(value: Any, length: int) -> bool:
+    return isinstance(value, list) and len(value) == length and all(map(_is_finite_number, value))
+
+
+def _is_weight_series_list(value: Any, length: int) -> bool:
+    """One entry per battery, each a number or a series of numbers."""
     return (
         isinstance(value, list)
         and len(value) == length
         and all(
-            isinstance(item, int | float) and not isinstance(item, bool) and math.isfinite(item)
-            for item in value
+            _is_finite_number(entry)
+            or (isinstance(entry, list) and bool(entry) and all(map(_is_finite_number, entry)))
+            for entry in value
         )
     )
 
@@ -1438,10 +1544,12 @@ def _validate_fleet_request(
     if not isinstance(forecast, list) or len(forecast) != inverters:
         fail(f"pv_power_forecast must be a list of {inverters} series")
     for key in (*PER_BATTERY_LIST_KEYS, *PER_BATTERY_WEIGHT_KEYS, "soc_init", "soc_final"):
-        if key in payload and not _is_number_list(payload[key], batteries):
-            fail(f"{key} must be a list of {batteries} numbers, not {payload[key]!r}")
-    if "soc_floor" in payload:
-        fail("soc_floor is not supported with several batteries yet")
+        if key not in payload or _is_number_list(payload[key], batteries):
+            continue
+        # A lockout turns the discharge weight into one series per battery.
+        if key == "weight_battery_discharge" and _is_weight_series_list(payload[key], batteries):
+            continue
+        fail(f"{key} must be a list of {batteries} numbers, not {payload[key]!r}")
 
     if "prediction_horizon" in payload:
         steps = int(payload["prediction_horizon"])
@@ -1449,6 +1557,21 @@ def _validate_fleet_request(
         steps = int(payload.get("delta_forecast_daily", 1)) * (
             1440 // int(payload["optimization_time_step"])
         )
+    if "soc_floor" in payload:
+        floors = payload["soc_floor"]
+        if not (
+            isinstance(floors, list)
+            and len(floors) == batteries
+            and all(
+                isinstance(entry, list)
+                and len(entry) == steps
+                and all(
+                    item is None or (_is_finite_number(item) and 0 <= item <= 1) for item in entry
+                )
+                for entry in floors
+            )
+        ):
+            fail(f"soc_floor must be {batteries} lists of {steps} SOC fractions")
     _check_load_steps(int(payload.get("number_of_deferrable_loads", 0)) + batteries, steps)
 
 
@@ -1476,11 +1599,12 @@ def _fleet_pv_forecast(
     emhass: EmhassTopology,
     horizon_end: datetime,
     warnings: list[str],
-) -> list[dict[str, int] | list[Any]]:
-    """One timestamped series per inverter, ``[]`` for an inverter without PV.
+) -> tuple[list[dict[str, int] | list[Any]], dict[int, Series]]:
+    """One timestamped series per inverter (``[]`` without PV), and the summed series by inverter.
 
-    Arrays on one inverter are summed. Array 0 alone carries the snow factor; the
-    live PV blend applies only when the site has a single array.
+    Arrays on one inverter are summed. Array 0 alone carries the snow factor (said
+    so in a warning while it applies with several arrays); the live PV blend
+    applies only when the site has a single array.
     """
     by_inverter: dict[int, list[Series]] = {}
     # The live reading is the whole site's PV, so it only fits a single array.
@@ -1493,6 +1617,11 @@ def _fleet_pv_forecast(
         warnings.append(
             "The live PV reading is not blended into the forecast: it is the whole "
             "site's PV and the site has several PV arrays."
+        )
+    if inputs.pv_snow_factor != 1.0 and len(topology.pv_arrays) > 1:
+        warnings.append(
+            f"Snow cover scales PV array 0 only (x{inputs.pv_snow_factor:.2f}); the "
+            "other PV arrays are sent as forecast."
         )
     for array, index in zip(topology.pv_arrays, emhass.pv_plant_inverter_index, strict=True):
         label = f"PV forecast ({array.name or array.id})"
@@ -1521,12 +1650,14 @@ def _fleet_pv_forecast(
                 "will hold the last value for the remainder."
             )
         by_inverter.setdefault(index, []).append(series)
-    return [
-        {when: round(value) for when, value in _summed(by_inverter[index]).to_payload().items()}
-        if index in by_inverter
+    summed = {index: _summed(series) for index, series in by_inverter.items()}
+    forecast = [
+        {when: round(value) for when, value in summed[index].to_payload().items()}
+        if index in summed
         else []
         for index in range(emhass.number_of_inverters)
     ]
+    return forecast, summed
 
 
 def build_payload(inputs: PayloadInputs) -> PayloadResult:
@@ -1673,8 +1804,11 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
                 "will hold the last value for the remainder."
             )
 
+    inverter_pv: dict[int, Series] = {}
     if fleet is not None:
-        payload["pv_power_forecast"] = _fleet_pv_forecast(inputs, *fleet, horizon_end, warnings)
+        payload["pv_power_forecast"], inverter_pv = _fleet_pv_forecast(
+            inputs, *fleet, horizon_end, warnings
+        )
 
     if inputs.action == ACTION_MPC:
         # The load side of this is not the blend_at() call above -- none of
@@ -1697,9 +1831,8 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         payload["beta"] = round(inputs.mix_beta, 4)
 
     if fleet is not None:
-        soc_settings, soc_warnings = _fleet_soc_settings(inputs, fleet[0])
-        payload.update(soc_settings)
-        warnings.extend(soc_warnings)
+        payload.update(_fleet_soc_settings(inputs, fleet[0]))
+        warnings.extend(_hold_minimum_soc_per_battery(payload, fleet[0], inverter_pv, inputs, step))
     elif inputs.soc_init is not None:
         # A fraction in [0, 1]; the percentage form belongs only to display.
         payload["soc_init"] = round(inputs.soc_init, 4)
@@ -1725,18 +1858,21 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         and inputs.battery_reserve is not None
         and not inputs.battery_reserve.is_expired(inputs.now)
     ):
-        if fleet is not None:
-            raise PayloadError(
-                "A battery reserve is not supported with several batteries yet. "
-                "Clear the reserve or remove the extra batteries."
-            )
         if inputs.action == ACTION_MPC:
             soc_floor = inputs.battery_reserve.soc_floor_array(
                 inputs.row_zero(step), step, inputs.horizon_steps
             )
             if soc_floor is not None:
                 if _soc_floor_supported(inputs.backend_version):
-                    payload["soc_floor"] = soc_floor
+                    if fleet is not None:
+                        # One floor per battery: each is held at the same percentage.
+                        payload["soc_floor"] = [list(soc_floor) for _ in fleet[0].batteries]
+                        warnings.append(
+                            f"Battery reserve ({inputs.battery_reserve.target_soc_pct:.0f}% SoC) "
+                            "applies to every battery individually."
+                        )
+                    else:
+                        payload["soc_floor"] = soc_floor
                 else:
                     warnings.append(
                         f"Battery reserve ({inputs.battery_reserve.target_soc_pct:.0f}% SoC) "
@@ -1750,14 +1886,15 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             )
 
     # -- settings -------------------------------------------------------------
-    if fleet is not None and any(load.battery_lockout_windows for load in inputs.loads):
-        raise PayloadError(
-            "Battery lockout windows are not supported with several batteries yet. "
-            "Turn the lockout off for the loads that use it, or remove the extra batteries."
-        )
     payload.update(
         _battery_lockout_weights(
-            inputs, inputs.row_zero(step), horizon_end, step, capacity_array_steps, payload
+            inputs,
+            inputs.row_zero(step),
+            horizon_end,
+            step,
+            capacity_array_steps,
+            payload,
+            batteries=len(fleet[0].batteries) if fleet is not None else None,
         )
     )
     import_floor = _import_floor_w(inputs, horizon_end)

@@ -8,6 +8,7 @@ recorded so it can be compared against whatever is currently in charge.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -46,7 +47,7 @@ from custom_components.emhass_companion.executor import (
     Executor,
     _Command,
 )
-from custom_components.emhass_companion.models import Plan
+from custom_components.emhass_companion.models import FleetRow, Plan
 from custom_components.emhass_companion.phase_guard import PhaseGuard
 from custom_components.emhass_companion.profiles import Profile, async_load_profiles
 from custom_components.emhass_companion.profiles.schema import validate_document
@@ -361,6 +362,48 @@ async def test_a_fallback_solve_is_not_acted_on(
     assert decision.action == MODE_SELF_CONSUME
     assert "fallback solve" in decision.reason
     assert calls[-1].data["option"] == "Self Consumption"
+
+
+async def test_an_interval_with_opposing_battery_flows_is_not_dispatched(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """One battery charging while another discharges is never commanded: the
+    battery goes back to the inverter, and the next interval is followed again."""
+    executor, coordinator = await _build(hass)
+
+    def fleet_row(opposing_w: float) -> FleetRow:
+        return FleetRow(
+            battery_power_w={"battery_0": 1500.0, "battery_1": -1500.0},
+            battery_soc={},
+            battery_soc_deficit_cost={},
+            battery_soc_surplus_cost={},
+            pv_power_w={},
+            inverter_power_w={},
+            opposing_flow_w=opposing_w,
+        )
+
+    plan = _plan(-3000)
+    coordinator.control_enabled = True
+
+    coordinator.data = EmhassData(
+        plan=replace(plan, rows=[replace(plan.rows[0], fleet=fleet_row(1500.0))]),
+        last_success=dt_util.utcnow(),
+    )
+    decision = await executor.async_apply()
+    await hass.async_block_till_done()
+
+    assert decision.action == MODE_SELF_CONSUME
+    assert decision.power_w == 0
+    assert "charging and discharging at once" in decision.reason
+    assert calls[-1].data["option"] == "Self Consumption"
+
+    coordinator.data = EmhassData(
+        plan=replace(plan, rows=[replace(plan.rows[0], fleet=fleet_row(0.0))]),
+        last_success=dt_util.utcnow(),
+    )
+    decision = await executor.async_apply()
+
+    assert decision.action == MODE_FORCE_CHARGE
 
 
 async def test_a_time_limited_solve_is_followed(

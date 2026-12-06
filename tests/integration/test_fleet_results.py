@@ -19,7 +19,7 @@ from custom_components.emhass_companion.const import (
 )
 from custom_components.emhass_companion.coordinator import EmhassCoordinator
 from custom_components.emhass_companion.fleet import Battery, Topology
-from tests.fleet_plan_data import STEPS, fleet_last_run, fleet_plan_response
+from tests.fleet_plan_data import OPPOSING_ROWS, STEPS, fleet_last_run, fleet_plan_response
 from tests.integration.test_fleet_requests import (
     _coordinator,
     _fleet,
@@ -167,6 +167,20 @@ async def test_emhass_warnings_reach_the_published_data(hass: HomeAssistant, mon
     data = await coordinator.async_run(ACTION_MPC)
 
     assert "EMHASS: lossless inverter loop" in data.warnings
+
+
+async def test_opposing_battery_flows_are_flagged_and_warned_about(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    coordinator, _ = await _fleet_coordinator(hass, monkeypatch, _tester_topology())
+
+    data = await coordinator.async_run(ACTION_MPC)
+
+    assert data.plan.rows[0].fleet.opposing_flow is False
+    assert data.plan.rows[OPPOSING_ROWS[0]].fleet.opposing_flow is True
+    assert any("charging and discharging at the same time" in w for w in data.warnings)
+    # The plan SOC is the capacity-weighted mean of the two equal batteries.
+    assert data.plan.rows[0].soc == pytest.approx(0.45)
 
 
 async def test_single_inverter_site_calls_the_client_without_a_snapshot(

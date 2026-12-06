@@ -29,10 +29,10 @@ SNAPSHOT = RequestSnapshot(
 )
 
 
-def _parse(response: dict, snapshot: RequestSnapshot = SNAPSHOT) -> Plan:
+def _parse(response: dict, snapshot: RequestSnapshot = SNAPSHOT, **kwargs: object) -> Plan:
     plan = Plan.from_response(response)
     assert plan is not None
-    return parse_fleet_plan(plan, response["plan"], snapshot)
+    return parse_fleet_plan(plan, response["plan"], snapshot, **kwargs)
 
 
 def test_tester_shape_parses_into_rows_keyed_by_id() -> None:
@@ -55,13 +55,92 @@ def test_tester_shape_parses_into_rows_keyed_by_id() -> None:
     assert first.optim_status == "Optimal"
 
 
-def test_opposing_flows_are_carried_through_untouched() -> None:
-    # Detection and handling belong to a later step; parsing must not alter them.
-    row = _parse(fleet_plan_response()).rows[OPPOSING_ROWS[0]]
+def test_opposing_flows_keep_their_columns_and_are_flagged_per_interval() -> None:
+    plan = _parse(fleet_plan_response())
+
+    for position, row in enumerate(plan.rows):
+        assert row.fleet is not None
+        assert row.fleet.opposing_flow is (position in OPPOSING_ROWS), position
+    flagged = plan.rows[OPPOSING_ROWS[0]]
+    assert flagged.fleet is not None
+    assert flagged.fleet.battery_power_w == {"battery_0": 1500.0, "battery_1": -1500.0}
+    assert flagged.fleet.opposing_flow_w == 1500.0
+    assert flagged.p_batt == 0.0
+    (warning,) = plan.warnings
+    assert f"{len(OPPOSING_ROWS)} interval(s)" in warning
+    assert "2026-07-28 15:00 UTC" in warning
+    assert "not dispatched" in warning
+
+
+def test_a_plan_without_opposing_flows_has_no_warning() -> None:
+    response = fleet_plan_response()
+    for position in OPPOSING_ROWS:
+        record = response["plan"][position]
+        record["P_batt_0"], record["P_batt_1"] = 100.0, 200.0
+        record["P_batt"] = 300.0
+
+    plan = _parse(response)
+
+    assert plan.warnings == ()
+    assert not any(row.fleet.opposing_flow for row in plan.rows if row.fleet)
+
+
+@pytest.mark.parametrize(
+    ("powers", "flagged"),
+    [
+        ((40.0, -40.0), False),
+        ((60.0, -60.0), True),
+        ((500.0, -30.0), False),
+        ((500.0, 400.0), False),
+        ((0.0, 0.0), False),
+        ((800.0, -300.0), True),
+    ],
+)
+def test_opposing_flows_need_both_directions_above_the_tolerance(powers, flagged) -> None:
+    response = fleet_plan_response()
+    record = response["plan"][0]
+    record["P_batt_0"], record["P_batt_1"] = powers
+    record["P_batt"] = sum(powers)
+
+    row = _parse(response).rows[0]
 
     assert row.fleet is not None
-    assert row.fleet.battery_power_w == {"battery_0": 1500.0, "battery_1": -1500.0}
-    assert row.p_batt == 0.0
+    assert row.fleet.opposing_flow is flagged
+
+
+def test_a_total_that_differs_from_the_batteries_is_only_warned_about() -> None:
+    response = fleet_plan_response()
+    response["plan"][0]["P_batt"] = 900.0
+
+    plan = _parse(response)
+
+    assert plan.rows[0].p_batt == 900.0
+    assert any("total battery power differs" in warning for warning in plan.warnings)
+
+
+def test_rounding_in_the_total_is_not_reported() -> None:
+    response = fleet_plan_response()
+    response["plan"][0]["P_batt"] = 300.4
+
+    assert _parse(response).warnings == tuple(_parse(fleet_plan_response()).warnings)
+
+
+def test_the_plan_soc_is_the_capacity_weighted_mean_of_the_batteries() -> None:
+    plan = _parse(fleet_plan_response(), capacities_wh=[10000.0, 30000.0])
+
+    # (0.4 x 10 kWh + 0.5 x 30 kWh) / 40 kWh
+    assert plan.rows[0].soc == pytest.approx(0.475)
+    assert plan.rows[0].soc_percent == pytest.approx(47.5)
+
+
+def test_the_plan_soc_is_left_alone_without_usable_capacities() -> None:
+    assert _parse(fleet_plan_response()).rows[0].soc is None
+    assert _parse(fleet_plan_response(), capacities_wh=[0.0, 0.0]).rows[0].soc is None
+
+
+def test_capacities_that_do_not_match_the_batteries_refuse_the_plan() -> None:
+    with pytest.raises(FleetPlanError, match="battery capacities"):
+        _parse(fleet_plan_response(), capacities_wh=[10000.0])
 
 
 def test_columns_are_rekeyed_by_the_snapshots_ids_not_by_position() -> None:

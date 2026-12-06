@@ -4,7 +4,9 @@ from datetime import timedelta
 from unittest.mock import AsyncMock
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.emhass_companion.api import EmhassClient
@@ -106,6 +108,21 @@ def _fleet() -> Topology:
             PVArray(id="pv_array_2", inverter_id="inverter_1", forecast=ForecastSource(PV_TWO)),
         ),
     )
+
+
+async def test_an_unavailable_battery_soc_sensor_fails_the_run_instead_of_guessing(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    coordinator = await _coordinator(hass, monkeypatch, _fleet())
+
+    async def fake_series(selection, kind):
+        return _series(1000.0 if kind == "pv" else 0.0)
+
+    monkeypatch.setattr(coordinator, "_series", fake_series)
+    hass.states.async_set(BATTERY_ONE_SOC, "unavailable")
+
+    with pytest.raises(UpdateFailed, match="No SOC reading for battery_1"):
+        await coordinator._build(ACTION_MPC)
 
 
 async def test_each_pv_array_is_fetched_once_with_its_own_selection(

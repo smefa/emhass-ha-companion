@@ -529,6 +529,20 @@ class Executor:
                 rules=["plan has no battery power for this moment; uncurtailing"],
             )
 
+        if row.fleet is not None and row.fleet.opposing_flow:
+            # One battery charging while another discharges is not something to
+            # command: dispatching the net would run both against each other.
+            return Decision(
+                action=MODE_SELF_CONSUME,
+                reason="plan has batteries charging and discharging at once",
+                loads=self._decide_loads(use_plan=True),
+                curtail=False,
+                rules=[
+                    "plan has batteries moving in opposite directions "
+                    f"({row.fleet.opposing_flow_w:.0f} W); not dispatched, uncurtailing"
+                ],
+            )
+
         in_self_consume = (
             self.last_decision is not None and self.last_decision.action == MODE_SELF_CONSUME
         )

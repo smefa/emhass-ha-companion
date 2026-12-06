@@ -911,6 +911,22 @@ class FleetRow:
     """PV power by inverter id; only inverters that carry PV have an entry."""
     inverter_power_w: Mapping[str, float]
     """AC-side power by inverter id, for every inverter (``P_hybrid_inverter_{i}``)."""
+    opposing_flow_w: float = 0.0
+    """Power one group of batteries charges at while another discharges, in W.
+
+    The smaller of the charging and the discharging total among the batteries
+    beyond :data:`~.fleet_plan.OPPOSING_FLOW_TOLERANCE_W`; 0 when no two batteries
+    move in opposite directions. See :attr:`opposing_flow`."""
+
+    @property
+    def opposing_flow(self) -> bool:
+        """Whether one battery charges while another discharges in this interval.
+
+        An optimiser artefact of cross-battery arbitrage, seen under negative
+        tariffs. Such an interval is never dispatched: the executor hands the
+        battery back to the inverter instead.
+        """
+        return self.opposing_flow_w > 0.0
 
 
 @dataclass(slots=True)
@@ -1022,6 +1038,9 @@ class Plan:
 
     None for a plan from a single-inverter request. A plan is only ever read
     through this snapshot, and only while it equals the current topology's."""
+    warnings: tuple[str, ...] = ()
+    """What parsing a multi-inverter plan found worth showing: opposing battery
+    flows and a ``P_batt`` that does not match the per-battery columns."""
 
     # Lookup caches. A plan is read far more often than it is built: the clock
     # fires async_update_listeners every timestep and every plan-derived entity

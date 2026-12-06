@@ -416,7 +416,12 @@ class EmhassClient:
         # caller discards the plan of any other run.
         if plan is not None and last_run.ok and not last_run.infeasible:
             try:
-                plan = parse_fleet_plan(plan, payload["plan"], snapshot)
+                plan = parse_fleet_plan(
+                    plan,
+                    payload["plan"],
+                    snapshot,
+                    capacities_wh=runtime_params.get("battery_nominal_energy_capacity"),
+                )
             except FleetPlanError as err:
                 raise EmhassPlanError(
                     f"EMHASS returned a plan that does not match the request, so it was not "
