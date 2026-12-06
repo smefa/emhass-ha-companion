@@ -484,6 +484,9 @@ DEFAULT_BATTERY_DYNAMIC_MIN: Final = -0.9
 # is. 0.97 is typical of a modern hybrid in both directions; assuming no loss
 # makes the plan expect more out of every charge than the hardware delivers.
 DEFAULT_INVERTER_EFFICIENCY: Final = 0.97
+# New AC-coupled battery inverters start lossy each way: EMHASS warns that a
+# lossless DC-AC plus AC-DC pair across units can cycle energy for free.
+DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY: Final = 0.95
 DEFAULT_GRID_IMPORT_MAX: Final = 9000
 DEFAULT_GRID_EXPORT_MAX: Final = 9000
 
@@ -971,6 +974,16 @@ MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE: Final = "0.19.0"
 # shipped in (PR #1397). Below this a configured battery reserve is stored
 # but omitted from MPC payloads with a warning.
 MIN_EMHASS_VERSION_SOC_FLOOR: Final = "0.19.0"
+
+# The EMHASS release that accepts ``number_of_inverters`` above 1 with the
+# per-inverter index lists and the nested ``pv_power_forecast`` (EMHASS #1150).
+# Fleet payloads below it are refused; single-inverter installs are unaffected.
+MIN_EMHASS_VERSION_FLEET: Final = "0.19.0"
+
+# EMHASS's cap on deferrable loads plus the batteries in use, times the time steps
+# of one solve (``MAX_LOAD_STEPS`` in its docs-master ``utils``). A request over it
+# is refused, so the Companion checks it first and explains.
+MAX_EMHASS_LOAD_STEPS: Final = 100_000
 
 # --- Cost and savings ---------------------------------------------------------
 #
