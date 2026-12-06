@@ -40,6 +40,7 @@ from .const import (
     CONF_SOC_ENTITY,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_WEIGHT_BATTERY_DISCHARGE,
+    DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
     DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
     DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -166,6 +167,31 @@ class Inverter:
     def __post_init__(self) -> None:
         object.__setattr__(
             self, "control_profile_options", _freeze_mapping(self.control_profile_options)
+        )
+
+    @classmethod
+    def new_ac_coupled(
+        cls,
+        *,
+        id: str,
+        name: str,
+        ac_output_max_w: float = 0.0,
+        ac_input_max_w: float = 0.0,
+        efficiency_dc_ac: float = DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+        efficiency_ac_dc: float = DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+        control_profile: str | None = None,
+        control_profile_options: Mapping[str, Any] | None = None,
+    ) -> Inverter:
+        """Build a battery inverter with Companion's lossy default in both directions."""
+        return cls(
+            id=id,
+            name=name,
+            ac_output_max_w=ac_output_max_w,
+            ac_input_max_w=ac_input_max_w,
+            efficiency_dc_ac=efficiency_dc_ac,
+            efficiency_ac_dc=efficiency_ac_dc,
+            control_profile=control_profile,
+            control_profile_options=control_profile_options or _EMPTY_MAPPING,
         )
 
     @property
@@ -442,6 +468,9 @@ class PVArray:
     forecast: ForecastSource = field(default_factory=ForecastSource)
     name: str = ""
     live_power_entity: str | None = None
+    forecast_is_ac: bool = False
+    """The forecast is AC output. It is divided by the inverter's DC-AC efficiency
+    before it is sent, since EMHASS applies that loss to the PV power again."""
 
 
 @dataclass(frozen=True, slots=True)

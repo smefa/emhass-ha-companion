@@ -1178,6 +1178,36 @@ def check_tank_window(payload: dict, report: Report, load_names: list[str] | Non
                 break
 
 
+def _held(entry: dict, when: str) -> float:
+    """The mapping's value at ``when``, holding the last earlier one (0 before it)."""
+    earlier = [key for key in entry if key <= when]
+    return float(entry[max(earlier)] or 0.0) if earlier else 0.0
+
+
+def _single_bus_view(payload: dict) -> dict:
+    """A multiple-inverter payload read as one bus, for the checks below.
+
+    Every check here assumes one PV series and scalar inverter limits. With
+    several inverters PV arrives as one series per inverter and the limits as
+    lists, so PV is summed into a single series and the hybrid keys are
+    dropped (the checks then treat the site as non-hybrid and unlimited). The
+    per-inverter checks come with the multi-inverter diagnosis.
+    """
+    if int(payload.get("number_of_inverters") or 1) <= 1:
+        return payload
+    view = dict(payload)
+    for key in ("inverter_is_hybrid", "inverter_ac_input_max", "inverter_ac_output_max"):
+        view.pop(key, None)
+    series = payload.get("pv_power_forecast")
+    if isinstance(series, list):
+        entries = [entry for entry in series if isinstance(entry, dict) and entry]
+        times = sorted({when for entry in entries for when in entry})
+        view["pv_power_forecast"] = {
+            when: sum(_held(entry, when) for entry in entries) for when in times
+        }
+    return view
+
+
 def run_checks(
     payload: dict,
     warnings: list[str],
@@ -1185,6 +1215,7 @@ def run_checks(
     now: datetime | None = None,
 ) -> Report:
     report = Report()
+    payload = _single_bus_view(payload)
     check_companion_warnings(payload, warnings, report)
     # Lengths and gaps as sent; every physical check below on the aligned copy.
     check_array_lengths(payload, report)
