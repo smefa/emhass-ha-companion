@@ -1106,6 +1106,18 @@
       },
       "phase_headroom": {
         "name": "Phase headroom"
+      },
+      "fleet_battery_power": {
+        "name": "Planned power of {battery}"
+      },
+      "fleet_battery_soc": {
+        "name": "Planned level of {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Planned power of {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Opposing battery flow"
       }
     },
     "binary_sensor": {

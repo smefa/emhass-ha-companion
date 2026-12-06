@@ -1395,7 +1395,7 @@ def _fleet_inverter_settings(topology: Topology, emhass: EmhassTopology) -> dict
         "number_of_batteries": len(emhass.battery_ids),
         "battery_inverter_index": list(emhass.battery_inverter_index),
         "pv_plant_inverter_index": list(emhass.pv_plant_inverter_index),
-        "set_use_battery": True,
+        "set_use_battery": bool(emhass.battery_ids),
         "inverter_ac_output_max": [inverter.ac_output_max_w for inverter in topology.inverters],
         # A PV-only inverter has no AC input; EMHASS ignores the entry.
         "inverter_ac_input_max": [
@@ -1708,6 +1708,11 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
     if fleet is not None:
         payload.update(_fleet_inverter_settings(*fleet))
         warnings.extend(topology_warnings(fleet[0]))
+        if effective.profile_overrides.get("set_use_battery") is False:
+            warnings.append(
+                "Profile setting 'set_use_battery' is ignored on a multiple-inverter site: "
+                "the batteries are always planned."
+            )
         warnings.extend(_fleet_battery_settings(payload, fleet[0], effective.profile_overrides))
 
     if inputs.action == ACTION_MPC:

@@ -719,3 +719,10 @@ def test_day_ahead_step_budget_uses_whole_days_of_steps(monkeypatch):
     monkeypatch.setattr(payload_module, "MAX_EMHASS_LOAD_STEPS", 2 * 48 - 1)
     with pytest.raises(PayloadError, match="96 load steps"):
         build_payload(inputs)
+
+
+def test_a_profile_cannot_switch_the_batteries_off_on_a_multi_inverter_site():
+    result = build_payload(_inputs(_tester_topology(), extra_settings={"set_use_battery": False}))
+
+    assert result.payload["set_use_battery"] is True
+    assert any("'set_use_battery' is ignored" in warning for warning in result.warnings)

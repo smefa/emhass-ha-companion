@@ -58,8 +58,10 @@ from .const import (
 from .coordinator import DemandChargePricing, EmhassCoordinator, EmhassData, plan_soc_ahead
 from .deferrable import DeferrableRuntime, state_to_watts
 from .entity import EmhassEntity, EmhassLoadEntity
+from .fleet import Battery, Inverter, build_topology_from_entry
+from .fleet_plan import OPPOSING_FLOW_TOLERANCE_W
 from .metering import SavingsTracker
-from .models import Point, Series
+from .models import FleetRow, Point, Series
 from .naming import (
     emhass_series_payload,
     standard_names_enabled,
@@ -208,6 +210,18 @@ BATTERY_SENSORS: tuple[EmhassSensorDescription, ...] = (
         attrs_fn=lambda data: _end_soc_attributes(data),
     ),
 )
+
+# Per-unit values the plan sensors carry as an extra attribute on a multi-inverter
+# site, keyed by sensor key: (attribute name, reader).
+_FLEET_BREAKDOWNS: dict[str, tuple[str, Callable[[FleetRow], dict[str, float]]]] = {
+    "battery_power": ("by_battery", lambda fleet: dict(fleet.battery_power_w)),
+    "battery_soc": (
+        "by_battery",
+        lambda fleet: {k: round(v * 100.0, 1) for k, v in fleet.battery_soc.items()},
+    ),
+    "hybrid_inverter": ("by_inverter", lambda fleet: dict(fleet.inverter_power_w)),
+    "pv_forecast": ("by_inverter", lambda fleet: dict(fleet.pv_power_w)),
+}
 
 
 def _end_soc_attributes(data: EmhassData) -> dict[str, Any]:
@@ -374,6 +388,21 @@ async def async_setup_entry(
         descriptions.append(HYBRID_INVERTER_SENSOR)
 
     async_add_entities(EmhassSensor(coordinator, description) for description in descriptions)
+    # Only a site with more than one inverter has a per-unit plan (one inverter
+    # with several batteries is refused when the request is built).
+    topology = build_topology_from_entry(entry)
+    if len(topology.inverters) > 1:
+        async_add_entities(
+            [
+                *(FleetBatteryPowerSensor(coordinator, battery) for battery in topology.batteries),
+                *(FleetBatterySocSensor(coordinator, battery) for battery in topology.batteries),
+                *(
+                    FleetInverterPowerSensor(coordinator, inverter)
+                    for inverter in topology.inverters
+                ),
+                FleetOpposingFlowSensor(coordinator),
+            ]
+        )
     async_add_entities(
         [
             EmhassDecisionSensor(coordinator),
@@ -494,6 +523,16 @@ class EmhassSensor(EmhassEntity, SensorEntity):
 
         if self.entity_description.measured_fn is not None:
             attributes.update(self.entity_description.measured_fn(self.coordinator.config))
+
+        # Multi-inverter plans only: single-inverter rows carry no fleet columns.
+        if (
+            self.entity_description.key in _FLEET_BREAKDOWNS
+            and (plan := self.coordinator.fleet_plan()) is not None
+            and (row := plan.row_at(dt_util.utcnow())) is not None
+            and row.fleet is not None
+        ):
+            name, pick = _FLEET_BREAKDOWNS[self.entity_description.key]
+            attributes[name] = pick(row.fleet)
 
         return attributes or None
 
@@ -1277,8 +1316,8 @@ class BatteryReserveSensor(EmhassEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         now = dt_util.utcnow()
         reserve = self.coordinator.active_battery_reserve(now)
-        battery = self.coordinator.config.battery
-        current_soc = self.coordinator.current_battery_soc()
+        basis = self.coordinator.reserve_basis()
+        current_soc = basis.current_soc if basis else None
         current_soc_pct = round(current_soc * 100.0, 1) if current_soc is not None else None
         holding_below_target = (
             reserve is not None
@@ -1291,12 +1330,185 @@ class BatteryReserveSensor(EmhassEntity, SensorEntity):
             "start_time": reserve.start_at.isoformat() if reserve else None,
             "end_time": reserve.end_at.isoformat() if reserve else None,
             "reason": (reserve.reason or None) if reserve else None,
-            "soc_min": round(battery.soc_min * 100.0, 1),
-            "soc_max": round(battery.soc_max * 100.0, 1),
+            "soc_min": round(basis.soc_min * 100.0, 1) if basis else None,
+            "soc_max": round(basis.soc_max * 100.0, 1) if basis else None,
             "current_soc": current_soc_pct,
             "holding_below_target": holding_below_target,
             "mpc_only": True,
             "supported": self.coordinator.soc_floor_supported,
+        }
+
+
+class FleetSensor(EmhassEntity, SensorEntity):
+    """Base for the read-only plan sensors that exist only on a multi-inverter site.
+
+    Advisory: they restate the plan per battery and per inverter so the user's
+    own automations can act on it. Nothing here writes to hardware. They read
+    the plan only while it still matches the installed topology.
+    """
+
+    def _fleet_now(self) -> FleetRow | None:
+        plan = self.coordinator.fleet_plan()
+        row = plan.row_at(dt_util.utcnow()) if plan else None
+        return row.fleet if row else None
+
+    def _fleet_forecast(self, pick: Callable[[FleetRow], float | None]) -> list[dict[str, Any]]:
+        plan = self.coordinator.fleet_plan()
+        if plan is None:
+            return []
+        values = ((row.timestamp, pick(row.fleet)) for row in plan.rows if row.fleet is not None)
+        return Series(
+            Point(when, value) for when, value in values if value is not None
+        ).to_attribute()
+
+
+class FleetBatteryPowerSensor(FleetSensor):
+    """One battery's planned power, with the setpoint it would be given."""
+
+    _attr_translation_key = "fleet_battery_power"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: EmhassCoordinator, battery: Battery) -> None:
+        super().__init__(coordinator, f"{battery.id}_planned_power")
+        self._battery_id = battery.id
+        self._attr_translation_placeholders = {"battery": battery.name or battery.id}
+
+    @property
+    def native_value(self) -> float | None:
+        fleet = self._fleet_now()
+        return fleet.battery_power_w.get(self._battery_id) if fleet else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        fleet = self._fleet_now()
+        power = fleet.battery_power_w.get(self._battery_id) if fleet else None
+        attributes: dict[str, Any] = {
+            "battery_id": self._battery_id,
+            # Nothing acts on these on a multi-inverter site yet: dry run, always.
+            "advisory_only": True,
+            "forecast": self._fleet_forecast(lambda f: f.battery_power_w.get(self._battery_id)),
+        }
+        if fleet is None or power is None:
+            return attributes
+        # What the executor would command now: an interval with batteries working
+        # against each other is held idle rather than dispatched.
+        setpoint = 0.0 if fleet.opposing_flow else power
+        if fleet.opposing_flow:
+            action = "held"
+        elif setpoint > OPPOSING_FLOW_TOLERANCE_W:
+            action = "discharge"
+        elif setpoint < -OPPOSING_FLOW_TOLERANCE_W:
+            action = "charge"
+        else:
+            action = "idle"
+        attributes.update(
+            {"setpoint_w": setpoint, "action": action, "opposing_flow": fleet.opposing_flow}
+        )
+        return attributes
+
+
+class FleetBatterySocSensor(FleetSensor):
+    """One battery's planned state of charge."""
+
+    _attr_translation_key = "fleet_battery_soc"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: EmhassCoordinator, battery: Battery) -> None:
+        super().__init__(coordinator, f"{battery.id}_planned_soc")
+        self._battery_id = battery.id
+        self._attr_translation_placeholders = {"battery": battery.name or battery.id}
+
+    @property
+    def native_value(self) -> float | None:
+        fleet = self._fleet_now()
+        soc = fleet.battery_soc.get(self._battery_id) if fleet else None
+        return None if soc is None else round(soc * 100.0, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "battery_id": self._battery_id,
+            "forecast": self._fleet_forecast(
+                lambda f: (
+                    round(f.battery_soc[self._battery_id] * 100.0, 1)
+                    if self._battery_id in f.battery_soc
+                    else None
+                )
+            ),
+        }
+
+
+class FleetInverterPowerSensor(FleetSensor):
+    """One inverter's planned AC power, and the PV it carries."""
+
+    _attr_translation_key = "fleet_inverter_power"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: EmhassCoordinator, inverter: Inverter) -> None:
+        super().__init__(coordinator, f"{inverter.id}_planned_power")
+        self._inverter_id = inverter.id
+        self._attr_translation_placeholders = {"inverter": inverter.name or inverter.id}
+
+    @property
+    def native_value(self) -> float | None:
+        fleet = self._fleet_now()
+        return fleet.inverter_power_w.get(self._inverter_id) if fleet else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        fleet = self._fleet_now()
+        attributes: dict[str, Any] = {
+            "inverter_id": self._inverter_id,
+            "forecast": self._fleet_forecast(lambda f: f.inverter_power_w.get(self._inverter_id)),
+        }
+        if fleet is not None and self._inverter_id in fleet.pv_power_w:
+            attributes["pv_power_w"] = fleet.pv_power_w[self._inverter_id]
+        return attributes
+
+
+class FleetOpposingFlowSensor(FleetSensor):
+    """Where the plan has one battery charging while another discharges.
+
+    Such intervals are held idle rather than dispatched. The plan's warnings
+    ride along here, where the user building automations will look.
+    """
+
+    _attr_translation_key = "fleet_opposing_flow"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self, coordinator: EmhassCoordinator) -> None:
+        super().__init__(coordinator, "fleet_opposing_flow")
+
+    @property
+    def native_value(self) -> float | None:
+        fleet = self._fleet_now()
+        return fleet.opposing_flow_w if fleet else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        plan = self.coordinator.fleet_plan()
+        flagged = (
+            [
+                row.timestamp.isoformat()
+                for row in plan.rows
+                if row.fleet is not None and row.fleet.opposing_flow
+            ]
+            if plan
+            else []
+        )
+        return {
+            "flagged_intervals": flagged,
+            "flagged_count": len(flagged),
+            "warnings": list(plan.warnings) if plan else [],
         }
 
 

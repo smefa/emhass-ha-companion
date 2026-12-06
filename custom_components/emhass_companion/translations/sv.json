@@ -1106,6 +1106,18 @@
       },
       "phase_headroom": {
         "name": "Fasmarginal"
+      },
+      "fleet_battery_power": {
+        "name": "Planerad effekt för {battery}"
+      },
+      "fleet_battery_soc": {
+        "name": "Planerad nivå för {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Planerad effekt för {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Motriktat batteriflöde"
       }
     },
     "binary_sensor": {
