@@ -1185,13 +1185,15 @@ def _held(entry: dict, when: str) -> float:
 
 
 def _single_bus_view(payload: dict) -> dict:
-    """A multiple-inverter payload read as one bus, for the checks below.
+    """A multiple-inverter or multiple-battery payload read as one bus and one battery.
 
-    Every check here assumes one PV series and scalar inverter limits. With
-    several inverters PV arrives as one series per inverter and the limits as
-    lists, so PV is summed into a single series and the hybrid keys are
-    dropped (the checks then treat the site as non-hybrid and unlimited). The
-    per-inverter checks come with the multi-inverter diagnosis.
+    Every check here assumes one PV series, scalar inverter limits and one
+    battery. With several inverters PV arrives as one series per inverter and
+    the limits as lists, so PV is summed into a single series and the hybrid
+    keys are dropped (the checks then treat the site as non-hybrid and
+    unlimited). With several batteries the per-battery lists are collapsed:
+    capacity and power add up, the rest is capacity-weighted. The per-inverter
+    and per-battery checks come with the multi-inverter diagnosis.
     """
     if int(payload.get("number_of_inverters") or 1) <= 1:
         return payload
@@ -1205,7 +1207,50 @@ def _single_bus_view(payload: dict) -> dict:
         view["pv_power_forecast"] = {
             when: sum(_held(entry, when) for entry in entries) for when in times
         }
+    _collapse_batteries(view)
     return view
+
+
+_SUMMED_BATTERY_KEYS = (
+    "battery_nominal_energy_capacity",
+    "battery_charge_power_max",
+    "battery_discharge_power_max",
+)
+_WEIGHTED_BATTERY_KEYS = (
+    "battery_minimum_state_of_charge",
+    "battery_maximum_state_of_charge",
+    "battery_target_state_of_charge",
+    "battery_charge_efficiency",
+    "battery_discharge_efficiency",
+    "soc_init",
+    "soc_final",
+)
+
+
+def _collapse_batteries(view: dict) -> None:
+    """Replace per-battery lists in ``view`` with one aggregate battery, in place."""
+    capacities = view.get("battery_nominal_energy_capacity")
+    if not isinstance(capacities, list) or not capacities:
+        return
+    total = sum(float(value or 0.0) for value in capacities)
+    for key in _SUMMED_BATTERY_KEYS:
+        values = view.get(key)
+        if isinstance(values, list):
+            view[key] = sum(float(value or 0.0) for value in values)
+    for key in _WEIGHTED_BATTERY_KEYS:
+        values = view.get(key)
+        if not isinstance(values, list) or len(values) != len(capacities):
+            continue
+        if total > 0:
+            view[key] = (
+                sum(
+                    float(cap or 0.0) * float(value or 0.0)
+                    for cap, value in zip(capacities, values, strict=True)
+                )
+                / total
+            )
+        else:
+            view[key] = sum(float(value or 0.0) for value in values) / len(values)
 
 
 def run_checks(

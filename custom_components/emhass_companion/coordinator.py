@@ -102,6 +102,13 @@ from .const import (
 )
 from .deferrable import DeferrableRegistry, DeferrableRuntime, state_to_watts
 from .effective_settings import ML_MODEL_SETTING_NAMES, ML_SETTING_NAMES, resolve_effective_settings
+from .fleet import (
+    PRIMARY_PV_ARRAY_ID,
+    Topology,
+    aggregate_battery,
+    aggregate_soc,
+    build_topology_from_entry,
+)
 from .health import SourceHealth
 from .heat_pump_room import HeatPumpRoomConfig
 from .infeasibility import Finding, Severity, diagnose, format_power, headline
@@ -436,6 +443,17 @@ def plan_soc_ahead(series: Series, now: datetime) -> tuple[Point | None, Point |
         low = _more_extreme(low, point, high=False)
         high = _more_extreme(high, point, high=True)
     return low, high
+
+
+def _sum_series(series: Iterable[Series]) -> Series:
+    """The series added on the union of their timestamps, each holding its last value."""
+    present = [item for item in series if item]
+    if len(present) <= 1:
+        return present[0] if present else Series.empty()
+    times = sorted({point.time for item in present for point in item})
+    return Series(
+        Point(when, sum(item.value_at(when) or 0.0 for item in present)) for when in times
+    )
 
 
 def _point_to_json(point: Point | None) -> dict[str, Any] | None:
@@ -2496,11 +2514,33 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         now = dt_util.utcnow()
         step = timedelta(minutes=config.time_step_minutes)
         horizon_end = now + step * config.horizon_steps
-        spot, pv, load = await asyncio.gather(
+        topology = build_topology_from_entry(self.config_entry)
+        fleet_mode = len(topology.inverters) > 1
+        # One fetch per PV array: array 0 is the configured PV profile, any
+        # further array carries its own selection. Nothing extra is fetched on a
+        # single-inverter site.
+        extra_arrays = (
+            [array for array in topology.pv_arrays if array.id != PRIMARY_PV_ARRAY_ID]
+            if fleet_mode
+            else []
+        )
+        spot, pv, load, *extra_pv = await asyncio.gather(
             self._series(config.price, PROFILE_KIND_PRICE),
             self._series(config.pv, PROFILE_KIND_PV),
             self._series(config.load, PROFILE_KIND_LOAD),
+            *(
+                self._series(
+                    ProfileSelection(
+                        key=array.forecast.profile, options=array.forecast.options_dict()
+                    ),
+                    PROFILE_KIND_PV,
+                )
+                for array in extra_arrays
+            ),
         )
+        pv_array_series = {
+            array.id: series for array, series in zip(extra_arrays, extra_pv, strict=True)
+        }
 
         # Only fetched once a thermal load exists: the outdoor forecast is what
         # the thermal model cools towards, and means nothing without one.
@@ -2552,8 +2592,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
 
         # EMHASS skips its own history fetch only when the load series is a list
         # and so is the weather forecast (a PV series was sent) -- or PV is off.
-        pv_used = bool(config.pv.key) and settings.get("set_use_pv", True) is not False
-        if action == ACTION_MPC and pv_used and (not load or not pv):
+        pv_used = (bool(config.pv.key) or bool(extra_arrays)) and settings.get(
+            "set_use_pv", True
+        ) is not False
+        pv_sent = bool(pv) and all(bool(series) for series in pv_array_series.values())
+        if action == ACTION_MPC and pv_used and (not load or not pv_sent):
             load = (
                 await self._ensure_history_fetchable(settings, now, horizon_end, bool(load)) or load
             )
@@ -2596,7 +2639,14 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         # the night-cover ceiling is sized against how full the battery already
         # is, so the budget cannot be derived without it. A pure state read
         # with nothing else riding on where it happens.
-        soc_init = self._read_soc()
+        if fleet_mode:
+            battery_soc = self._read_battery_socs(topology)
+            soc_init = aggregate_soc(topology.batteries, battery_soc)
+            battery_view = aggregate_battery(config.battery, topology.batteries)
+        else:
+            battery_soc = {}
+            soc_init = self._read_soc()
+            battery_view = config.battery
         if self.data is not None:
             # Re-derive each surplus load's hours and window from the spare PV
             # the previous plan predicted. Must run *after*
@@ -2607,7 +2657,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 self.data.load_order,
                 now,
                 config.time_step_minutes,
-                battery=config.battery,
+                battery=battery_view,
                 hybrid=config.hybrid_inverter,
                 soc_now=soc_init,
             )
@@ -2618,16 +2668,18 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 self.data.plan, self.data.load_order, now, config.time_step_minutes
             )
         end_soc: EndSocDecision | None = None
-        if config.battery.enabled and soc_init is not None:
+        if battery_view.enabled and soc_init is not None:
             load_for_terminal, load_source = self._load_for_terminal(load)
             # The end-of-horizon target must count on the same sun the plan
             # does, or a snowed-in house ends the horizon empty, waiting for
             # a replenishment the scaled forecast never promised.
             pv_expected = pv.scaled(pv_snow_factor) if pv and pv_snow_factor != 1.0 else pv
+            if fleet_mode:
+                pv_expected = _sum_series([pv_expected, *pv_array_series.values()])
             end_soc = decide_end_soc(
                 mode=config.battery.end_soc_mode,
                 soc_init=soc_init,
-                battery=config.battery,
+                battery=battery_view,
                 now=now,
                 horizon_end=horizon_end,
                 step=step,
@@ -2856,6 +2908,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             price_source_end=price_source_end,
             outdoor_temperature=outdoor or None,
             soc_init=soc_init,
+            battery_soc=battery_soc,
+            topology=topology,
+            pv_array_series=pv_array_series,
             soc_final=end_soc.soc if end_soc else None,
             pv_live_w=pv_live_w,
             pv_snow_factor=pv_snow_factor,
@@ -3015,12 +3070,26 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         """
         if not self.config.battery.enabled or not self.config.soc_entity:
             return None
-        state = self.hass.states.get(self.config.soc_entity)
+        return self._read_soc_entity(self.config.soc_entity)
+
+    def _read_battery_socs(self, topology: Topology) -> dict[str, float]:
+        """Each battery's SOC fraction by battery id; a battery without a reading is absent."""
+        socs: dict[str, float] = {}
+        for battery in topology.batteries:
+            if not battery.soc_entity:
+                continue
+            soc = self._read_soc_entity(battery.soc_entity)
+            if soc is not None:
+                socs[battery.id] = soc
+        return socs
+
+    def _read_soc_entity(self, entity_id: str) -> float | None:
+        state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", ""):
             _LOGGER.warning(
                 "Battery SOC entity %s is unavailable; EMHASS will fall back to "
                 "its configured initial SOC",
-                self.config.soc_entity,
+                entity_id,
             )
             return None
         try:
@@ -3028,7 +3097,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         except ValueError:
             _LOGGER.warning(
                 "Battery SOC entity %s has a non-numeric state: %s",
-                self.config.soc_entity,
+                entity_id,
                 state.state,
             )
             return None
