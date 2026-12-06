@@ -37,6 +37,7 @@ from .fleet import (
     PER_BATTERY_WEIGHT_KEYS,
     PRIMARY_PV_ARRAY_ID,
     EmhassTopology,
+    RequestSnapshot,
     Topology,
     TopologyError,
     battery_lists,
@@ -762,6 +763,10 @@ class PayloadResult:
     defaulted_forecast_methods: frozenset[str] = frozenset()
     tank_shortfalls: dict[str, TankShortfall] = field(default_factory=dict)
     """Hot-water tanks (by subentry id) whose floor was lowered to what they can reach."""
+    snapshot: RequestSnapshot | None = None
+    """Id and index maps of a multi-inverter request; None for a single-inverter one.
+
+    The result is bound to this, not to the topology as it stands when EMHASS answers."""
 
 
 def resolve_grid_limit(
@@ -1981,6 +1986,7 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             )
             if name not in effective.profile_overrides
         ),
+        snapshot=RequestSnapshot.from_emhass(fleet[1]) if fleet is not None else None,
     )
 
 

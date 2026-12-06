@@ -538,6 +538,50 @@ class EmhassTopology:
     pv_array_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class RequestSnapshot:
+    """The id and index maps one multi-inverter request was sent with.
+
+    EMHASS numbers its result columns by position (``P_batt_0``, ``P_PV_2``), so
+    a result is only meaningful against the maps its own request carried, never
+    the topology as it stands when the answer arrives. Equality is the check
+    that a plan still belongs to the current topology: it holds only if every
+    battery, inverter and PV array id and every index map is unchanged, so a
+    battery swapped for another one at the same position does not match.
+    """
+
+    inverter_ids: tuple[str, ...]
+    battery_ids: tuple[str, ...]
+    pv_array_ids: tuple[str, ...]
+    battery_inverter_index: tuple[int, ...]
+    pv_plant_inverter_index: tuple[int, ...]
+
+    @classmethod
+    def from_emhass(cls, emhass: EmhassTopology) -> RequestSnapshot:
+        return cls(
+            inverter_ids=emhass.inverter_ids,
+            battery_ids=emhass.battery_ids,
+            pv_array_ids=emhass.pv_array_ids,
+            battery_inverter_index=emhass.battery_inverter_index,
+            pv_plant_inverter_index=emhass.pv_plant_inverter_index,
+        )
+
+    @property
+    def pv_inverter_indices(self) -> tuple[int, ...]:
+        """Indices of the inverters that carry PV, which EMHASS names ``P_PV_{i}`` by."""
+        return tuple(sorted(set(self.pv_plant_inverter_index)))
+
+
+def request_snapshot(topology: Topology) -> RequestSnapshot | None:
+    """The snapshot a request for ``topology`` would carry, ``None`` below two inverters.
+
+    Raises :class:`TopologyError` for a multi-inverter topology that is invalid.
+    """
+    if len(topology.inverters) <= 1:
+        return None
+    return RequestSnapshot.from_emhass(derive_emhass_topology(topology))
+
+
 def build_topology(
     options: Mapping[str, Any] | None,
     *,

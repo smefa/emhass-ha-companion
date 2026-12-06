@@ -24,9 +24,20 @@ from custom_components.emhass_companion.api import (
     EmhassBusyError,
     EmhassClient,
     EmhassConnectionError,
+    EmhassPlanError,
     summarise_error_body,
 )
 from custom_components.emhass_companion.config_flow import _async_validate_connection
+from custom_components.emhass_companion.fleet import RequestSnapshot
+from tests.fleet_plan_data import fleet_last_run, fleet_plan_response
+
+FLEET_SNAPSHOT = RequestSnapshot(
+    inverter_ids=("inverter_0", "inverter_1", "inverter_2"),
+    battery_ids=("battery_0", "battery_1"),
+    pv_array_ids=("pv_array_0",),
+    battery_inverter_index=(0, 1),
+    pv_plant_inverter_index=(2,),
+)
 
 
 def _client() -> EmhassClient:
@@ -487,3 +498,43 @@ async def test_connection_trims_pasted_token():
         client.return_value.async_check_auth = AsyncMock()
         await _async_validate_connection(MagicMock(), "http://emhass:5000", "  test-token\n")
     assert client.call_args.args[2] == "test-token"
+
+
+def _fleet_client(plan: dict, last_run: dict) -> EmhassClient:
+    client = _client()
+    client.async_run_action = AsyncMock(return_value="ok")
+
+    async def request(method, path, **kwargs):
+        return plan if path.endswith("/plan") else last_run
+
+    client._request = request
+    return client
+
+
+async def test_optimize_with_a_snapshot_binds_the_plan_to_it():
+    client = _fleet_client(fleet_plan_response(), fleet_last_run())
+
+    last_run, plan = await client.async_optimize("naive-mpc-optim", {}, snapshot=FLEET_SNAPSHOT)
+
+    assert last_run.ok
+    assert plan.snapshot == FLEET_SNAPSHOT
+    assert plan.rows[0].fleet.battery_power_w == {"battery_0": 100.0, "battery_1": 200.0}
+
+
+async def test_optimize_with_a_snapshot_refuses_a_mismatched_plan():
+    client = _fleet_client(fleet_plan_response(batteries=3), fleet_last_run())
+
+    with pytest.raises(EmhassPlanError, match="not published"):
+        await client.async_optimize("naive-mpc-optim", {}, snapshot=FLEET_SNAPSHOT)
+
+
+async def test_infeasible_run_is_not_parsed_against_the_snapshot():
+    # An infeasible solve may leave a plan without the fleet columns; the
+    # caller replaces it, so it must not turn the infeasible run into an error.
+    plan = fleet_plan_response(batteries=1)
+    client = _fleet_client(plan, fleet_last_run(infeasible=True))
+
+    last_run, parsed = await client.async_optimize("naive-mpc-optim", {}, snapshot=FLEET_SNAPSHOT)
+
+    assert last_run.infeasible is True
+    assert parsed.snapshot is None
