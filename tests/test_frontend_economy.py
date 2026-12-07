@@ -93,3 +93,47 @@ def test_monthly_bars_carry_hover_values() -> None:
     ]
     # A sub-cent cost reads 0.00, never "-0.00".
     assert result["zeroTips"] == ["Nov 2026 balance: 0.00", "Nov 2026 savings: 0.00"]
+
+
+_FLEET_SCRIPT = r"""
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+const fn = src.match(/function renderFleet[\s\S]*?\n}\n/)[0];
+const rows = [];
+const valueBox = (parent, name) => {
+  const box = { name, set(text) { this.text = text; } };
+  rows.push(box);
+  return box;
+};
+const formatEnergy = (kwh) => `${kwh.toFixed(1)} kWh`;
+const renderFleet = new Function("valueBox", "formatEnergy", fn + "; return renderFleet;")(valueBox, formatEnergy);
+const ui = { fleetSection: { style: {} }, fleetRows: { style: {}, textContent: "x" } };
+const batteries = JSON.parse(process.argv[2]);
+renderFleet(ui, batteries);
+console.log(JSON.stringify({ shown: ui.fleetRows.style.display === "", rows }));
+"""
+
+
+@pytest.mark.parametrize(
+    ("batteries", "shown"),
+    [
+        ([{"id": "battery_0", "name": "House", "charged_kwh": 1.5, "discharged_kwh": 0.5}], False),
+        (
+            [
+                {"id": "battery_0", "name": "House", "charged_kwh": 1.5, "discharged_kwh": 0.5},
+                {"id": "spa2", "name": "Garage", "charged_kwh": 2, "discharged_kwh": 1},
+            ],
+            True,
+        ),
+    ],
+)
+def test_per_battery_rows_only_show_with_two_batteries(batteries: list[dict], shown: bool) -> None:
+    out = subprocess.run(
+        ["node", "-e", _FLEET_SCRIPT, str(CARD), json.dumps(batteries)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    result = json.loads(out)
+    assert result["shown"] is shown
+    assert [row["name"] for row in result["rows"]] == (["House", "Garage"] if shown else [])

@@ -425,7 +425,7 @@ def convert_power(
         # best; clamping keeps a plan that overshoots from failing outright.
         value = max(-span, min(span, value))
 
-    step = float(control["round_to"])
+    step = float(profile.control_for(options)["round_to"])
     if step > 0 and capped:
         # The epsilon keeps 2500.0000001 W on a 100 W step from flooring to
         # 2400 -- float noise from the unit conversion, not real headroom.
@@ -459,7 +459,7 @@ def convert_curtail_power(
         magnitude = magnitude / rated * span
         magnitude = max(0.0, min(span, magnitude))
 
-    step = float(control["round_to"])
+    step = float(profile.control_for(options)["round_to"])
     if step > 0:
         magnitude = round(magnitude / step) * step
     return int(magnitude) if step >= 1 and magnitude == int(magnitude) else magnitude

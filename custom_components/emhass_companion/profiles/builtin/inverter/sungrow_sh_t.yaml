@@ -136,12 +136,29 @@ options:
 
   export_limit_switch:
     name: Export limit switch
-    description: Arms the export power limit set below. Part of the same Modbus package as the fields above.
+    description: Arms the export power limit set below. Part of the same Modbus package as the fields above. Pick a switch (mkaiser package) or a select (ha-modbus-manager's select.export_power_limit_mode).
     suggest:
       - switch.export_power_limit
+      - select.export_power_limit_mode
     selector:
       entity:
-        domain: switch
+        domain: [switch, select]
+
+  export_limit_enabled:
+    advanced: true
+    name: Export limit — enabled option name
+    description: Only used when the export limit entity is a select.
+    default: Enabled
+    selector:
+      text: {}
+
+  export_limit_disabled:
+    advanced: true
+    name: Export limit — disabled option name
+    description: Only used when the export limit entity is a select.
+    default: Disabled
+    selector:
+      text: {}
 
   export_limit_number:
     name: Export limit power
@@ -217,11 +234,17 @@ actions:
 
   curtail:
     - service: switch.turn_on
-      target: { entity_id: "{{ options.export_limit_switch }}" }
+      target: { entity_id: "{{ options.export_limit_switch if options.export_limit_switch.startswith('switch.') else '' }}" }
+    - service: select.select_option
+      target: { entity_id: "{{ options.export_limit_switch if options.export_limit_switch.startswith('select.') else '' }}" }
+      data: { option: "{{ options.export_limit_enabled | default('Enabled') }}" }
     - service: number.set_value
       target: { entity_id: "{{ options.export_limit_number }}" }
       data: { value: "{{ curtail_w }}" }
 
   uncurtail:
     - service: switch.turn_off
-      target: { entity_id: "{{ options.export_limit_switch }}" }
+      target: { entity_id: "{{ options.export_limit_switch if options.export_limit_switch.startswith('switch.') else '' }}" }
+    - service: select.select_option
+      target: { entity_id: "{{ options.export_limit_switch if options.export_limit_switch.startswith('select.') else '' }}" }
+      data: { option: "{{ options.export_limit_disabled | default('Disabled') }}" }
