@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.yaml import load_yaml
 
 from custom_components.emhass_companion.profiles import BUILTIN_ROOT, Profile, render_action
+from custom_components.emhass_companion.profiles.engine import step_is_skipped
 from custom_components.emhass_companion.profiles.schema import validate_document
 
 OPTIONS = {
@@ -45,7 +46,7 @@ def _profile() -> Profile:
 
 
 def _by_entity(steps: list[dict]) -> dict[str, dict]:
-    return {step["target"]["entity_id"]: step for step in steps}
+    return {step["target"]["entity_id"]: step for step in steps if not step_is_skipped(step)}
 
 
 def test_idle_sets_ems_mode_to_forced(hass: HomeAssistant) -> None:
@@ -79,9 +80,32 @@ def test_uncurtail_turns_the_switch_off_and_nothing_else(hass: HomeAssistant) ->
     releases the limit this profile itself set, matching what the reference
     automation this profile replaces did."""
     steps = render_action(hass, _profile(), OPTIONS, "uncurtail", curtail_w=0)
-    assert steps == [
+    sent = [step for step in steps if not step_is_skipped(step)]
+    assert sent == [
         {"service": "switch.turn_off", "target": {"entity_id": OPTIONS["export_limit_switch"]}}
     ]
+
+
+def test_export_limit_select_is_driven_with_option_names(hass: HomeAssistant) -> None:
+    """ha-modbus-manager exposes the limit as select.export_power_limit_mode."""
+    options = {**OPTIONS, "export_limit_switch": "select.export_power_limit_mode"}
+    sent = [
+        step
+        for step in render_action(hass, _profile(), options, "curtail", curtail_w=1500)
+        if not step_is_skipped(step)
+    ]
+    assert sent[0] == {
+        "service": "select.select_option",
+        "target": {"entity_id": "select.export_power_limit_mode"},
+        "data": {"option": "Enabled"},
+    }
+    sent = [
+        step
+        for step in render_action(hass, _profile(), options, "uncurtail", curtail_w=0)
+        if not step_is_skipped(step)
+    ]
+    assert [step["service"] for step in sent] == ["select.select_option"]
+    assert sent[0]["data"] == {"option": "Disabled"}
 
 
 def test_profile_defines_the_full_capability_set(hass: HomeAssistant) -> None:
