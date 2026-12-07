@@ -1,0 +1,174 @@
+name: Growatt SPA 3000-6000TL-BL (Growatt Modbus TCP)
+kind: inverter
+version: 2
+
+brand: Growatt
+
+models:
+  - SPA3000TL-BL
+  - SPA4000TL-BL
+  - SPA5000TL-BL
+  - SPA6000TL-BL
+
+requires: Growatt Modbus TCP (HACS, 0xAHA/Growatt_ModbusTCP, domain growatt_modbus) with the SPA profile — not the cloud growatt_server integration
+
+docs: https://github.com/0xAHA/Growatt_ModbusTCP
+
+untested: true
+
+description: >-
+  Growatt SPA AC-coupled battery inverters over local Modbus TCP, one entry
+  per inverter.
+
+notes: >-
+  Entity names come from a real SPA3000TL-BL install (two inverters, 13 kWh
+  house battery): the controls are named "<device> Direct Battery Work Mode
+  Priority", "... AC Charge Power Rate", "... Discharge Power Rate" and
+  "... AC Charge Enable", so the entity ids carry your device name (for
+  example select.spa1_direct_battery_priority_mode). Pick the entities your
+  own install created. Battery First charging at about 2.8 kW is confirmed by
+  the integration developer; Grid First is untested. Mode select
+  "Priority Mode" (register 1044: Load First, Battery First, Grid First);
+  number "Charge Power Rate" (1090) and "Discharge Power Rate" (1070), both
+  0-100 % of the rated power; select "AC Charge Enable" (1092: Disabled,
+  Enabled). Nothing here sets a watt figure: the rates are a percent of the
+  inverter's rating, which is why "Rated power" below must match the unit
+  (3000 for an SPA3000TL-BL). Battery First charges at the charge rate and
+  Grid First discharges at the discharge rate, each until its stop SOC
+  (Charge Stop SOC, Discharge Stop SOC), which this profile never writes: set
+  them to your battery's limits. There is no hold: a phase guard cut to zero,
+  or an idle step in the plan, hands the battery to Load First like
+  self-consumption. Treat the priority mode, power rates and AC charge enable as persistent
+  EEPROM writes (Growatt's guidance is 5-10 writes a day to the priority
+  setting). The integration skips a write when the value is unchanged, but not
+  when it changes, so this profile spaces writes at least five minutes apart
+  and holds the rate to a 150 W deadband. Several SPA inverters
+  need one Companion inverter each, every one with its own entities.
+
+control:
+  archetype: mode_and_magnitude
+  power_unit: percent_of_rated
+  rated_power_w: "{{ options.rated_power_w }}"
+  signed: false
+  invert_sign: false
+  charge_boost: 1.0
+  round_to: 1
+  lifetime: persistent
+  duration_min: 30
+  deadband_w: 150
+  min_write_interval_s: 300
+  restore_required: true
+
+options:
+  priority_select:
+    name: Priority mode
+    description: The Priority Mode select (Load First, Battery First, Grid First).
+    suggest:
+      - select.spa1_direct_battery_priority_mode
+      - select.growatt_priority_mode
+      - select.priority_mode
+    selector:
+      entity:
+        domain: select
+
+  charge_rate_number:
+    name: Charge power rate
+    description: Battery charge power rate, percent of rated power.
+    suggest:
+      - number.spa1_direct_battery_charge_power_rate
+      - number.growatt_charge_power_rate
+      - number.charge_power_rate
+    selector:
+      entity:
+        domain: number
+
+  discharge_rate_number:
+    name: Discharge power rate
+    description: Battery discharge power rate, percent of rated power.
+    suggest:
+      - number.spa1_direct_battery_discharge_power_rate
+      - number.growatt_discharge_power_rate
+      - number.discharge_power_rate
+    selector:
+      entity:
+        domain: number
+
+  ac_charge_select:
+    name: AC charge enable
+    description: Allows charging the battery from the grid. Set Enabled by forced charging.
+    suggest:
+      - select.spa1_direct_battery_ac_charge_enable
+      - select.growatt_ac_charge_enable
+      - select.ac_charge_enable
+    selector:
+      entity:
+        domain: select
+
+  rated_power_w:
+    name: Rated power
+    description: The inverter's rated AC power in watts. Both rates are a percent of it.
+    default: 3000
+    selector:
+      number:
+        min: 1000
+        max: 10000
+        step: 100
+        unit_of_measurement: W
+        mode: box
+
+  load_first_option:
+    advanced: true
+    name: Load First option name
+    default: Load First
+    selector:
+      text: {}
+
+  battery_first_option:
+    advanced: true
+    name: Battery First option name
+    default: Battery First
+    selector:
+      text: {}
+
+  grid_first_option:
+    advanced: true
+    name: Grid First option name
+    default: Grid First
+    selector:
+      text: {}
+
+  ac_charge_enabled_option:
+    advanced: true
+    name: AC charge enabled option name
+    default: Enabled
+    selector:
+      text: {}
+
+sensors:
+  battery_soc: sensor.growatt_battery_soc
+  battery_power: sensor.growatt_battery_power
+
+actions:
+  force_charge:
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_rate_number }}" }
+      data: { value: "{{ power }}" }
+    - service: select.select_option
+      target: { entity_id: "{{ options.ac_charge_select }}" }
+      data: { option: "{{ options.ac_charge_enabled_option }}" }
+    - service: select.select_option
+      target: { entity_id: "{{ options.priority_select }}" }
+      data: { option: "{{ options.battery_first_option }}" }
+
+  force_discharge:
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_rate_number }}" }
+      data: { value: "{{ power }}" }
+    - service: select.select_option
+      target: { entity_id: "{{ options.priority_select }}" }
+      data: { option: "{{ options.grid_first_option }}" }
+
+  self_consume:
+    - service: select.select_option
+      target: { entity_id: "{{ options.priority_select }}" }
+      data: { option: "{{ options.load_first_option }}" }
