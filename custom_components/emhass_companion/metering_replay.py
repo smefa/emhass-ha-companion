@@ -43,8 +43,7 @@ def _scratch_meters(seeds: dict[str, GapSeed]) -> MeterSpec:
     """
     spec = MeterSpec()
     for name, seed in seeds.items():
-        setattr(
-            spec,
+        spec.set_meter(
             name,
             Meter.seeded(
                 seed.entity_id,
@@ -170,9 +169,9 @@ async def async_prepare_gap(
         scratch = _scratch_meters(pending.seeds)
         _walk(fetched, scratch, lambda _when: None, Ledger())
         for name in pending.seeds:
-            meter = getattr(meters, name)
+            meter = meters.get_meter(name)
             meter.resume_counter(
-                getattr(scratch, name), closing[meter.entity_id], now=pending.window_end
+                scratch.get_meter(name), closing[meter.entity_id], now=pending.window_end
             )
     return replace(pending, prepared=True, history=fetched)
 

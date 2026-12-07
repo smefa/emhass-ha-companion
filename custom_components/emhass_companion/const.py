@@ -7,6 +7,9 @@ from typing import Final
 
 DOMAIN: Final = "emhass_companion"
 
+# Fired on every inverter write attempt; see docs/inverter_control.md.
+EVENT_INVERTER_WRITE: Final = f"{DOMAIN}_inverter_write"
+
 # Community invite shown in the inverter step. Strings may not hold URLs (hassfest),
 # so the link reaches the text through a description placeholder.
 DISCORD_INVITE_URL: Final = "https://discord.gg/ugDwJwynC5"
@@ -196,6 +199,11 @@ CONF_INVERTER_AC_OUTPUT_MAX: Final = "inverter_ac_output_max_w"
 CONF_INVERTER_AC_INPUT_MAX: Final = "inverter_ac_input_max_w"
 CONF_INVERTER_EFFICIENCY_DC_AC: Final = "inverter_efficiency_dc_ac"
 CONF_INVERTER_EFFICIENCY_AC_DC: Final = "inverter_efficiency_ac_dc"
+# Which phase(s) of the main fuse an inverter's AC side sits on. Only asked on
+# multi-inverter sites, where the phase guard needs it to arbitrate between them.
+CONF_INVERTER_PHASE: Final = "inverter_phase"
+INVERTER_PHASE_ALL: Final = "all"
+INVERTER_PHASES: Final = ("l1", "l2", "l3", INVERTER_PHASE_ALL)
 
 CONF_GRID_IMPORT_MAX: Final = "grid_import_max_w"
 CONF_GRID_EXPORT_MAX: Final = "grid_export_max_w"
@@ -484,6 +492,9 @@ DEFAULT_BATTERY_DYNAMIC_MIN: Final = -0.9
 # is. 0.97 is typical of a modern hybrid in both directions; assuming no loss
 # makes the plan expect more out of every charge than the hardware delivers.
 DEFAULT_INVERTER_EFFICIENCY: Final = 0.97
+# New AC-coupled battery inverters start lossy each way: EMHASS warns that a
+# lossless DC-AC plus AC-DC pair across units can cycle energy for free.
+DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY: Final = 0.95
 DEFAULT_GRID_IMPORT_MAX: Final = 9000
 DEFAULT_GRID_EXPORT_MAX: Final = 9000
 
@@ -512,7 +523,7 @@ PHASE_VOLTAGE_TOLERANCE: Final = 0.2
 # The plan's import limit is the lowest the phases allowed over this window,
 # not the reading at the instant of the solve -- a dishwasher between heating
 # cycles otherwise hands the plan its whole fuse. See phase_guard.SlidingMin.
-DEFAULT_PHASE_LIMIT_WINDOW_MIN: Final = 30
+DEFAULT_PHASE_LIMIT_WINDOW_MIN: Final = 10
 # The executor's charge cap is the lowest of this window: it drops at once,
 # and comes back up only after the phases have stayed clear this long, so a
 # heater cycling on and off does not drag the inverter up and down with it.
@@ -529,6 +540,21 @@ PHASE_GUARD_RECHECK_S: Final = 10
 # the last PHASE_GUARD_SKEW_S. Set it above the gap between a meter's first and
 # last phase; a real overload outlasts it, and a fuse takes minutes.
 PHASE_GUARD_SKEW_S: Final = 10
+# Fleet control needs fresh telemetry: a phase or battery power sensor that has
+# not reported for this long is treated as missing, because arbitrating several
+# inverters against a reading minutes old is guessing.
+PHASE_GUARD_FLEET_STALE_S: Final = 120
+# The battery sensor usually updates more slowly than the phase meter (a
+# Modbus poll every 10-30 s against a P1 meter every few seconds). After a write
+# that raises the charge, the meter already carries the new charge while the
+# battery sensor still shows the old one, and the difference reads as house
+# load: the guard cuts the raise it just made (the 2026-12-04 sawtooth). So a
+# battery reading reported before PHASE_GUARD_COMMAND_SETTLE_S after a write
+# counts as no lower than the written command, for at most
+# PHASE_GUARD_COMMAND_TRUST_S. Never lower: a cut still waits for the measured
+# drop, as before.
+PHASE_GUARD_COMMAND_SETTLE_S: Final = 5
+PHASE_GUARD_COMMAND_TRUST_S: Final = 30
 # Below this, a capped charge is not worth commanding: the battery is held at
 # 0 W instead. Never handed to self-consumption -- on a hybrid that lets the
 # battery cover the house, so it would feed whatever is overloading the phase
@@ -606,6 +632,8 @@ MODE_IDLE: Final = "idle"
 
 # What the optimiser can decide, and therefore what a profile has to implement
 # and what the battery_action sensor can report.
+# Reported when the batteries of a multi-inverter site are doing different things.
+ACTION_MIXED: Final = "mixed"
 BATTERY_ACTIONS: Final = (
     MODE_SELF_CONSUME,
     MODE_FORCE_CHARGE,
@@ -943,6 +971,23 @@ MIN_EMHASS_VERSION_SOC_FINAL_REWARD: Final = "0.18.5"
 # EMHASS's topology of heat sources and stores (``optim_conf.heat_topology``).
 # Its ``extend_deferrable_loads`` flag, which appends the topology's loads after
 # the ones the Companion sends instead of replacing them, first shipped in 0.18.5.
+# Multi-battery / multi-inverter beta (hidden Advanced toggle). One "Inverter"
+# subentry per extra physical inverter; indexes are derived, never typed. The
+# subentries stay in effect when the toggle is switched off again, which only
+# hides the "Add" button.
+SUBENTRY_TYPE_INVERTER: Final = "inverter"
+CONF_FLEET_ENABLED: Final = "fleet_enabled"
+CONF_HAS_BATTERY: Final = "has_battery"
+CONF_HAS_SOLAR: Final = "has_solar"
+CONF_USE_PRIMARY_PV: Final = "use_primary_pv"
+CONF_INVERTER_NAME: Final = "name"
+# Sub-blobs inside an Inverter subentry's data.
+CONF_FLEET_BATTERY: Final = "battery"
+CONF_FLEET_PV: Final = "pv"
+CONF_FLEET_LIMITS: Final = "limits"
+CONF_FLEET_CONTROL: Final = "control"
+MIN_EMHASS_VERSION_FLEET: Final = "0.19.0"
+
 EMHASS_CONF_HEAT_TOPOLOGY: Final = "heat_topology"
 MIN_EMHASS_VERSION_HEAT_TOPOLOGY_EXTEND: Final = "0.18.5"
 
@@ -960,6 +1005,16 @@ MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE: Final = "0.19.0"
 # shipped in (PR #1397). Below this a configured battery reserve is stored
 # but omitted from MPC payloads with a warning.
 MIN_EMHASS_VERSION_SOC_FLOOR: Final = "0.19.0"
+
+# The EMHASS release that accepts ``number_of_inverters`` above 1 with the
+# per-inverter index lists and the nested ``pv_power_forecast`` (EMHASS #1150).
+# Fleet payloads below it are refused; single-inverter installs are unaffected.
+MIN_EMHASS_VERSION_FLEET: Final = "0.19.0"
+
+# EMHASS's cap on deferrable loads plus the batteries in use, times the time steps
+# of one solve (``MAX_LOAD_STEPS`` in its docs-master ``utils``). A request over it
+# is refused, so the Companion checks it first and explains.
+MAX_EMHASS_LOAD_STEPS: Final = 100_000
 
 # --- Cost and savings ---------------------------------------------------------
 #
@@ -1131,6 +1186,9 @@ CONTROL_LIFETIMES: Final = (LIFETIME_PERSISTENT, LIFETIME_EXPIRES, LIFETIME_WATC
 COMMAND_REFRESH_FRACTION: Final = 0.5
 DEFAULT_COMMAND_DURATION_MIN: Final = 30
 
+# Control keys a profile may expose as same-named options for the user to tune.
+USER_TUNABLE_CONTROL: Final = ("deadband_w", "min_write_interval_s", "round_to")
+
 # Applied to every version 1 inverter profile, and as the floor under a version 2
 # `control:` block. These values describe what the executor did before this
 # block existed, so an unmigrated profile behaves exactly as it always did.
@@ -1146,6 +1204,7 @@ DEFAULT_CONTROL: Final = {
     "deadband_w": DEFAULT_POWER_DEADBAND_W,
     "min_write_interval_s": 0,
     "restore_required": True,
+    "restore_may_be_empty": False,
     "curtail_mode": CURTAIL_MODE_EXPORT_LIMIT,
     "curtail_unit": POWER_UNIT_W,
 }
@@ -1226,6 +1285,12 @@ ISSUE_PV_TAIL_SHORT: Final = "pv_tail_short"
 # from the sensor's own recorded history meanwhile. Clears once an auto- or
 # button-triggered fit against that sensor succeeds.
 ISSUE_ML_FORECASTER_NOT_READY: Final = "ml_forecaster_not_ready"
+# EMHASS refused its own (trained) mlforecaster because the load sensor was
+# unavailable/unknown somewhere in the window the model reads, rather than
+# interpolate over it. Runs carry the integration's own load series meanwhile.
+# Clears on the next run EMHASS forecasts by itself, or when the profile no
+# longer asks for mlforecaster.
+ISSUE_ML_HISTORY_GAP: Final = "ml_history_gap"
 # One or more loads still point their control entity at a script, from when the
 # form accepted one. The load is left uncontrolled until the user picks a
 # switch, which is better than firing the script over and over; see
