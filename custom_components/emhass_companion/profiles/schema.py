@@ -317,6 +317,7 @@ def _validate_network(document: dict[str, Any]) -> dict[str, Any]:
         raise vol.Invalid("Define either 'demand_charge' or 'demand_charges', not both")
     if not (
         document.get("energy_bands")
+        or document.get("energy_bands_template")
         or singular
         or plural
         or document.get("capacity_limit")
@@ -324,6 +325,7 @@ def _validate_network(document: dict[str, Any]) -> dict[str, Any]:
     ):
         raise vol.Invalid(
             "'network' profile must define at least one of 'energy_bands', "
+            "'energy_bands_template', "
             "'demand_charge', 'demand_charges', 'flat_demand_charge' or "
             "'capacity_limit'; it currently "
             "contributes nothing"
@@ -408,6 +410,7 @@ PROFILE_SCHEMA = vol.All(
             vol.Optional("energy_bands", default=[]): _empty_list_block(
                 vol.All(cv.ensure_list, [dict])
             ),
+            vol.Optional("energy_bands_template"): cv.string,
             vol.Optional("demand_charge", default={}): _empty_block(dict),
             vol.Optional("demand_charges", default=[]): _empty_list_block(
                 vol.All(cv.ensure_list, [dict])
@@ -533,6 +536,10 @@ class Profile:
     @property
     def energy_bands(self) -> list[dict[str, Any]]:
         return self.document.get("energy_bands", [])
+
+    @property
+    def energy_bands_template(self) -> str | None:
+        return self.document.get("energy_bands_template")
 
     @property
     def demand_charge(self) -> dict[str, Any]:

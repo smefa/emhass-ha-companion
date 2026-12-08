@@ -1,0 +1,63 @@
+name: Germany §14a EnWG Module 3 (manual)
+kind: network
+version: 1
+description: >-
+  Enter the low, standard and high grid fees, then add as many daily time
+  periods as your operator uses and choose the quarters each period applies.
+notes: >-
+  Enter rates in ct/kWh using the same tax basis as your price forecast. For
+  example, if the forecast includes VAT, use the gross grid-fee rates. Times
+  are local wall-clock time; the optimisation time step determines how
+  precisely a boundary can be represented. Check the operator's current price
+  sheet when rates or schedules change. Overlapping periods use the first
+  configured period.
+
+detect:
+  always: true
+
+options:
+  low_price_ct:
+    name: Low grid fee (ct/kWh)
+    description: Module 3 Niedertarif.
+    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
+  standard_price_ct:
+    name: Standard grid fee (ct/kWh)
+    description: Module 3 Standardtarif; applies outside the configured periods.
+    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
+  high_price_ct:
+    name: High grid fee (ct/kWh)
+    description: Module 3 Hochtarif.
+    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
+
+energy_bands:
+  - name: standard
+    buy:
+      adder: "{{ options.standard_price_ct / 100 }}"
+
+energy_bands_template: >-
+  {% set bands = namespace(value=[]) %}
+  {% for period in options.get('periods', []) %}
+    {% set price = options.low_price_ct if period.level == 'low' else options.high_price_ct %}
+    {% if period.start > period.end %}
+      {% set bands.value = bands.value + [{
+        'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
+        'months': period.months,
+        'hours': period.start ~ '-00:00:00',
+        'buy': {'adder': (price | float) / 100}
+      }, {
+        'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
+        'months': period.months,
+        'previous_months': period.months,
+        'hours': '00:00:00-' ~ period.end,
+        'buy': {'adder': (price | float) / 100}
+      }] %}
+    {% else %}
+      {% set bands.value = bands.value + [{
+        'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
+        'months': period.months,
+        'hours': period.start ~ '-' ~ period.end,
+        'buy': {'adder': (price | float) / 100}
+      }] %}
+    {% endif %}
+  {% endfor %}
+  {{ bands.value }}

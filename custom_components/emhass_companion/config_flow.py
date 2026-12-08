@@ -4012,6 +4012,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         options = dict(self.config_entry.options)
         profile = self._network_profiles[self._network_key]
 
+        if self._network_key == "network/germany_14a_modul_3":
+            return await self.async_step_network_modul3_options()
+
         user_input = _flatten_sections(user_input) if user_input is not None else None
         if user_input is not None or not profile.options:
             options[CONF_NETWORK] = {
@@ -4033,6 +4036,140 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 "profile": profile.name,
                 "notes": _network_notes(profile, options),
             },
+        )
+
+    async def async_step_network_modul3_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect the three rates and how many time periods to configure."""
+        network = self.config_entry.options.get(CONF_NETWORK) or {}
+        stored = network.get(CONF_PROFILE_OPTIONS) or {}
+        if network.get(CONF_PROFILE) != self._network_key:
+            stored = {}
+        self._network_modul3_existing_periods = stored.get("periods") or []
+
+        profile = self._network_profiles[self._network_key]
+        schema = profile.selector_schema(hass=self.hass)
+        schema[
+            vol.Required("period_count", default=max(1, len(self._network_modul3_existing_periods)))
+        ] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=1, max=12, step=1, mode="box")
+        )
+        data_schema = self.add_suggested_values_to_schema(vol.Schema(schema), stored)
+
+        if user_input is not None:
+            data = _flatten_sections(user_input)
+            self._network_modul3_count = int(data.pop("period_count"))
+            self._network_modul3_options = data
+            self._network_modul3_periods: list[dict[str, Any]] = []
+            return await self.async_step_network_modul3_period()
+
+        return self.async_show_form(
+            step_id="network_modul3_options",
+            data_schema=data_schema,
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _network_notes(profile, self.config_entry.options),
+            },
+        )
+
+    async def async_step_network_modul3_period(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect one repeatable low/high time window and its active quarters."""
+        index = len(self._network_modul3_periods)
+        existing = self._network_modul3_existing_periods
+        defaults = existing[index] if index < len(existing) else {}
+        schema: dict[Any, Any] = {
+            vol.Required("level", default=defaults.get("level", "low")): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="low", label="Low"),
+                        selector.SelectOptionDict(value="high", label="High"),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required("start", default=defaults["start"])
+            if "start" in defaults
+            else vol.Required("start"): selector.TimeSelector(),
+            vol.Required("end", default=defaults["end"])
+            if "end" in defaults
+            else vol.Required("end"): selector.TimeSelector(),
+        }
+        quarter_options = [
+            selector.SelectOptionDict(value=str(quarter), label=f"Q{quarter} (months {months})")
+            for quarter, months in ((1, "Jan-Mar"), (2, "Apr-Jun"), (3, "Jul-Sep"), (4, "Oct-Dec"))
+        ]
+        quarter_key = (
+            vol.Required("quarters", default=defaults["quarters"])
+            if "quarters" in defaults
+            else vol.Required("quarters", default=["1", "2", "3", "4"])
+            if index == 0
+            else vol.Required("quarters")
+        )
+        schema[quarter_key] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=quarter_options, multiple=True, mode="list")
+        )
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            start = dt_util.parse_time(str(user_input.get("start", "")))
+            end = dt_util.parse_time(str(user_input.get("end", "")))
+            quarters = user_input.get("quarters") or []
+            if start is None or end is None or start == end or not quarters:
+                errors["base"] = "invalid_modul3_period"
+            else:
+                months_by_quarter = {
+                    "1": [1, 2, 3],
+                    "2": [4, 5, 6],
+                    "3": [7, 8, 9],
+                    "4": [10, 11, 12],
+                }
+                period_months = sorted(
+                    {
+                        month
+                        for quarter in quarters
+                        for month in months_by_quarter.get(str(quarter), [])
+                    }
+                )
+                if not period_months:
+                    errors["base"] = "invalid_modul3_period"
+                else:
+                    self._network_modul3_periods.append(
+                        {
+                            "level": user_input["level"],
+                            "start": start.isoformat(),
+                            "end": end.isoformat(),
+                            "months": period_months,
+                            "quarters": [str(quarter) for quarter in quarters],
+                        }
+                    )
+                    if len(self._network_modul3_periods) < self._network_modul3_count:
+                        return await self.async_step_network_modul3_period()
+
+                    options = dict(self.config_entry.options)
+                    options[CONF_NETWORK] = {
+                        CONF_PROFILE: self._network_key,
+                        CONF_PROFILE_OPTIONS: {
+                            **self._network_modul3_options,
+                            "periods": self._network_modul3_periods,
+                        },
+                    }
+                    return self.async_create_entry(data=options)
+
+        data_schema = vol.Schema(schema)
+        if user_input is not None:
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
+        return self.async_show_form(
+            step_id="network_modul3_period",
+            data_schema=data_schema,
+            errors=errors,
+            description_placeholders={
+                "period": str(index + 1),
+                "count": str(self._network_modul3_count),
+            },
+            last_step=index + 1 == self._network_modul3_count,
         )
 
     async def async_step_inverter(
