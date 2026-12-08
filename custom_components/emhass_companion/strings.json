@@ -58,7 +58,7 @@
       },
       "tariff": {
         "title": "Buy and sell prices",
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
         "data": {
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
@@ -685,6 +685,7 @@
       "tariff": {
         "title": "Buy and sell prices",
         "data": {
+          "profile": "Price source",
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
           "buy_adder": "Import addition per kWh",
@@ -692,7 +693,7 @@
           "sell_multiplier": "Export multiplier",
           "sell_adder": "Export addition per kWh"
         },
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -966,6 +967,7 @@
       "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
+      "price_profile_required": "Choose a price source.",
       "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",

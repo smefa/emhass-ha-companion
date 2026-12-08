@@ -26,10 +26,10 @@ visiting once you have a thermal load. Both are covered in
 [Inverter control](inverter_control.md) and
 [Thermal loads](thermal_loads.md) rather than here.
 
-The electricity price source is the one thing asked only during initial setup
-— changing which *source* you use means removing and re-adding the
-integration, since it decides which other questions even apply. The solar
-forecast source can be changed from **Configure → Solar forecast**.
+The electricity price source can be changed from **Configure → Buy and sell
+prices**. Choosing a different source opens that source's settings before
+saving; the existing import and export price adjustments stay on the same form.
+The solar forecast source can be changed from **Configure → Solar forecast**.
 
 ## Advanced settings
 
@@ -140,6 +140,18 @@ Export: a fixed feed-in price whatever the spot price does:
 ```jinja
 {{ 0.60 }}
 ```
+
+Export: a fixed feed-in price, but nothing when the spot price is zero or
+negative (common for newer home solar installations):
+
+```jinja
+{{ 0.07 if spot > 0 else 0 }}
+```
+
+Import: a fixed price all day, whatever the spot price does. No template needed:
+set the method to **Linear**, the multiplier to `0` and the addition to your
+all-in price (energy plus network fee). Combined with the export template above,
+this is a fixed import price with a spot-dependent export price.
 
 A template can also read other entities, for example a price your supplier
 publishes as a sensor:

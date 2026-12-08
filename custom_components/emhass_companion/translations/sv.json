@@ -58,7 +58,7 @@
       },
       "tariff": {
         "title": "Köp- och säljpriser",
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**.",
+        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.",
         "data": {
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
@@ -685,6 +685,7 @@
       "tariff": {
         "title": "Köp- och säljpriser",
         "data": {
+          "profile": "Priskälla",
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
           "buy_adder": "Tillägg per kWh vid inköp",
@@ -709,7 +710,7 @@
             }
           }
         },
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**."
+        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel."
       },
       "inverter": {
         "title": "Växelriktarprofil",
@@ -966,6 +967,7 @@
       "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
+      "price_profile_required": "Välj en priskälla.",
       "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",

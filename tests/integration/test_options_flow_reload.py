@@ -26,6 +26,7 @@ from custom_components.emhass_companion.configuration import EmhassConfig
 from custom_components.emhass_companion.const import (
     CONF_HOUSE_LOAD_TOTAL_ENTITY,
     CONF_LOAD,
+    CONF_PRICE,
     CONF_PV,
     DOMAIN,
     NET_HOUSE_LOAD_KEY,
@@ -56,7 +57,21 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
     hass: HomeAssistant,
 ) -> None:
     """Reproduces the reported crash end to end, through the real flow manager."""
-    entry = await _setup_entry(hass)
+    entry = await _setup_entry(
+        hass,
+        {
+            CONF_PRICE: {
+                "profile": "price/fixed",
+                "profile_options": {
+                    "peak_cost": 0.3,
+                    "offpeak_cost": 0.2,
+                    "peak_start": "07:00:00",
+                    "peak_end": "22:00:00",
+                    "sell_price": 0.1,
+                },
+            }
+        },
+    )
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -65,6 +80,7 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            "profile": "price/fixed",
             "buy_mode": "linear",
             "buy_multiplier": 1.25,
             "buy_adder": -0.2,
@@ -76,6 +92,54 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
     )
 
     assert result["type"] == "create_entry"
+
+
+async def test_tariff_options_can_change_the_price_source(hass: HomeAssistant) -> None:
+    entry = await _setup_entry(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    assert result["step_id"] == "tariff"
+    assert str(next(iter(result["data_schema"].schema))) == "profile"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "profile": "price/fixed",
+            "buy_mode": "linear",
+            "buy_multiplier": 1.25,
+            "buy_adder": 0.1,
+            "sell_mode": "linear",
+            "sell_multiplier": 1.0,
+            "sell_adder": 0.0,
+            "advanced": {},
+        },
+    )
+    assert result["step_id"] == "price_options"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"peak_cost": 0.3, "offpeak_cost": 0.2},
+    )
+
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_PRICE] == {
+        "profile": "price/fixed",
+        "profile_options": {
+            "peak_cost": 0.3,
+            "offpeak_cost": 0.2,
+            "peak_start": "07:00:00",
+            "peak_end": "22:00:00",
+            "sell_price": 0,
+        },
+    }
+    assert entry.options["tariff"]["buy"] == {
+        "mode": "linear",
+        "multiplier": 1.25,
+        "adder": 0.1,
+    }
 
 
 async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) -> None:
@@ -403,7 +467,15 @@ async def test_the_load_picker_requires_a_choice(
 async def test_template_mode_without_a_template_is_rejected_with_advanced_open(
     hass: HomeAssistant,
 ) -> None:
-    entry = await _setup_entry(hass)
+    entry = await _setup_entry(
+        hass,
+        {
+            CONF_PRICE: {
+                "profile": "price/fixed",
+                "profile_options": {"peak_cost": 0.3, "offpeak_cost": 0.2},
+            }
+        },
+    )
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -412,6 +484,7 @@ async def test_template_mode_without_a_template_is_rejected_with_advanced_open(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            "profile": "price/fixed",
             "buy_mode": "template",
             "buy_multiplier": 1.0,
             "buy_adder": 0.0,
