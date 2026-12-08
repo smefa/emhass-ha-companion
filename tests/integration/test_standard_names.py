@@ -488,7 +488,5 @@ async def test_advanced_step_stores_the_solver_limits(hass: HomeAssistant) -> No
     result = await flow.async_step_advanced(
         {"lp_solver_timeout": 120, "lp_solver_mip_rel_gap": 0.02}
     )
-    assert result["type"] is FlowResultType.MENU
-    result = await flow.async_step_save()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["solver"] == {"lp_solver_timeout": 120, "lp_solver_mip_rel_gap": 0.02}

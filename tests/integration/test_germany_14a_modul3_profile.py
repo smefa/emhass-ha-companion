@@ -128,8 +128,6 @@ async def test_network_setup_collects_multiple_periods_and_maps_quarters(
         {"level": "high", "start": "15:00:00", "end": "20:00:00", "add_another": False}
     )
 
-    assert result["type"] is FlowResultType.MENU
-    result = await flow.async_step_save()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     saved = result["data"][CONF_NETWORK]
     assert saved[CONF_PROFILE] == PROFILE_KEY
@@ -162,7 +160,6 @@ async def test_network_setup_can_remove_a_saved_period(hass: HomeAssistant) -> N
         {"level": "high", "start": "15:00:00", "end": "20:00:00"}
     )
 
-    result = await flow.async_step_save()
     periods = result["data"][CONF_NETWORK][CONF_PROFILE_OPTIONS]["periods"]
     assert len(periods) == 1
     assert periods[0]["level"] == "high"
@@ -196,30 +193,3 @@ async def test_network_setup_rejects_empty_periods(hass: HomeAssistant) -> None:
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_modul3_period"}
-
-
-async def test_save_is_held_behind_a_menu_and_back_goes_one_page(
-    hass: HomeAssistant,
-) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, data={"url": "http://localhost:5000"}, options={})
-    entry.add_to_hass(hass)
-    flow = EmhassCompanionOptionsFlow()
-    flow.hass = hass
-    flow.handler = entry.entry_id
-    flow._network_key = PROFILE_KEY
-    flow._network_profiles = (await async_load_profiles(hass)).profiles
-
-    await flow.async_step_network_modul3_options()
-    await flow.async_step_network_modul3_options(
-        {"low_price_ct": 1, "standard_price_ct": 2, "high_price_ct": 3, "quarters": ["1"]}
-    )
-    result = await flow.async_step_network_modul3_period(
-        {"level": "low", "start": "00:00:00", "end": "07:00:00"}
-    )
-    assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["save", "back"]
-
-    result = await flow.async_step_back()
-    assert result["step_id"] == "network_modul3_options"
-    saved = await flow.async_step_save()
-    assert saved["type"] is FlowResultType.CREATE_ENTRY
