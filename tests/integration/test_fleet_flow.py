@@ -62,7 +62,9 @@ async def _setup(hass: HomeAssistant, options: dict | None = None, **entry_kwarg
     return entry
 
 
-async def _add_battery_inverter(hass: HomeAssistant, entry, name: str = "Growatt 2") -> dict:
+async def _add_battery_inverter(
+    hass: HomeAssistant, entry, name: str = "Growatt 2", control: dict | None = None
+) -> dict:
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_INVERTER), context={"source": SOURCE_USER}
     )
@@ -82,6 +84,15 @@ async def _add_battery_inverter(hass: HomeAssistant, entry, name: str = "Growatt
             "advanced": {"soc_min": 15, "soc_max": 95, "soc_target": 60},
         },
     )
+    assert result["step_id"] == "control"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"profile": control["profile"]} if control else {}
+    )
+    if control:
+        assert result["step_id"] == "control_options"
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], control["options"]
+        )
     assert result["step_id"] == "limits"
     return await hass.config_entries.subentries.async_configure(
         result["flow_id"],
@@ -160,6 +171,8 @@ async def test_adding_an_inverter_builds_the_topology_and_reloads(hass: HomeAssi
                 "advanced": {},
             },
         )
+        assert flow["step_id"] == "control"
+        flow = await hass.config_entries.subentries.async_configure(flow["flow_id"], {})
         flow = await hass.config_entries.subentries.async_configure(
             flow["flow_id"], {"inverter_ac_output_max_w": 3000, "advanced": {}}
         )
@@ -282,3 +295,65 @@ async def test_the_hybrid_toggle_is_hidden_with_more_than_one_inverter(
         await hass.async_block_till_done(wait_background_tasks=True)
 
         assert "hybrid_inverter" not in await shown_fields()
+
+
+async def test_an_extra_inverter_can_be_given_a_control_profile(hass: HomeAssistant) -> None:
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+        result = await _add_battery_inverter(
+            hass,
+            entry,
+            control={
+                "profile": "inverter/generic_script",
+                "options": {"self_consume_script": "script.growatt_self"},
+            },
+        )
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        extra = build_topology_from_entry(entry).inverters[1]
+        assert extra.control_profile == "inverter/generic_script"
+        assert extra.options_dict()["self_consume_script"] == "script.growatt_self"
+        # Inverter 0 keeps its own (legacy) selection, untouched.
+        assert build_topology_from_entry(entry).inverters[0].control_profile is None
+
+
+async def test_primary_emhass_native_pv_blocks_a_second_inverter(hass: HomeAssistant) -> None:
+    options = {**OPTIONS, CONF_FLEET_ENABLED: True, "pv": {"profile": "pv/emhass_native"}}
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, options)
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER), context={"source": SOURCE_USER}
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "primary_pv_native"
+
+
+async def test_fleet_site_hides_emhass_native_from_the_solar_picker(hass: HomeAssistant) -> None:
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+        await _add_battery_inverter(hass, entry)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            flow["flow_id"], {"next_step_id": "pv"}
+        )
+
+    assert result["step_id"] == "pv"
+    offered = {
+        option["value"]
+        for field in result["data_schema"].schema.values()
+        for option in getattr(field, "config", {}).get("options", [])
+    }
+    assert offered
+    assert "pv/emhass_native" not in offered

@@ -58,6 +58,7 @@ function economyView(hass, hub) {
       battery: isUsable(batteryState) ? num(batteryState) : NaN,
       unit: costState && costState.attributes ? costState.attributes.unit_of_measurement : null,
     },
+    batteries: Array.isArray(savingsAttrs.batteries) ? savingsAttrs.batteries : [],
     batteryDetail: {
       chargePrice: Number(batteryAttrs.average_charge_price),
       dischargePrice: Number(batteryAttrs.average_discharge_price),
@@ -119,6 +120,30 @@ function renderBreakdown(ui, breakdown) {
   ui.legendSolar.title = solarTitle;
   ui.segBattery.title = batteryTitle;
   ui.legendBattery.title = batteryTitle;
+}
+
+/** One box per battery, charged and discharged today. Hidden below two batteries. */
+function renderFleet(ui, batteries) {
+  const show = batteries.length >= 2;
+  ui.fleetSection.style.display = show ? "" : "none";
+  ui.fleetRows.style.display = show ? "" : "none";
+  const key = JSON.stringify(batteries);
+  if (ui.fleetKey === key) return;
+  ui.fleetKey = key;
+  ui.fleetRows.textContent = "";
+  if (!show) return;
+  for (const battery of batteries) {
+    const box = valueBox(
+      ui.fleetRows,
+      battery.name || battery.id,
+      "Energy this battery took in and gave out today.",
+    );
+    const charged = Number(battery.charged_kwh);
+    const discharged = Number(battery.discharged_kwh);
+    box.set(
+      `↑ ${Number.isFinite(charged) ? formatEnergy(charged) : "–"} · ↓ ${Number.isFinite(discharged) ? formatEnergy(discharged) : "–"}`,
+    );
+  }
 }
 
 /* -------------------------------------------------------------- hourly bars */
@@ -502,6 +527,11 @@ class EmhassEconomyCard extends LiveCard {
         "Self-sufficiency",
         "Share of today's house load met without importing from the grid.",
       );
+      // Only filled on a site with two or more batteries.
+      ui.fleetSection = tag("div", "section", pad, "Per battery today");
+      ui.fleetRows = tag("div", "stats", pad);
+      ui.fleetSection.style.display = "none";
+      ui.fleetRows.style.display = "none";
     }
 
     if (layout.checking) {
@@ -592,6 +622,7 @@ class EmhassEconomyCard extends LiveCard {
       );
       ui.lossBox.set(Number.isFinite(detail.roundTripLoss) ? formatEnergy(detail.roundTripLoss) : "–");
       ui.selfSuffBox.set(Number.isFinite(detail.selfSufficiency) ? `${detail.selfSufficiency.toFixed(1)}%` : "–");
+      renderFleet(ui, view.batteries);
     }
 
     if (layout.checking) {

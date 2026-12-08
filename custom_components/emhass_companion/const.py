@@ -7,6 +7,9 @@ from typing import Final
 
 DOMAIN: Final = "emhass_companion"
 
+# Fired on every inverter write attempt; see docs/inverter_control.md.
+EVENT_INVERTER_WRITE: Final = f"{DOMAIN}_inverter_write"
+
 # Community invite shown in the inverter step. Strings may not hold URLs (hassfest),
 # so the link reaches the text through a description placeholder.
 DISCORD_INVITE_URL: Final = "https://discord.gg/ugDwJwynC5"
@@ -196,6 +199,11 @@ CONF_INVERTER_AC_OUTPUT_MAX: Final = "inverter_ac_output_max_w"
 CONF_INVERTER_AC_INPUT_MAX: Final = "inverter_ac_input_max_w"
 CONF_INVERTER_EFFICIENCY_DC_AC: Final = "inverter_efficiency_dc_ac"
 CONF_INVERTER_EFFICIENCY_AC_DC: Final = "inverter_efficiency_ac_dc"
+# Which phase(s) of the main fuse an inverter's AC side sits on. Only asked on
+# multi-inverter sites, where the phase guard needs it to arbitrate between them.
+CONF_INVERTER_PHASE: Final = "inverter_phase"
+INVERTER_PHASE_ALL: Final = "all"
+INVERTER_PHASES: Final = ("l1", "l2", "l3", INVERTER_PHASE_ALL)
 
 CONF_GRID_IMPORT_MAX: Final = "grid_import_max_w"
 CONF_GRID_EXPORT_MAX: Final = "grid_export_max_w"
@@ -532,6 +540,10 @@ PHASE_GUARD_RECHECK_S: Final = 10
 # the last PHASE_GUARD_SKEW_S. Set it above the gap between a meter's first and
 # last phase; a real overload outlasts it, and a fuse takes minutes.
 PHASE_GUARD_SKEW_S: Final = 10
+# Fleet control needs fresh telemetry: a phase or battery power sensor that has
+# not reported for this long is treated as missing, because arbitrating several
+# inverters against a reading minutes old is guessing.
+PHASE_GUARD_FLEET_STALE_S: Final = 120
 # The battery sensor usually updates more slowly than the phase meter (a
 # Modbus poll every 10-30 s against a P1 meter every few seconds). After a write
 # that raises the charge, the meter already carries the new charge while the
@@ -620,6 +632,8 @@ MODE_IDLE: Final = "idle"
 
 # What the optimiser can decide, and therefore what a profile has to implement
 # and what the battery_action sensor can report.
+# Reported when the batteries of a multi-inverter site are doing different things.
+ACTION_MIXED: Final = "mixed"
 BATTERY_ACTIONS: Final = (
     MODE_SELF_CONSUME,
     MODE_FORCE_CHARGE,
@@ -971,6 +985,7 @@ CONF_INVERTER_NAME: Final = "name"
 CONF_FLEET_BATTERY: Final = "battery"
 CONF_FLEET_PV: Final = "pv"
 CONF_FLEET_LIMITS: Final = "limits"
+CONF_FLEET_CONTROL: Final = "control"
 MIN_EMHASS_VERSION_FLEET: Final = "0.19.0"
 
 EMHASS_CONF_HEAT_TOPOLOGY: Final = "heat_topology"
@@ -1171,6 +1186,9 @@ CONTROL_LIFETIMES: Final = (LIFETIME_PERSISTENT, LIFETIME_EXPIRES, LIFETIME_WATC
 COMMAND_REFRESH_FRACTION: Final = 0.5
 DEFAULT_COMMAND_DURATION_MIN: Final = 30
 
+# Control keys a profile may expose as same-named options for the user to tune.
+USER_TUNABLE_CONTROL: Final = ("deadband_w", "min_write_interval_s", "round_to")
+
 # Applied to every version 1 inverter profile, and as the floor under a version 2
 # `control:` block. These values describe what the executor did before this
 # block existed, so an unmigrated profile behaves exactly as it always did.
@@ -1186,6 +1204,7 @@ DEFAULT_CONTROL: Final = {
     "deadband_w": DEFAULT_POWER_DEADBAND_W,
     "min_write_interval_s": 0,
     "restore_required": True,
+    "restore_may_be_empty": False,
     "curtail_mode": CURTAIL_MODE_EXPORT_LIMIT,
     "curtail_unit": POWER_UNIT_W,
 }

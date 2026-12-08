@@ -206,6 +206,15 @@ class EmhassDashboardStrategy extends HTMLElement {
       }),
     ];
 
+    // Per-battery and per-inverter entities exist only on a multi-battery site.
+    if (found.money.fleet_battery_power || found.money.fleet_inverter_power) {
+      views.push(
+        singleCardView("Batteries", "batteries", "mdi:battery-multiple", {
+          type: "custom:emhass-fleet-card",
+        }),
+      );
+    }
+
     if (found.loads.length) {
       views.push(
         masonryView(

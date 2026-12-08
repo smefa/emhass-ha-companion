@@ -201,6 +201,12 @@ control:
   # and loading fails if it defines neither.
   restore_required: true
 
+  # Normally a `restore` whose targets are all unset falls back to
+  # `self_consume`. Set this when an empty `restore` is deliberate, for example
+  # an option that lets the user leave the inverter's mode to their own
+  # automations: nothing is then written on handback.
+  restore_may_be_empty: false
+
   # ~~~ curtail_mode / curtail_unit ~~~ only meaningful if you define `curtail`
   # and `uncurtail` below. Two different mechanisms, and only your hardware's
   # documentation tells you which one it has:

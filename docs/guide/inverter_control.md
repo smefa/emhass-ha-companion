@@ -17,7 +17,10 @@ Configure → Inverter profile**.
       action (self-consume, charge, discharge, idle); the integration calls
       whichever one applies.
     - **Sungrow SH-RT Hybrid (SHx Modbus)** — a ready-made profile for
-      Sungrow SH-RT inverters via the mkaiser Modbus package.
+      Sungrow SH-RT inverters via the mkaiser Modbus package or TCzerny's ha-modbus-manager.
+    - **Growatt SPA 3000–6000TL-BL (Growatt Modbus TCP)** — AC-coupled
+      Growatt SPA inverters through the Growatt Modbus TCP integration.
+      Untested.
     - Leave it unset and the integration only ever reads — nothing is ever
       written to your hardware.
     - Don't see your inverter? **Scripts** already covers any inverter you
@@ -41,7 +44,7 @@ two that ship in-box:
   `power_w` variable holding the watts requested, plus `soc` and `soc_target`
   as percentages. Leave one unset only if your inverter genuinely has no such
   mode.
-- **Sungrow SH-RT Hybrid (SHx Modbus)** — the mkaiser Modbus package's own
+- **Sungrow SH-RT Hybrid (SHx Modbus)** — the mkaiser Modbus package's (or ha-modbus-manager's) own
   entities, pre-filled with its default entity ids: **EMS mode** (the select
   that arms forced mode), **Battery forced charge discharge** (the direction
   select), **Battery forced charge discharge power** (the power number), and
@@ -64,6 +67,14 @@ two that ship in-box:
   off.**
 - **Battery action** (sensor) — what the integration did, or would have
   done, this cycle, and why.
+
+## More than one inverter
+
+With several inverters each one gets its own profile, picked in its **Control
+this battery** step. Control then also needs **Fleet control armed** and, for
+every battery after the first, its own **… control enabled** switch — all off
+to begin with. See **[Several batteries or
+inverters](multiple_inverters.md)**.
 
 ## Turning it on
 

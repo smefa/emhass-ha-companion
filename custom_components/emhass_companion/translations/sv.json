@@ -235,10 +235,12 @@
         "data": {
           "hybrid_inverter": "Delad växelriktare (hybrid)",
           "inverter_ac_output_max_w": "Maximal AC-uteffekt (urladdning/export)",
-          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)"
+          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)",
+          "inverter_phase": "Fas på huvudsäkringen"
         },
         "data_description": {
-          "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns."
+          "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns.",
+          "inverter_phase": "Vilken fas på huvudsäkringen växelriktaren sitter på (alla = trefas, jämnt fördelad). Utan svar lämnar fasskyddet tillbaka batteriet till växelriktarens egen styrning."
         },
         "sections": {
           "advanced": {
@@ -324,7 +326,12 @@
           "power_number": "Laddnings-/urladdningseffekt",
           "feed_in_limitation_select": "Begränsning av inmatning",
           "feed_in_limitation_number": "Effekt för inmatningsbegränsning",
-          "ems_mode_select": "EMS-läge"
+          "ems_mode_select": "EMS-läge",
+          "priority_select": "Prioritetsläge",
+          "charge_rate_number": "Laddeffekt (%)",
+          "discharge_rate_number": "Urladdningseffekt (%)",
+          "period_enable_select": "Battery First-period på",
+          "ac_charge_select": "Nätladdning på"
         },
         "sections": {
           "advanced": {
@@ -355,6 +362,8 @@
               "direction_off": "Riktning: namn på alternativet av",
               "direction_charge": "Riktning: namn på alternativet tvingad laddning",
               "direction_discharge": "Riktning: namn på alternativet tvingad urladdning",
+              "export_limit_enabled": "Exportgräns: namn på alternativet aktiverad",
+              "export_limit_disabled": "Exportgräns: namn på alternativet avaktiverad",
               "self_consume_mode": "Lagringsläge: namn på alternativet normalt (ingen nätladdning)",
               "grid_charge_allowed_mode": "Lagringsläge: namn på alternativet nätladdning tillåten",
               "mode_force_charge": "Batteriläge: namn på alternativet tvingad laddning",
@@ -364,7 +373,17 @@
               "feed_in_limitation_disable": "Inmatningsbegränsning: namn på alternativet avaktivera",
               "ems_mode_self_consume": "EMS-läge: namn på alternativet egenanvändning",
               "ems_mode_forced": "EMS-läge: namn på alternativet tvingad",
-              "direction_stop": "Riktning: namn på alternativet stopp"
+              "direction_stop": "Riktning: namn på alternativet stopp",
+              "load_first_option": "Load First: alternativnamn",
+              "battery_first_option": "Battery First: alternativnamn",
+              "grid_first_option": "Grid First: alternativnamn",
+              "period_enabled_option": "Period på: alternativnamn",
+              "period_disabled_option": "Period av: alternativnamn",
+              "leave_priority_on_restore": "Lämna växelriktarläge vid återställning",
+              "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
+              "deadband_w": "Dödband (W)",
+              "round_to": "Stegstorlek för effekt (%)",
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
             }
           }
         }
@@ -614,10 +633,12 @@
         "data": {
           "hybrid_inverter": "Delad växelriktare (hybrid)",
           "inverter_ac_output_max_w": "Maximal AC-uteffekt (urladdning/export)",
-          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)"
+          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)",
+          "inverter_phase": "Fas på huvudsäkringen"
         },
         "data_description": {
-          "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns."
+          "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns.",
+          "inverter_phase": "Vilken fas på huvudsäkringen växelriktaren sitter på (alla = trefas, jämnt fördelad). Utan svar lämnar fasskyddet tillbaka batteriet till växelriktarens egen styrning."
         },
         "sections": {
           "advanced": {
@@ -775,7 +796,12 @@
           "power_number": "Laddnings-/urladdningseffekt",
           "feed_in_limitation_select": "Begränsning av inmatning",
           "feed_in_limitation_number": "Effekt för inmatningsbegränsning",
-          "ems_mode_select": "EMS-läge"
+          "ems_mode_select": "EMS-läge",
+          "priority_select": "Prioritetsläge",
+          "charge_rate_number": "Laddeffekt (%)",
+          "discharge_rate_number": "Urladdningseffekt (%)",
+          "period_enable_select": "Battery First-period på",
+          "ac_charge_select": "Nätladdning på"
         },
         "sections": {
           "advanced": {
@@ -806,6 +832,8 @@
               "direction_off": "Riktning: namn på alternativet av",
               "direction_charge": "Riktning: namn på alternativet tvingad laddning",
               "direction_discharge": "Riktning: namn på alternativet tvingad urladdning",
+              "export_limit_enabled": "Exportgräns: namn på alternativet aktiverad",
+              "export_limit_disabled": "Exportgräns: namn på alternativet avaktiverad",
               "self_consume_mode": "Lagringsläge: namn på alternativet normalt (ingen nätladdning)",
               "grid_charge_allowed_mode": "Lagringsläge: namn på alternativet nätladdning tillåten",
               "mode_force_charge": "Batteriläge: namn på alternativet tvingad laddning",
@@ -815,7 +843,17 @@
               "feed_in_limitation_disable": "Inmatningsbegränsning: namn på alternativet avaktivera",
               "ems_mode_self_consume": "EMS-läge: namn på alternativet egenanvändning",
               "ems_mode_forced": "EMS-läge: namn på alternativet tvingad",
-              "direction_stop": "Riktning: namn på alternativet stopp"
+              "direction_stop": "Riktning: namn på alternativet stopp",
+              "load_first_option": "Load First: alternativnamn",
+              "battery_first_option": "Battery First: alternativnamn",
+              "grid_first_option": "Grid First: alternativnamn",
+              "period_enabled_option": "Period på: alternativnamn",
+              "period_disabled_option": "Period av: alternativnamn",
+              "leave_priority_on_restore": "Lämna växelriktarläge vid återställning",
+              "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
+              "deadband_w": "Dödband (W)",
+              "round_to": "Stegstorlek för effekt (%)",
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
             }
           }
         }
@@ -970,6 +1008,14 @@
         "water_tank": "Vattentank",
         "heat_pump_room": "Rum, avancerad värmepump"
       }
+    },
+    "inverter_phase": {
+      "options": {
+        "l1": "L1",
+        "l2": "L2",
+        "l3": "L3",
+        "all": "Alla (trefas)"
+      }
     }
   },
   "entity": {
@@ -1019,7 +1065,8 @@
           "self_consume": "Egenförbrukning",
           "force_charge": "Laddar",
           "force_discharge": "Laddar ur",
-          "idle": "Vila"
+          "idle": "Vila",
+          "mixed": "Blandat"
         }
       },
       "deferrable_number": {
@@ -1108,6 +1155,24 @@
       },
       "phase_headroom": {
         "name": "Fasmarginal"
+      },
+      "fleet_battery_power": {
+        "name": "Planerad effekt för {battery}"
+      },
+      "fleet_battery_charged_today": {
+        "name": "Energi laddad in i {battery} i dag"
+      },
+      "fleet_battery_discharged_today": {
+        "name": "Energi urladdad från {battery} i dag"
+      },
+      "fleet_battery_soc": {
+        "name": "Planerad nivå för {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Planerad AC-effekt för {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Motriktat batteriflöde"
       }
     },
     "binary_sensor": {
@@ -1160,6 +1225,12 @@
       },
       "hot_water_period_enabled": {
         "name": "Varmvattenperiod {period}"
+      },
+      "fleet_armed": {
+        "name": "Flottstyrning aktiverad"
+      },
+      "fleet_battery_control": {
+        "name": "Styrning av {battery} aktiverad"
       }
     },
     "select": {
@@ -2088,7 +2159,8 @@
           "description": "Den här växelriktarens egna AC-gränser och förluster. Dess roll (hybrid, bara batteri eller bara sol) följer av vad som är anslutet till den.",
           "data": {
             "inverter_ac_output_max_w": "Maximal AC-uteffekt (urladdning/export)",
-            "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)"
+            "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)",
+            "inverter_phase": "Fas på huvudsäkringen"
           },
           "sections": {
             "advanced": {
@@ -2098,6 +2170,26 @@
                 "inverter_efficiency_dc_ac": "Verkningsgrad DC till AC",
                 "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC"
               }
+            }
+          },
+          "data_description": {
+            "inverter_phase": "Vilken fas på huvudsäkringen växelriktaren sitter på (alla = trefas, jämnt fördelad). Utan svar lämnar fasskyddet tillbaka batteriet till växelriktarens egen styrning."
+          }
+        },
+        "control": {
+          "title": "Styr det här batteriet",
+          "description": "Välj hur Companion styr den här växelriktarens batteri. Lämna tomt för att bara visa planen utan att skriva något. Styrning kräver också huvudbrytaren för styrning, batteriets egen brytare och aktivering av flottan. Problem? {issues}",
+          "data": {
+            "profile": "Växelriktarprofil"
+          }
+        },
+        "control_options": {
+          "title": "Konfigurera {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Avancerade inställningar",
+              "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
             }
           }
         }
@@ -2112,6 +2204,7 @@
       },
       "abort": {
         "emhass_too_old": "Flera batterier och växelriktare kräver EMHASS {min_version} eller nyare.",
+        "primary_pv_native": "Den första växelriktaren använder EMHASS egen solprognos, som flera växelriktare inte kan använda. Välj en annan källa under Konfigurera → Solprognos först.",
         "no_profiles": "Inga profiler för solprognos är tillgängliga."
       }
     }

@@ -248,6 +248,23 @@ down.
   around a known single-phase load before it starts is future work. See
   [docs/plan/phase_imbalance_safety.md](plan/phase_imbalance_safety.md).
 
+### Several inverters
+
+With more than one inverter the guard arbitrates all batteries together
+instead of one. Each inverter form has a **Fuse phase** setting (L1, L2, L3,
+or All for a three-phase unit), and every battery needs a power sensor. Each
+battery's own measured power is taken back out of the phase readings, so two
+inverters on one phase share what it can carry. Charging is scaled by one
+common fraction and never raised above the plan, and a cut below the minimum
+holds the battery at zero. Discharging is only reduced when it would push an
+exporting phase over. The guard never starts a discharge to relieve a phase.
+
+A battery whose inverter has no phase set, or whose power sensor is missing
+or stale, is handed back to the inverter's own control rather than passed
+through. If the phase readings themselves are lost, every battery is. A
+profile with no idle action (such as Growatt SPA) holds by self-consumption.
+Writes go out reductions first.
+
 ## Smoothing
 
 A day-ahead run applies one value across the entire horizon, and a single

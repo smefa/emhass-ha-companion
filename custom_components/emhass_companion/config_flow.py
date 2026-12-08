@@ -76,6 +76,7 @@ from .const import (
     CONF_END_SOC_MODE,
     CONF_ENERGY_NEEDED,
     CONF_FLEET_BATTERY,
+    CONF_FLEET_CONTROL,
     CONF_FLEET_ENABLED,
     CONF_FLEET_LIMITS,
     CONF_FLEET_PV,
@@ -103,6 +104,7 @@ from .const import (
     CONF_INVERTER_AC_OUTPUT_MAX,
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_PHASE,
     CONF_LATEST_END,
     CONF_LOAD,
     CONF_MAIN_FUSE_A,
@@ -211,6 +213,7 @@ from .const import (
     DOMAIN,
     END_SOC_MODES,
     INVERTER_FALLBACK_PROFILE,
+    INVERTER_PHASES,
     ISSUES_URL,
     LOAD_PROFILE_CREATE_SENTINEL,
     LOAD_PROFILE_ORDER,
@@ -2746,7 +2749,11 @@ Everything EMHASS applies to *every* battery (grid-charge and export rules,
 priority, dynamic limits, stress segments) is deliberately absent: it is set once
 on the Battery form and cannot differ per battery."""
 
-FLEET_LIMIT_BASIC_KEYS: Final = (CONF_INVERTER_AC_OUTPUT_MAX, CONF_INVERTER_AC_INPUT_MAX)
+FLEET_LIMIT_BASIC_KEYS: Final = (
+    CONF_INVERTER_AC_OUTPUT_MAX,
+    CONF_INVERTER_AC_INPUT_MAX,
+    CONF_INVERTER_PHASE,
+)
 FLEET_LIMIT_ADVANCED_KEYS: Final = (CONF_INVERTER_EFFICIENCY_DC_AC, CONF_INVERTER_EFFICIENCY_AC_DC)
 
 
@@ -2819,6 +2826,8 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         self._data: dict[str, Any] = {}
         self._pv_key: str = ""
         self._pv_profiles: dict[str, Profile] = {}
+        self._control_key: str = ""
+        self._control_profiles: dict[str, Profile] = {}
 
     @property
     def _stored(self) -> dict[str, Any]:
@@ -2872,6 +2881,13 @@ class InverterSubentryFlow(ConfigSubentryFlow):
                 description_placeholders={"min_version": MIN_EMHASS_VERSION_FLEET},
             )
 
+        if (
+            self.source != SOURCE_RECONFIGURE
+            and (self._get_entry().options.get(CONF_PV) or {}).get(CONF_PROFILE)
+            == PV_PROFILE_EMHASS_NATIVE
+        ):
+            return self.async_abort(reason="primary_pv_native")
+
         pv0 = self._pv0_available()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -2914,7 +2930,63 @@ class InverterSubentryFlow(ConfigSubentryFlow):
             self._data[CONF_HAS_SOLAR] and not self._data[CONF_USE_PRIMARY_PV]
         ):
             return await self.async_step_solar()
+        if self._data[CONF_HAS_BATTERY]:
+            return await self.async_step_control()
         return await self.async_step_limits()
+
+    async def async_step_control(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """How this inverter's battery is commanded; blank keeps it advisory only."""
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
+        stored = self._stored.get(CONF_FLEET_CONTROL) or {}
+
+        if user_input is not None:
+            key = user_input.get(CONF_PROFILE)
+            self._data.pop(CONF_FLEET_CONTROL, None)
+            if key and key != PROFILE_NONE and key in profiles:
+                self._control_key = key
+                self._control_profiles = profiles
+                return await self.async_step_control_options()
+            return await self.async_step_limits()
+
+        return self.async_show_form(
+            last_step=False,
+            step_id="control",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Optional(CONF_PROFILE): _inverter_profile_selector(choices)}),
+                {CONF_PROFILE: stored.get(CONF_PROFILE)},
+            ),
+            description_placeholders={"issues": ISSUES_URL},
+        )
+
+    async def async_step_control_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        profile = self._control_profiles[self._control_key]
+        if user_input is not None or not profile.options:
+            self._data[CONF_FLEET_CONTROL] = {
+                CONF_PROFILE: self._control_key,
+                CONF_PROFILE_OPTIONS: _flatten_sections(user_input) if user_input else {},
+            }
+            return await self.async_step_limits()
+
+        stored = self._stored.get(CONF_FLEET_CONTROL) or {}
+        suggested = (
+            stored.get(CONF_PROFILE_OPTIONS) or {}
+            if stored.get(CONF_PROFILE) == self._control_key
+            else _suggested_entities(self.hass, profile)
+        )
+        return self.async_show_form(
+            last_step=False,
+            step_id="control_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(suggested, profile.advanced_keys),
+            ),
+            description_placeholders={"profile": profile.name, "notes": _profile_notes(profile)},
+        )
 
     async def async_step_battery(
         self, user_input: dict[str, Any] | None = None
@@ -2994,7 +3066,7 @@ class InverterSubentryFlow(ConfigSubentryFlow):
                 CONF_PROFILE: self._pv_key,
                 CONF_PROFILE_OPTIONS: _flatten_sections(user_input) if user_input else {},
             }
-            return await self.async_step_limits()
+            return await self._async_next("solar")
 
         stored = self._stored.get(CONF_FLEET_PV) or {}
         suggested = stored.get(CONF_PROFILE_OPTIONS) or {}
@@ -3543,6 +3615,7 @@ INVERTER_KEYS: Final = frozenset(
         CONF_INVERTER_AC_INPUT_MAX,
         CONF_INVERTER_EFFICIENCY_DC_AC,
         CONF_INVERTER_EFFICIENCY_AC_DC,
+        CONF_INVERTER_PHASE,
     }
 )
 """Everything the Inverter step owns inside the stored ``battery`` options.
@@ -3568,8 +3641,10 @@ def inverter_schema(
     EMHASS ignores it and infers each inverter's role from what is attached.
     """
     fields = _inverter_fields(defaults)
-    if hide_hybrid:
-        fields = {k: v for k, v in fields.items() if str(k) != CONF_HYBRID_INVERTER}
+    # The phase placement only matters to the fleet phase guard, so a single
+    # inverter site never sees it.
+    hidden = {CONF_HYBRID_INVERTER} if hide_hybrid else {CONF_INVERTER_PHASE}
+    fields = {k: v for k, v in fields.items() if str(k) not in hidden}
     basic = {k: v for k, v in fields.items() if str(k) not in INVERTER_ADVANCED_KEYS}
     advanced = {k: v for k, v in fields.items() if str(k) in INVERTER_ADVANCED_KEYS}
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
@@ -3600,6 +3675,15 @@ def _inverter_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
                 min=0, max=100000, step=100, unit_of_measurement="W", mode="box"
+            )
+        ),
+        # Which fuse phase the inverter is wired to. Left blank, the phase guard
+        # hands this inverter's battery back to its own logic rather than guess.
+        _optional_blank(CONF_INVERTER_PHASE, defaults): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(INVERTER_PHASES),
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key="inverter_phase",
             )
         ),
         vol.Optional(
@@ -4211,11 +4295,19 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         options = dict(self.config_entry.options)
         profiles = (await async_load_profiles(self.hass)).profiles
         choices = available_profiles(self.hass, profiles, PROFILE_KIND_PV)
+        current = (options.get(CONF_PV) or {}).get(CONF_PROFILE)
+        if any(
+            subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+            for subentry in self.config_entry.subentries.values()
+        ):
+            # Fleet mode rejects EMHASS's own PV forecast at run time.
+            choices = [profile for profile in choices if profile.key != PV_PROFILE_EMHASS_NATIVE]
+            if current == PV_PROFILE_EMHASS_NATIVE:
+                current = None
         if not choices:
             # Should not happen: every kind ships an always-available profile.
             return self.async_abort(reason="no_profiles")
 
-        current = (options.get(CONF_PV) or {}).get(CONF_PROFILE)
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = _flatten_picker(user_input, current)

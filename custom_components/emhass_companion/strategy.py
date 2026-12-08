@@ -23,6 +23,7 @@ from .const import (
     MODE_SELF_CONSUME,
     SELF_CONSUME_EXIT_FACTOR,
 )
+from .fleet import Battery
 from .models import PlanRow
 
 
@@ -119,6 +120,20 @@ def decide_curtailment(row: PlanRow) -> tuple[bool, float, list[str]]:
     return False, 0.0, []
 
 
+def decide_fleet_battery(p_batt: float, battery: Battery) -> tuple[str, float]:
+    """Map one battery's planned power onto an action, within that battery's own limits.
+
+    The plant-wide ``P_grid`` rule of :func:`decide_battery` has no per-battery
+    meaning (the grid balance belongs to the site, not to one battery), so only
+    the sign and size of this battery's own column decide.
+    """
+    if p_batt > DEFAULT_POWER_DEADBAND_W:
+        return MODE_FORCE_DISCHARGE, min(p_batt, battery.discharge_power_max_w)
+    if p_batt < -DEFAULT_POWER_DEADBAND_W:
+        return MODE_FORCE_CHARGE, min(-p_batt, battery.charge_power_max_w)
+    return MODE_IDLE, 0.0
+
+
 def _battery_action(p_batt: float, config: EmhassConfig) -> tuple[str, float]:
     """Map planned battery power onto an action.
 
@@ -133,4 +148,4 @@ def _battery_action(p_batt: float, config: EmhassConfig) -> tuple[str, float]:
     return MODE_IDLE, 0.0
 
 
-__all__ = ["decide_battery", "decide_curtailment"]
+__all__ = ["decide_battery", "decide_curtailment", "decide_fleet_battery"]

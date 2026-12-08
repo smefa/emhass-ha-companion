@@ -46,6 +46,7 @@ See ``docs/savings_plan.md`` for the design note and the alternatives rejected.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from typing import Any
@@ -87,6 +88,9 @@ class IntervalEnergy:
     battery_charge: float = 0.0
     battery_discharge: float = 0.0
     house_load: float | None = None
+    by_battery: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    """``(charge, discharge)`` kWh per battery id, set only on a site with more
+    than one metered battery. The two totals above already include them."""
 
     def __bool__(self) -> bool:
         """Whether anything at all moved -- an all-zero interval is skipped."""
@@ -208,6 +212,9 @@ class Ledger:
     house_load_kwh: float = 0.0
     battery_charge_kwh: float = 0.0
     battery_discharge_kwh: float = 0.0
+    battery_kwh: dict[str, list[float]] = field(default_factory=dict)
+    """Per battery id, ``[charge, discharge]`` kWh today. Empty unless the site
+    has more than one metered battery; the totals above always cover them all."""
 
     import_spend: float = 0.0
     """Money on imports alone, before export income. Published because "what
@@ -287,6 +294,10 @@ class Ledger:
         self.pv_kwh += energy.pv
         self.battery_charge_kwh += energy.battery_charge
         self.battery_discharge_kwh += energy.battery_discharge
+        for battery_id, (charge, discharge) in energy.by_battery.items():
+            own = self.battery_kwh.setdefault(battery_id, [0.0, 0.0])
+            own[0] += charge
+            own[1] += discharge
         self.house_load_kwh += load
 
         if energy.house_load is not None:

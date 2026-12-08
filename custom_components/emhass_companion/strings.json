@@ -235,10 +235,12 @@
         "data": {
           "hybrid_inverter": "Shared inverter (hybrid)",
           "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-          "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+          "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+          "inverter_phase": "Fuse phase"
         },
         "data_description": {
-          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit."
+          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit.",
+          "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
         },
         "sections": {
           "advanced": {
@@ -324,7 +326,12 @@
           "power_number": "Charge/discharge power",
           "feed_in_limitation_select": "Feed-in limitation",
           "feed_in_limitation_number": "Feed-in limitation power",
-          "ems_mode_select": "EMS mode"
+          "ems_mode_select": "EMS mode",
+          "priority_select": "Priority mode",
+          "charge_rate_number": "Charge power rate",
+          "discharge_rate_number": "Discharge power rate",
+          "period_enable_select": "Battery First period enable",
+          "ac_charge_select": "AC charge enable"
         },
         "sections": {
           "advanced": {
@@ -355,6 +362,8 @@
               "direction_off": "Battery control override: off option name",
               "direction_charge": "Direction: forced charge option name",
               "direction_discharge": "Direction: forced discharge option name",
+              "export_limit_enabled": "Export limit: enabled option name",
+              "export_limit_disabled": "Export limit: disabled option name",
               "self_consume_mode": "Energy storage mode: normal (no grid charging) option name",
               "grid_charge_allowed_mode": "Energy storage mode: grid charging allowed option name",
               "mode_force_charge": "Battery mode: force charge option name",
@@ -364,7 +373,17 @@
               "feed_in_limitation_disable": "Feed-in limitation: disable option name",
               "ems_mode_self_consume": "EMS mode: self-consumption option name",
               "ems_mode_forced": "EMS mode: forced option name",
-              "direction_stop": "Direction: stop option name"
+              "direction_stop": "Direction: stop option name",
+              "load_first_option": "Load First: option name",
+              "battery_first_option": "Battery First: option name",
+              "grid_first_option": "Grid First: option name",
+              "period_enabled_option": "Period enabled: option name",
+              "period_disabled_option": "Period disabled: option name",
+              "leave_priority_on_restore": "Leave inverter mode on restore",
+              "min_write_interval_s": "Minimum seconds between writes",
+              "deadband_w": "Deadband (W)",
+              "round_to": "Rate step (%)",
+              "ac_charge_enabled_option": "AC charge enabled: option name"
             }
           }
         }
@@ -614,10 +633,12 @@
         "data": {
           "hybrid_inverter": "Shared inverter (hybrid)",
           "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-          "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+          "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+          "inverter_phase": "Fuse phase"
         },
         "data_description": {
-          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit."
+          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit.",
+          "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
         },
         "sections": {
           "advanced": {
@@ -775,7 +796,12 @@
           "power_number": "Charge/discharge power",
           "feed_in_limitation_select": "Feed-in limitation",
           "feed_in_limitation_number": "Feed-in limitation power",
-          "ems_mode_select": "EMS mode"
+          "ems_mode_select": "EMS mode",
+          "priority_select": "Priority mode",
+          "charge_rate_number": "Charge power rate",
+          "discharge_rate_number": "Discharge power rate",
+          "period_enable_select": "Battery First period enable",
+          "ac_charge_select": "AC charge enable"
         },
         "sections": {
           "advanced": {
@@ -806,6 +832,8 @@
               "direction_off": "Battery control override: off option name",
               "direction_charge": "Direction: forced charge option name",
               "direction_discharge": "Direction: forced discharge option name",
+              "export_limit_enabled": "Export limit: enabled option name",
+              "export_limit_disabled": "Export limit: disabled option name",
               "self_consume_mode": "Energy storage mode: normal (no grid charging) option name",
               "grid_charge_allowed_mode": "Energy storage mode: grid charging allowed option name",
               "mode_force_charge": "Battery mode: force charge option name",
@@ -815,7 +843,17 @@
               "feed_in_limitation_disable": "Feed-in limitation: disable option name",
               "ems_mode_self_consume": "EMS mode: self-consumption option name",
               "ems_mode_forced": "EMS mode: forced option name",
-              "direction_stop": "Direction: stop option name"
+              "direction_stop": "Direction: stop option name",
+              "load_first_option": "Load First: option name",
+              "battery_first_option": "Battery First: option name",
+              "grid_first_option": "Grid First: option name",
+              "period_enabled_option": "Period enabled: option name",
+              "period_disabled_option": "Period disabled: option name",
+              "leave_priority_on_restore": "Leave inverter mode on restore",
+              "min_write_interval_s": "Minimum seconds between writes",
+              "deadband_w": "Deadband (W)",
+              "round_to": "Rate step (%)",
+              "ac_charge_enabled_option": "AC charge enabled: option name"
             }
           }
         }
@@ -970,6 +1008,14 @@
         "water_tank": "Water tank",
         "heat_pump_room": "Room, advanced heat pump"
       }
+    },
+    "inverter_phase": {
+      "options": {
+        "l1": "L1",
+        "l2": "L2",
+        "l3": "L3",
+        "all": "All (three-phase)"
+      }
     }
   },
   "entity": {
@@ -1019,7 +1065,8 @@
           "self_consume": "Self-consumption",
           "force_charge": "Charging",
           "force_discharge": "Discharging",
-          "idle": "Idle"
+          "idle": "Idle",
+          "mixed": "Mixed"
         }
       },
       "deferrable_number": {
@@ -1108,6 +1155,24 @@
       },
       "phase_headroom": {
         "name": "Phase headroom"
+      },
+      "fleet_battery_power": {
+        "name": "Planned power of {battery}"
+      },
+      "fleet_battery_charged_today": {
+        "name": "Energy charged into {battery} today"
+      },
+      "fleet_battery_discharged_today": {
+        "name": "Energy discharged from {battery} today"
+      },
+      "fleet_battery_soc": {
+        "name": "Planned level of {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Planned AC power of {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Opposing battery flow"
       }
     },
     "binary_sensor": {
@@ -1160,6 +1225,12 @@
       },
       "hot_water_period_enabled": {
         "name": "Hot-water period {period}"
+      },
+      "fleet_armed": {
+        "name": "Fleet control armed"
+      },
+      "fleet_battery_control": {
+        "name": "{battery} control enabled"
       }
     },
     "select": {
@@ -2088,7 +2159,8 @@
           "description": "This inverter's own AC limits and losses. Its role (hybrid, battery-only or solar-only) follows from what is connected to it.",
           "data": {
             "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-            "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+            "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+            "inverter_phase": "Fuse phase"
           },
           "sections": {
             "advanced": {
@@ -2098,6 +2170,26 @@
                 "inverter_efficiency_dc_ac": "DC to AC efficiency",
                 "inverter_efficiency_ac_dc": "AC to DC efficiency"
               }
+            }
+          },
+          "data_description": {
+            "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
+          }
+        },
+        "control": {
+          "title": "Control this battery",
+          "description": "Choose how Companion commands this inverter's battery. Leave blank to keep it advisory only: the plan is shown, nothing is written. Control also needs the master control switch, this battery's own switch and fleet arming. Problems? {issues}",
+          "data": {
+            "profile": "Inverter profile"
+          }
+        },
+        "control_options": {
+          "title": "Configure {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Parsing details and fixed option names. The defaults suit most setups."
             }
           }
         }
@@ -2112,6 +2204,7 @@
       },
       "abort": {
         "emhass_too_old": "Several batteries and inverters need EMHASS {min_version} or newer.",
+        "primary_pv_native": "The first inverter uses EMHASS's own solar forecast, which several inverters cannot use. Under Configure → Solar forecast, pick another source first.",
         "no_profiles": "No solar forecast profiles are available."
       }
     }
