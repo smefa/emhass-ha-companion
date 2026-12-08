@@ -34,6 +34,10 @@ Shipped built-in inverter profiles:
   `signed_power` profile and the first using `invert_sign`.
 - **Growatt MOD / MID TL3-XH** *(untested)* — `solax_modbus`, the first
   `tou_rewrite` profile and the first using `percent_of_rated`.
+- **Growatt SPA 3000-6000TL-BL** *(untested)* — `0xAHA/Growatt_ModbusTCP`,
+  `percent_of_rated` charge and discharge rates plus the priority mode, written
+  from the integration's source; no `idle` (no hold on the hardware). Needs a
+  tester's real entity list before the flag is cleared (issue #33).
 - **Sigenergy SigenStor** *(untested)* — `TypQxQ/Sigenergy-Local-Modbus`, the
   first profile to use `prepare`, and the first in kilowatts.
 - **Scripts (works with any inverter)** — the fallback for anything without a
@@ -198,6 +202,7 @@ Deye SUN-5K-25K-SG01HP3-EU       (needs davidrapan/ha-solarman)               �
 Fox ESS H1 / H3                  (needs nathanmarlor/foxess_modbus)           [not yet shipped]
 GoodWe ET / EH                   (needs the goodwe integration)               [not yet shipped]
 Growatt MOD / MID TL3-XH         (needs solax_modbus — not growatt_server)    — UNTESTED
+Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)              — UNTESTED
 Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                   — UNTESTED
 Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)              — UNTESTED
 SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus — not core solax)        — UNTESTED

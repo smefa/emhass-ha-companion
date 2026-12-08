@@ -82,6 +82,10 @@ A **deferrable load** is anything whose *timing* the optimiser may choose — a 
 
 See **[docs/deferrable_loads.md](docs/deferrable_loads.md)** and **[docs/thermal_loads.md](docs/thermal_loads.md)** for the entities, on-demand (event-triggered) loads, and calibration advice. There's also **[docs/surplus_loads.md](docs/surplus_loads.md)** for loads that only ever run on spare solar. It now supports deferrable loads without battery usage.
 
+## Several batteries or inverters (beta)
+
+Sites with more than one battery or inverter can plan them together, see each battery's plan on a dedicated card, and optionally control them, all behind separate off-by-default switches. Turn it on under **Configure → Advanced settings**. See **[docs/multiple_inverters.md](docs/multiple_inverters.md)**.
+
 ## Dashboard cards
 
 Dashboard cards ship with the integration and register themselves automatically — a plan overview and a per-load view, both following your Home Assistant theme. See **[docs/dashboard_cards.md](docs/dashboard_cards.md)**.
@@ -101,7 +105,7 @@ Every source is a **YAML profile** — so adding support for another integration
 | Solar | Solcast, Forecast.Solar (HA 2026.12+), EMHASS built-in (Open-Meteo), Any entity attribute, No solar |
 | Load | House load sensor, Any entity attribute, Typical household (no sensor needed) |
 | Inverter | Deye, Ferroamp, Growatt, Sungrow, Sigenergy, Solax, Solis, Generic |
-| Tariffs | Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
+| Tariffs | Germany §14a Module 3 (manual), Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
 
 
 See **[docs/data_sources.md](docs/data_sources.md)** for more detail, and **[docs/profiles.md](docs/profiles.md)** to write or contribute your own profile.

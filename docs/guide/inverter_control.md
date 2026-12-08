@@ -18,6 +18,9 @@ Configure → Inverter profile**.
       whichever one applies.
     - **Sungrow SH-RT Hybrid (SHx Modbus)** — a ready-made profile for
       Sungrow SH-RT inverters via the mkaiser Modbus package.
+    - **Growatt SPA 3000–6000TL-BL (Growatt Modbus TCP)** — AC-coupled
+      Growatt SPA inverters through the Growatt Modbus TCP integration.
+      Untested.
     - Leave it unset and the integration only ever reads — nothing is ever
       written to your hardware.
     - Don't see your inverter? **Scripts** already covers any inverter you
@@ -64,6 +67,14 @@ two that ship in-box:
   off.**
 - **Battery action** (sensor) — what the integration did, or would have
   done, this cycle, and why.
+
+## More than one inverter
+
+With several inverters each one gets its own profile, picked in its **Control
+this battery** step. Control then also needs **Fleet control armed** and, for
+every battery after the first, its own **… control enabled** switch — all off
+to begin with. See **[Several batteries or
+inverters](multiple_inverters.md)**.
 
 ## Turning it on
 
