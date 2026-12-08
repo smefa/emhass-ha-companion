@@ -333,9 +333,17 @@ def resolve_network(
     actually be matched against a timestamp; this function only ever renders.
     """
     variables = _variables(profile, options)
+    energy_bands = render(hass, profile.energy_bands, variables)
+    if profile.energy_bands_template:
+        generated = render(hass, profile.energy_bands_template, variables)
+        if not isinstance(generated, list) or not all(isinstance(band, dict) for band in generated):
+            raise ProfileError(
+                f"Profile '{profile.key}' energy_bands_template must render to a list of mappings"
+            )
+        energy_bands = [*generated, *energy_bands]
     return {
         "calendar": render(hass, profile.calendar, variables),
-        "energy_bands": render(hass, profile.energy_bands, variables),
+        "energy_bands": energy_bands,
         "demand_charge": render(hass, profile.demand_charge, variables),
         "demand_charges": render(hass, profile.demand_charges, variables),
         "capacity_limit": render(hass, profile.capacity_limit, variables),

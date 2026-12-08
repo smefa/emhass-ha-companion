@@ -153,11 +153,14 @@ class Window:
     Shared shape between an energy band and a demand-charge window -- the plan
     calls both a "window" for exactly this reason (network_tariffs_plan.md,
     "The window mask"). Any field left unset matches everything on that axis.
+    ``previous_months`` lets an after-midnight segment keep the season of the
+    evening on which an overnight period began.
     """
 
     months: frozenset[int] | None
     days: DateSet | None
     hours: HourRange | None
+    previous_months: frozenset[int] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], calendars: dict[str, DateSet]) -> Window:
@@ -173,6 +176,17 @@ class Window:
                 months = frozenset(int(month) for month in months_raw)
             except (TypeError, ValueError) as err:
                 raise NetworkCalendarError(f"Invalid months {months_raw!r}: {err}") from err
+        previous_months_raw = data.get("previous_months")
+        previous_months = None
+        if previous_months_raw not in (None, ""):
+            try:
+                previous_months = frozenset(int(month) for month in previous_months_raw)
+            except (TypeError, ValueError) as err:
+                raise NetworkCalendarError(
+                    f"Invalid previous_months {previous_months_raw!r}: {err}"
+                ) from err
+            if months is None:
+                raise NetworkCalendarError("previous_months requires months")
 
         days: DateSet | None = None
         days_key = data.get("days")
@@ -187,10 +201,14 @@ class Window:
         hours_raw = data.get("hours")
         hours = HourRange.parse(hours_raw) if hours_raw else None
 
-        return cls(months=months, days=days, hours=hours)
+        return cls(months=months, previous_months=previous_months, days=days, hours=hours)
 
     def matches(self, local_when: datetime, *, is_holiday: bool) -> bool:
-        if self.months is not None and local_when.month not in self.months:
+        if self.previous_months is not None and local_when.day == 1:
+            previous_month = (local_when.replace(day=1) - timedelta(days=1)).month
+            if previous_month not in self.previous_months:
+                return False
+        elif self.months is not None and local_when.month not in self.months:
             return False
         if self.days is not None and not self.days.matches(local_when, is_holiday=is_holiday):
             return False
@@ -204,7 +222,12 @@ class Window:
         charge whose own window is already "all the time" needs no mask to be
         priced correctly, since EMHASS's unmasked epigraph *is* that window.
         """
-        return self.months is None and self.days is None and self.hours is None
+        return (
+            self.months is None
+            and self.previous_months is None
+            and self.days is None
+            and self.hours is None
+        )
 
 
 @dataclass(slots=True)

@@ -19,6 +19,10 @@ EMHASS sees is `tariff(spot) + band_adder`.
 Pick one under **Configure → Network tariff**, the same config-flow step every
 other profile kind uses. Several ship built in:
 
+- **Germany §14a EnWG Module 3 (manual)** — enter the low, standard and high
+  grid-fee rates, then set the number of daily low/high time windows. Each
+  window has its own start/end time and selected quarters. This is a manual
+  template: it does not yet look up an operator or fetch tariff data.
 - **Göteborg Energi** (`network/goteborg_energi`) — a high-load season and
   window (Nov–Mar, weekdays 07:00–20:00, red days excluded via the
   [Workday](https://www.home-assistant.io/integrations/workday/) integration)
@@ -58,6 +62,27 @@ other profile kind uses. Several ship built in:
 Nothing on this page is specific to those utilities; see
 [Writing a profile](profiles.md) to describe your own operator's tariff sheet
 the same way.
+
+### Germany §14a EnWG Module 3
+
+Select **Germany §14a EnWG Module 3 (manual)**, enter the three rates in
+ct/kWh, and set how many distinct low/high periods appear in the operator's
+price sheet. The following form repeats once per period. Choose the low or high
+level, enter its local start and end times, and select the quarters in which it
+applies. The standard fee is used everywhere not covered by a configured
+period. Windows that cross midnight are supported; the end time is exclusive.
+
+Use the same tax basis as the price forecast being optimised: if that forecast
+already includes VAT, enter gross grid-fee rates; if it is net, enter net rates.
+An overlapping period is resolved by the first period entered. The entered
+times are applied to the price forecast's time points, so choose an
+optimisation time step fine enough to represent the boundaries you need.
+
+This profile does not identify a grid operator or automatically update its
+price sheet. Verify rates and hours against the current tariff from your
+operator, and update the configuration when it changes. A public operator
+directory may be integrated later, but no list lookup is required for this
+manual setup.
 
 ## Writing your own
 
