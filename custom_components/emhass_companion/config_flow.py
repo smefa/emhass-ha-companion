@@ -25,7 +25,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import section
+from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
@@ -3519,49 +3519,45 @@ def grid_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dic
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
 
 
-_BACK_FIELD: Final = "back"
+_UNWRAPPED_STEPS: Final = frozenset({"init", "confirm", "save", "back"})
 
 
-def _back_to_menu(method: Any) -> Any:
-    """Make a step return to the options menu when its back checkbox is ticked."""
+def _confirm_before_save(method: Any) -> Any:
+    """Track visited pages and hold a finished step's result behind Save / Back buttons."""
+    name = method.__name__.removeprefix("async_step_")
 
     @functools.wraps(method)
     async def wrapper(self: Any, user_input: dict[str, Any] | None = None) -> Any:
-        if user_input is not None:
-            user_input = dict(user_input)
-            if user_input.pop(_BACK_FIELD, False):
-                return await self.async_step_init()
-        return await method(self, user_input)
+        history: list[str] = self.__dict__.setdefault("_step_history", [])
+        if user_input is None and (not history or history[-1] != name):
+            history.append(name)
+        result = await method(self, user_input)
+        if result["type"] is FlowResultType.CREATE_ENTRY:
+            self._pending_result = result
+            return self.async_show_menu(step_id="confirm", menu_options=["save", "back"])
+        return result
 
     return wrapper
 
 
-def _options_flow_with_back(cls: Any) -> Any:
+def _options_flow_with_confirm(cls: Any) -> Any:
     for name in list(vars(cls)):
-        if name.startswith("async_step_") and name != "async_step_init":
-            setattr(cls, name, _back_to_menu(getattr(cls, name)))
+        if name.startswith("async_step_") and name.removeprefix("async_step_") not in (
+            _UNWRAPPED_STEPS
+        ):
+            setattr(cls, name, _confirm_before_save(getattr(cls, name)))
     return cls
 
 
-@_options_flow_with_back
+@_options_flow_with_confirm
 class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
     """Retune an existing entry.
 
     A menu rather than a re-run of the whole wizard: changing the grid export
     limit should not mean re-answering every question about price sources.
+    Nothing is saved until the Save button of the closing menu is pressed;
+    its Back button returns to the previous page.
     """
-
-    def async_show_form(self, *, data_schema: Any = None, **kwargs: Any) -> Any:
-        if kwargs.get("step_id") != "init" and isinstance(
-            getattr(data_schema, "schema", None), dict
-        ):
-            data_schema = vol.Schema(
-                {
-                    **data_schema.schema,
-                    vol.Optional(_BACK_FIELD, default=False): selector.BooleanSelector(),
-                }
-            )
-        return super().async_show_form(data_schema=data_schema, **kwargs)
 
     def __init__(self) -> None:
         self._inverter_key: str = ""
@@ -3576,7 +3572,24 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         self._pv_profiles: dict[str, Profile] = {}
         self._house_load_total_entity: str = ""
 
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="confirm", menu_options=["save", "back"])
+
+    async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self._pending_result
+
+    async def async_step_back(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        history: list[str] = self.__dict__.setdefault("_step_history", [])
+        if history:
+            history.pop()
+        if history:
+            return await getattr(self, f"async_step_{history.pop()}")(None)
+        return await self.async_step_init()
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        self.__dict__.setdefault("_step_history", []).clear()
         return self.async_show_menu(
             step_id="init",
             menu_options=[

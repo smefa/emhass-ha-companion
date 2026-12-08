@@ -75,6 +75,10 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
         },
     )
 
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
 
 
@@ -97,6 +101,10 @@ async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) 
         {"entity": "sensor.house_load", "advanced": {"method": "mlforecaster"}},
     )
 
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options[CONF_LOAD] == {
         "profile": "load/sensor",
@@ -174,6 +182,10 @@ async def test_create_a_house_load_sensor_lets_you_pick_the_forecast_method(
         result["flow_id"], {"advanced": {"method": "mlforecaster"}}
     )
 
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options[CONF_LOAD] == {
         "profile": "load/sensor",
@@ -224,6 +236,10 @@ async def test_the_pv_profile_is_reachable_and_saves(hass: HomeAssistant) -> Non
         result["flow_id"], {"entities": entities, "advanced": {"estimate": "pv_estimate"}}
     )
 
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options[CONF_PV] == {
         "profile": "pv/solcast",
@@ -319,6 +335,10 @@ async def test_the_pv_picker_lists_solcast_first_and_the_rest_under_advanced(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"advanced": {"profile": "pv/none"}}
     )
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options[CONF_PV]["profile"] == "pv/none"
 
@@ -355,6 +375,10 @@ async def test_the_live_pv_sensor_lives_on_the_inverter_step_and_survives_a_batt
             "advanced": {"pv_entity": "sensor.pv_now"},
         },
     )
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options["pv_entity"] == "sensor.pv_now"
     assert "pv_entity" not in entry.options["battery"]
@@ -365,6 +389,10 @@ async def test_the_live_pv_sensor_lives_on_the_inverter_step_and_survives_a_batt
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"use_battery": True, "capacity_wh": 10000, "advanced": {}}
+    )
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
     )
     assert result["type"] == "create_entry"
     assert entry.options["pv_entity"] == "sensor.pv_now"
@@ -381,7 +409,7 @@ async def test_the_load_picker_has_one_mutually_exclusive_selector(
         result["flow_id"], {"next_step_id": "load"}
     )
     schema = result["data_schema"].schema
-    assert set(schema) == {"profile", "back"}
+    assert set(schema) == {"profile"}
     (marker,) = (key for key in schema if key == "profile")
     values = [o["value"] for o in schema[marker].config["options"]]
     assert values == ["__create__", "load/sensor", "load/emhass_native", "load/forecast_entity"]
@@ -486,6 +514,10 @@ async def test_switching_from_created_sensor_uses_the_selected_source_after_relo
     if advanced:
         user_input["advanced"] = advanced
     result = await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert CONF_HOUSE_LOAD_TOTAL_ENTITY not in entry.options
     assert entry.options[CONF_LOAD] == {"profile": profile, "profile_options": profile_options}

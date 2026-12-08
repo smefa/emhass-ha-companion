@@ -231,6 +231,10 @@ async def test_an_empty_fuse_turns_the_guard_off_whatever_the_phases(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**base, "advanced": phases}
     )
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
     assert result["type"] == "create_entry"
     assert entry.options["grid"]["main_fuse_a"] is None
     assert entry.options["grid"]["phase_l2_entity"] == "sensor.l2"
