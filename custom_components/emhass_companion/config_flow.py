@@ -10,6 +10,7 @@ substance of that answer.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import functools
 from itertools import pairwise
 import logging
 import math
@@ -3518,12 +3519,49 @@ def grid_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dic
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
 
 
+_BACK_FIELD: Final = "back"
+
+
+def _back_to_menu(method: Any) -> Any:
+    """Make a step return to the options menu when its back checkbox is ticked."""
+
+    @functools.wraps(method)
+    async def wrapper(self: Any, user_input: dict[str, Any] | None = None) -> Any:
+        if user_input is not None:
+            user_input = dict(user_input)
+            if user_input.pop(_BACK_FIELD, False):
+                return await self.async_step_init()
+        return await method(self, user_input)
+
+    return wrapper
+
+
+def _options_flow_with_back(cls: Any) -> Any:
+    for name in list(vars(cls)):
+        if name.startswith("async_step_") and name != "async_step_init":
+            setattr(cls, name, _back_to_menu(getattr(cls, name)))
+    return cls
+
+
+@_options_flow_with_back
 class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
     """Retune an existing entry.
 
     A menu rather than a re-run of the whole wizard: changing the grid export
     limit should not mean re-answering every question about price sources.
     """
+
+    def async_show_form(self, *, data_schema: Any = None, **kwargs: Any) -> Any:
+        if kwargs.get("step_id") != "init" and isinstance(
+            getattr(data_schema, "schema", None), dict
+        ):
+            data_schema = vol.Schema(
+                {
+                    **data_schema.schema,
+                    vol.Optional(_BACK_FIELD, default=False): selector.BooleanSelector(),
+                }
+            )
+        return super().async_show_form(data_schema=data_schema, **kwargs)
 
     def __init__(self) -> None:
         self._inverter_key: str = ""
@@ -4041,32 +4079,61 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
     async def async_step_network_modul3_options(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Collect the three rates and how many time periods to configure."""
+        """Collect the three rates and the quarters the time-dependent tariff applies."""
         network = self.config_entry.options.get(CONF_NETWORK) or {}
         stored = network.get(CONF_PROFILE_OPTIONS) or {}
         if network.get(CONF_PROFILE) != self._network_key:
             stored = {}
         self._network_modul3_existing_periods = stored.get("periods") or []
 
+        # Older entries kept the quarters on each period; use their union.
+        quarters_default = stored.get("quarters") or sorted(
+            {
+                str(quarter)
+                for period in self._network_modul3_existing_periods
+                for quarter in period.get("quarters", [])
+            }
+        )
         profile = self._network_profiles[self._network_key]
         schema = profile.selector_schema(hass=self.hass)
-        schema[
-            vol.Required("period_count", default=max(1, len(self._network_modul3_existing_periods)))
-        ] = selector.NumberSelector(
-            selector.NumberSelectorConfig(min=1, max=12, step=1, mode="box")
+        schema[vol.Required("quarters", default=quarters_default or ["1", "2", "3", "4"])] = (
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value=str(quarter), label=f"Q{quarter} ({months})"
+                        )
+                        for quarter, months in (
+                            (1, "Jan-Mar"),
+                            (2, "Apr-Jun"),
+                            (3, "Jul-Sep"),
+                            (4, "Oct-Dec"),
+                        )
+                    ],
+                    multiple=True,
+                    mode="list",
+                )
+            )
         )
         data_schema = self.add_suggested_values_to_schema(vol.Schema(schema), stored)
 
+        errors: dict[str, str] = {}
         if user_input is not None:
             data = _flatten_sections(user_input)
-            self._network_modul3_count = int(data.pop("period_count"))
-            self._network_modul3_options = data
-            self._network_modul3_periods: list[dict[str, Any]] = []
-            return await self.async_step_network_modul3_period()
+            if not data.get("quarters"):
+                errors["base"] = "invalid_modul3_quarters"
+            else:
+                data["quarters"] = sorted(str(quarter) for quarter in data["quarters"])
+                self._network_modul3_options = data
+                self._network_modul3_periods: list[dict[str, Any]] = []
+                self._network_modul3_cursor = 0
+                return await self.async_step_network_modul3_period()
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
 
         return self.async_show_form(
             step_id="network_modul3_options",
             data_schema=data_schema,
+            errors=errors,
             description_placeholders={
                 "profile": profile.name,
                 "notes": _network_notes(profile, self.config_entry.options),
@@ -4076,87 +4143,78 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
     async def async_step_network_modul3_period(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Collect one repeatable low/high time window and its active quarters."""
-        index = len(self._network_modul3_periods)
+        """Collect one low/high time window; a checkbox adds another or removes this one."""
+        cursor = self._network_modul3_cursor
         existing = self._network_modul3_existing_periods
-        defaults = existing[index] if index < len(existing) else {}
+        defaults = existing[cursor] if cursor < len(existing) else {}
+        remaining = cursor + 1 < len(existing)
+
+        def _time_key(name: str) -> vol.Optional:
+            return (
+                vol.Optional(name, default=defaults[name])
+                if name in defaults
+                else vol.Optional(name)
+            )
+
         schema: dict[Any, Any] = {
             vol.Required("level", default=defaults.get("level", "low")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
-                        selector.SelectOptionDict(value="low", label="Low"),
-                        selector.SelectOptionDict(value="high", label="High"),
+                        selector.SelectOptionDict(value="low", label="Niederlasttarifstufe"),
+                        selector.SelectOptionDict(value="high", label="Hochlasttarifstufe"),
                     ],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Required("start", default=defaults["start"])
-            if "start" in defaults
-            else vol.Required("start"): selector.TimeSelector(),
-            vol.Required("end", default=defaults["end"])
-            if "end" in defaults
-            else vol.Required("end"): selector.TimeSelector(),
+            _time_key("start"): selector.TimeSelector(),
+            _time_key("end"): selector.TimeSelector(),
         }
-        quarter_options = [
-            selector.SelectOptionDict(value=str(quarter), label=f"Q{quarter} (months {months})")
-            for quarter, months in ((1, "Jan-Mar"), (2, "Apr-Jun"), (3, "Jul-Sep"), (4, "Oct-Dec"))
-        ]
-        quarter_key = (
-            vol.Required("quarters", default=defaults["quarters"])
-            if "quarters" in defaults
-            else vol.Required("quarters", default=["1", "2", "3", "4"])
-            if index == 0
-            else vol.Required("quarters")
-        )
-        schema[quarter_key] = selector.SelectSelector(
-            selector.SelectSelectorConfig(options=quarter_options, multiple=True, mode="list")
-        )
+        if defaults:
+            schema[vol.Optional("remove", default=False)] = selector.BooleanSelector()
+        schema[vol.Optional("add_another", default=remaining)] = selector.BooleanSelector()
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            start = dt_util.parse_time(str(user_input.get("start", "")))
-            end = dt_util.parse_time(str(user_input.get("end", "")))
-            quarters = user_input.get("quarters") or []
-            if start is None or end is None or start == end or not quarters:
-                errors["base"] = "invalid_modul3_period"
+            if user_input.get("remove"):
+                valid = True
             else:
-                months_by_quarter = {
-                    "1": [1, 2, 3],
-                    "2": [4, 5, 6],
-                    "3": [7, 8, 9],
-                    "4": [10, 11, 12],
-                }
-                period_months = sorted(
-                    {
-                        month
-                        for quarter in quarters
-                        for month in months_by_quarter.get(str(quarter), [])
+                start = dt_util.parse_time(str(user_input.get("start", "")))
+                end = dt_util.parse_time(str(user_input.get("end", "")))
+                valid = start is not None and end is not None and start != end
+                if valid:
+                    months_by_quarter = {
+                        "1": [1, 2, 3],
+                        "2": [4, 5, 6],
+                        "3": [7, 8, 9],
+                        "4": [10, 11, 12],
                     }
-                )
-                if not period_months:
-                    errors["base"] = "invalid_modul3_period"
-                else:
                     self._network_modul3_periods.append(
                         {
                             "level": user_input["level"],
                             "start": start.isoformat(),
                             "end": end.isoformat(),
-                            "months": period_months,
-                            "quarters": [str(quarter) for quarter in quarters],
+                            "months": sorted(
+                                month
+                                for quarter in self._network_modul3_options["quarters"]
+                                for month in months_by_quarter[quarter]
+                            ),
                         }
                     )
-                    if len(self._network_modul3_periods) < self._network_modul3_count:
-                        return await self.async_step_network_modul3_period()
-
-                    options = dict(self.config_entry.options)
-                    options[CONF_NETWORK] = {
-                        CONF_PROFILE: self._network_key,
-                        CONF_PROFILE_OPTIONS: {
-                            **self._network_modul3_options,
-                            "periods": self._network_modul3_periods,
-                        },
-                    }
-                    return self.async_create_entry(data=options)
+            if not valid:
+                errors["base"] = "invalid_modul3_period"
+            else:
+                self._network_modul3_cursor += 1
+                if user_input.get("add_another") or remaining:
+                    return await self.async_step_network_modul3_period()
+                options = dict(self.config_entry.options)
+                options[CONF_NETWORK] = {
+                    CONF_PROFILE: self._network_key,
+                    CONF_PROFILE_OPTIONS: {
+                        **self._network_modul3_options,
+                        "periods": self._network_modul3_periods,
+                    },
+                }
+                return self.async_create_entry(data=options)
 
         data_schema = vol.Schema(schema)
         if user_input is not None:
@@ -4165,11 +4223,8 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             step_id="network_modul3_period",
             data_schema=data_schema,
             errors=errors,
-            description_placeholders={
-                "period": str(index + 1),
-                "count": str(self._network_modul3_count),
-            },
-            last_step=index + 1 == self._network_modul3_count,
+            description_placeholders={"period": str(cursor + 1)},
+            last_step=False,
         )
 
     async def async_step_inverter(

@@ -479,7 +479,8 @@
         "title": "House consumption",
         "description": "Choose how EMHASS should predict your household's baseline consumption. Create a house load sensor from your total house power, or select an existing load source.",
         "data": {
-          "profile": "Load forecast source"
+          "profile": "Load forecast source",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "profile": "A sensor that already leaves out your deferrable loads; EMHASS learns from its history.\nA generic daily shape scaled to an average power you enter. No sensor needed.\nReads a ready-made forecast from any entity."
@@ -489,7 +490,8 @@
         "title": "Create a house load sensor",
         "description": "Pick the sensor that measures your total house power. It should exclude the battery's own charge/discharge power -- EMHASS plans the battery separately, and counting its power here would throw off the load forecast. EMHASS Companion will create a new sensor that keeps this reading minus whatever your deferrable loads are drawing at any moment, and use that for the load forecast.",
         "data": {
-          "house_load_total_entity": "Total house power sensor"
+          "house_load_total_entity": "Total house power sensor",
+          "back": "← Back to menu (discard changes)"
         }
       },
       "load_options": {
@@ -500,6 +502,9 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "back": "← Back to menu (discard changes)"
         }
       },
       "load_create_options": {
@@ -510,13 +515,17 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "back": "← Back to menu (discard changes)"
         }
       },
       "pv": {
         "title": "Solar forecast",
         "description": "Change where the PV forecast comes from, or retune the source you use. After an update, a profile's defaults can gain entries; they are offered here rather than applied for you.\n\n{profiles}",
         "data": {
-          "profile": "Solar forecast source"
+          "profile": "Solar forecast source",
+          "back": "← Back to menu (discard changes)"
         },
         "sections": {
           "advanced": {
@@ -539,6 +548,9 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "back": "← Back to menu (discard changes)"
         }
       },
       "battery": {
@@ -554,7 +566,8 @@
           "soc_max": "Maximum charge level",
           "soc_entity": "Battery SOC sensor",
           "battery_power_entity": "Battery power sensor",
-          "battery_power_invert": "That sensor is positive when charging"
+          "battery_power_invert": "That sensor is positive when charging",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
@@ -616,7 +629,8 @@
         "data": {
           "hybrid_inverter": "Shared inverter (hybrid)",
           "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-          "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+          "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit."
@@ -641,7 +655,8 @@
         "data": {
           "grid_import_max_w": "Maximum import power",
           "grid_export_max_w": "Maximum export power",
-          "optimization_time_step": "Time resolution (minutes)"
+          "optimization_time_step": "Time resolution (minutes)",
+          "back": "← Back to menu (discard changes)"
         },
         "sections": {
           "advanced": {
@@ -687,7 +702,8 @@
           "buy_adder": "Import addition per kWh",
           "sell_mode": "Export price method",
           "sell_multiplier": "Export multiplier",
-          "sell_adder": "Export addition per kWh"
+          "sell_adder": "Export addition per kWh",
+          "back": "← Back to menu (discard changes)"
         },
         "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
         "sections": {
@@ -712,7 +728,8 @@
         "title": "Inverter profile",
         "description": "How the battery is actually controlled. Leave this unset and the integration only ever reads.\n\nDon't see your inverter? **Scripts** works with any inverter you can already control from Home Assistant, and advanced users can write their own YAML profile for a dedicated entry - see the profiles guide in the documentation.\n\nPlease report if you get an untested profile running on [GitHub]({issues}).\n\nNothing is written to your hardware until you also turn on the Control enabled switch.",
         "data": {
-          "profile": "Inverter profile"
+          "profile": "Inverter profile",
+          "back": "← Back to menu (discard changes)"
         }
       },
       "inverter_options": {
@@ -777,7 +794,8 @@
           "power_number": "Charge/discharge power",
           "feed_in_limitation_select": "Feed-in limitation",
           "feed_in_limitation_number": "Feed-in limitation power",
-          "ems_mode_select": "EMS mode"
+          "ems_mode_select": "EMS mode",
+          "back": "← Back to menu (discard changes)"
         },
         "sections": {
           "advanced": {
@@ -828,7 +846,8 @@
         "title": "Outdoor temperature",
         "description": "Where the outdoor temperature forecast comes from. Only used once a thermal load exists.\n\n{profiles}\n\nOther sources are under **Advanced settings**.",
         "data": {
-          "profile": "Temperature source"
+          "profile": "Temperature source",
+          "back": "← Back to menu (discard changes)"
         },
         "sections": {
           "advanced": {
@@ -851,13 +870,17 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "back": "← Back to menu (discard changes)"
         }
       },
       "network": {
         "title": "Network tariff",
         "description": "Pick your grid operator's network tariff, or leave blank if you have a flat per-kWh fee. See the [documentation]({docs}) for what each profile does and how to add your own. Find and share ready-made profiles on [Discord]({discord}).",
         "data": {
-          "profile": "Network tariff profile"
+          "profile": "Network tariff profile",
+          "back": "← Back to menu (discard changes)"
         }
       },
       "network_options": {
@@ -868,45 +891,53 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "back": "← Back to menu (discard changes)"
         }
       },
       "network_modul3_options": {
         "title": "Configure German §14a Module 3",
-        "description": "{notes}",
+        "description": "{notes}\n\nNot sure which tariff applies to you? Enter your postal code at https://www.14a-atlas.de/ to see your grid operator, its tariff and its time periods.\n\nAt all times and in all quarters not covered by the time periods you enter on the next pages, the Standardlasttarifstufe is used.",
         "data": {
-          "low_price_ct": "Low grid fee (ct/kWh)",
-          "standard_price_ct": "Standard grid fee (ct/kWh)",
-          "high_price_ct": "High grid fee (ct/kWh)",
-          "period_count": "Number of low/high periods"
+          "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
+          "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",
+          "high_price_ct": "Hochlasttarifstufe (ct/kWh)",
+          "quarters": "Quarters with time-dependent prices",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
-          "low_price_ct": "Niedertarif rate from your grid operator's current price sheet.",
-          "standard_price_ct": "Standardtarif rate; used at all times outside the periods you enter.",
-          "high_price_ct": "Hochtarif rate from your grid operator's current price sheet.",
-          "period_count": "Configure each distinct time window on the following pages. Up to 12 periods are supported."
+          "low_price_ct": "Niederlasttarifstufe rate from your grid operator's current price sheet.",
+          "standard_price_ct": "Standardlasttarifstufe rate; used at all times outside the periods you enter.",
+          "high_price_ct": "Hochlasttarifstufe rate from your grid operator's current price sheet.",
+          "quarters": "The quarters your grid operator applies the time-dependent tariff. In the other quarters the Standardlasttarifstufe is used all day."
         }
       },
       "network_modul3_period": {
-        "title": "Module 3 period {period} of {count}",
-        "description": "Enter one low- or high-fee time window and select the quarters when it applies. Use another period for each separate window.",
+        "title": "Module 3 time period {period}",
+        "description": "Enter one Niederlasttarifstufe or Hochlasttarifstufe time window. Tick \"Add another time period\" to enter more. Times outside all periods use the Standardlasttarifstufe.",
         "data": {
-          "level": "Grid-fee level",
+          "level": "Tariff level",
           "start": "From",
           "end": "Until",
-          "quarters": "Active quarters"
+          "remove": "Remove this time period",
+          "add_another": "Add another time period",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
-          "level": "Choose Niedertarif (low) or Hochtarif (high). The standard rate applies outside configured windows.",
+          "level": "Niederlasttarifstufe (low) or Hochlasttarifstufe (high). The Standardlasttarifstufe applies outside all configured windows.",
           "start": "Local start time. The end may be earlier to describe a period crossing midnight.",
           "end": "Local end time; this boundary is exclusive.",
-          "quarters": "Select every quarter in which this time window applies."
+          "remove": "Discard this saved period instead of keeping it.",
+          "add_another": "Submit this period and show a form for the next one."
         }
       },
       "compatibility": {
         "title": "EMHASS entity names",
         "description": "Publish the plan sensors under the entity ids EMHASS itself uses, so dashboards, templates and other integrations written for EMHASS keep working. Off by default; turning it back off restores the names the sensors had before.{conflicts}",
         "data": {
-          "emhass_standard_names": "Use EMHASS's entity names"
+          "emhass_standard_names": "Use EMHASS's entity names",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "emhass_standard_names": "Renames the plan sensors to p_pv_forecast, p_load_forecast, p_grid_forecast, p_batt_forecast, soc_batt_forecast, optim_status, total_cost_fun_value, unit_load_cost and unit_prod_price, plus p_pv_curtailment and p_hybrid_inverter where you have those, and also publishes their forecast series in EMHASS's format. Per-load sensors keep their own names -- EMHASS numbers those P_deferrable0, P_deferrable1 and so on by load order, and an entity id never moves once assigned, so adding or renaming a load would leave the number pointing at the wrong appliance."
@@ -916,7 +947,8 @@
         "title": "Cost and savings",
         "description": "Track what the grid actually cost you, and what solar and the battery saved against a house with neither. Measured from your own meters and your own prices — nothing here changes the optimisation.{found}\n\nThe meters were read from your Energy dashboard. They are stored when you submit, so reorganising that dashboard later cannot silently repoint them. Open *Meters* only if something above is wrong or missing.",
         "data": {
-          "metering_enabled": "Track cost and savings"
+          "metering_enabled": "Track cost and savings",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "metering_enabled": "Creates the cost and savings sensors. Turning it off removes them and stops the tracking; the next 24 h forecast sensors are unaffected either way."
@@ -947,7 +979,8 @@
         "description": "Limits for the optimiser's solver, sent with every run and overriding what is stored in EMHASS. The defaults suit most setups; raise the time limit if runs sometimes end without a feasible plan.",
         "data": {
           "lp_solver_timeout": "Solver time limit",
-          "lp_solver_mip_rel_gap": "Solver accepted gap"
+          "lp_solver_mip_rel_gap": "Solver accepted gap",
+          "back": "← Back to menu (discard changes)"
         },
         "data_description": {
           "lp_solver_timeout": "Seconds the solver may search before it must stop (lp_solver_timeout). Default 45, maximum 240 (the request to EMHASS gives up after 300). Long horizons or many deferrable loads and thermal tanks can need more.",
@@ -962,7 +995,8 @@
       "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
-      "invalid_modul3_period": "Choose a valid, non-empty time window and at least one quarter."
+      "invalid_modul3_period": "Enter a valid, non-empty time window with different start and end times.",
+      "invalid_modul3_quarters": "Select at least one quarter."
     }
   },
   "selector": {

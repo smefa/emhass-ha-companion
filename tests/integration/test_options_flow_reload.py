@@ -160,7 +160,7 @@ async def test_create_a_house_load_sensor_lets_you_pick_the_forecast_method(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "load"}
     )
-    (marker,) = result["data_schema"].schema
+    (marker,) = (key for key in result["data_schema"].schema if key == "profile")
     assert marker.description["suggested_value"] == "load/sensor"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"profile": "__create__"}
@@ -381,8 +381,8 @@ async def test_the_load_picker_has_one_mutually_exclusive_selector(
         result["flow_id"], {"next_step_id": "load"}
     )
     schema = result["data_schema"].schema
-    assert set(schema) == {"profile"}
-    (marker,) = schema
+    assert set(schema) == {"profile", "back"}
+    (marker,) = (key for key in schema if key == "profile")
     values = [o["value"] for o in schema[marker].config["options"]]
     assert values == ["__create__", "load/sensor", "load/emhass_native", "load/forecast_entity"]
 
@@ -473,7 +473,7 @@ async def test_switching_from_created_sensor_uses_the_selected_source_after_relo
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "load"}
     )
-    (marker,) = result["data_schema"].schema
+    (marker,) = (key for key in result["data_schema"].schema if key == "profile")
     assert marker.description["suggested_value"] == "__create__"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"profile": profile}

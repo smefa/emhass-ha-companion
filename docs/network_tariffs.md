@@ -65,12 +65,19 @@ the same way.
 
 ### Germany §14a EnWG Module 3
 
-Select **Germany §14a EnWG Module 3 (manual)**, enter the three rates in
-ct/kWh, and set how many distinct low/high periods appear in the operator's
-price sheet. The following form repeats once per period. Choose the low or high
-level, enter its local start and end times, and select the quarters in which it
-applies. The standard fee is used everywhere not covered by a configured
-period. Windows that cross midnight are supported; the end time is exclusive.
+Select **Germany §14a EnWG Module 3 (manual)** and enter the three rates in
+ct/kWh: Niederlasttarifstufe, Standardlasttarifstufe and Hochlasttarifstufe.
+Then select the quarters in which your grid operator applies time-dependent
+prices; this applies to the whole profile. In other quarters the
+Standardlasttarifstufe is used all day. The next form is one time period: choose
+Niederlasttarifstufe or Hochlasttarifstufe and its local start and end times.
+Tick **Add another time period** to enter more, or **Remove this time period**
+to drop a saved one. All times not covered by a period use the
+Standardlasttarifstufe. Windows that cross midnight are supported; the end time
+is exclusive.
+
+To find your grid operator's tariff and time periods, enter your postal code at
+[14a-atlas.de](https://www.14a-atlas.de/).
 
 Use the same tax basis as the price forecast being optimised: if that forecast
 already includes VAT, enter gross grid-fee rates; if it is net, enter net rates.
