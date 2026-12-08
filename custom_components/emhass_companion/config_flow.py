@@ -209,6 +209,7 @@ from .const import (
     MIN_EMHASS_VERSION,
     NETWORK_TARIFF_DOCS_URL,
     PRICE_ADVANCED_PROFILES,
+    PRICE_DOCS_URL,
     PRICE_PROFILE_ORDER,
     PROFILE_KEY_LOAD_SENSOR,
     PROFILE_KIND_INVERTER,
@@ -1020,6 +1021,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             ),
             errors=errors,
+            description_placeholders={"docs": PRICE_DOCS_URL},
         )
 
     # -- solar ----------------------------------------------------------------
@@ -3537,6 +3539,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         self._pv_key: str = ""
         self._pv_profiles: dict[str, Profile] = {}
         self._house_load_total_entity: str = ""
+        self._price_key: str = ""
+        self._price_profiles: dict[str, Profile] = {}
+        self._pending_tariff_input: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
@@ -4363,23 +4368,80 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_tariff(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         options = dict(self.config_entry.options)
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_PRICE)
+        if not choices:
+            return self.async_abort(reason="no_profiles")
+
+        available_keys = {profile.key for profile in choices}
+        current_price = options.get(CONF_PRICE) or {}
+        current_key = current_price.get(CONF_PROFILE)
+        suggested_key = current_key
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = _flatten_sections(user_input)
-            errors = _tariff_errors(user_input)
+            selected_key = user_input.pop(CONF_PROFILE, None)
+            if selected_key not in available_keys:
+                errors["base"] = "price_profile_required"
+            else:
+                suggested_key = selected_key
+                errors = _tariff_errors(user_input)
             if not errors:
+                if selected_key != current_key:
+                    self._price_profiles = profiles
+                    self._price_key = selected_key
+                    self._pending_tariff_input = user_input
+                    return await self.async_step_price_options()
+
                 options["tariff"] = _collect_tariff(user_input)
                 options[CONF_PRICE_FORECAST] = _collect_price_forecast(user_input)
                 return self.async_create_entry(data=options)
 
+        price_source = {
+            vol.Required(
+                CONF_PROFILE,
+                description={
+                    "suggested_value": (suggested_key if suggested_key in available_keys else None)
+                },
+            ): _profile_selector(choices, order=PRICE_PROFILE_ORDER)
+        }
         return self.async_show_form(
             step_id="tariff",
             data_schema=vol.Schema(
-                tariff_schema(
-                    options.get("tariff", {}),
-                    advanced_open=bool(errors),
-                    forecast=options.get(CONF_PRICE_FORECAST),
-                )
+                {
+                    **price_source,
+                    **tariff_schema(
+                        options.get("tariff", {}),
+                        advanced_open=bool(errors),
+                        forecast=options.get(CONF_PRICE_FORECAST),
+                    ),
+                }
             ),
             errors=errors,
+            description_placeholders={"docs": PRICE_DOCS_URL},
+        )
+
+    async def async_step_price_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        profile = self._price_profiles[self._price_key]
+        options = dict(self.config_entry.options)
+
+        if user_input is not None or not profile.options:
+            profile_options = _flatten_sections(user_input) if user_input is not None else {}
+            options[CONF_PRICE] = {
+                CONF_PROFILE: self._price_key,
+                CONF_PROFILE_OPTIONS: profile_options,
+            }
+            options["tariff"] = _collect_tariff(self._pending_tariff_input)
+            options[CONF_PRICE_FORECAST] = _collect_price_forecast(self._pending_tariff_input)
+            return self.async_create_entry(data=options)
+
+        return self.async_show_form(
+            step_id="price_options",
+            data_schema=vol.Schema(profile.selector_schema(hass=self.hass)),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+            },
         )

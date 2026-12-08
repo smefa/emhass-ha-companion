@@ -122,6 +122,11 @@ actually pay or get paid, for import and export separately:
   opens the section for you.
 
 
+More template examples, such as a fixed import price combined with an export
+price that drops to zero when the spot price is zero or negative, are in the
+[Setup reference](../setup.md#template-examples).
+
+
 ### Price forecast (optional)
 
 Most price sources only publish up to the end of the day they have announced
@@ -450,9 +455,9 @@ see **[Thermal loads](thermal_loads.md)**. **Inverter profile** is the same
 step you saw during setup, so this is where you go to add a profile you
 skipped, or to swap one.
 
-The electricity price source is the one exception — changing which *source*
-you use means removing and re-adding the integration, since it decides which
-other questions even apply.
+Change the electricity price source later from **Configure → Buy and sell
+prices**. Choosing a different source opens its required settings before
+saving; the import and export price adjustments stay on the same form.
 
 To move EMHASS itself to a different address, use **Reconfigure** instead —
 everything else you've set up is left untouched:
