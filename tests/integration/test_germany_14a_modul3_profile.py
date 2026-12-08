@@ -116,36 +116,54 @@ async def test_network_setup_collects_multiple_periods_and_maps_quarters(
             "low_price_ct": 0.95,
             "standard_price_ct": 9.53,
             "high_price_ct": 15.65,
-            "period_count": 2,
+            "quarters": ["4", "1"],
         }
     )
     assert result["step_id"] == "network_modul3_period"
     first = await flow.async_step_network_modul3_period(
-        {
-            "level": "low",
-            "start": "00:00:00",
-            "end": "07:00:00",
-            "quarters": ["1", "4"],
-        }
+        {"level": "low", "start": "00:00:00", "end": "07:00:00", "add_another": True}
     )
-    assert first["description_placeholders"] == {"period": "2", "count": "2"}
+    assert first["step_id"] == "network_modul3_period"
     result = await flow.async_step_network_modul3_period(
-        {
-            "level": "high",
-            "start": "15:00:00",
-            "end": "20:00:00",
-            "quarters": ["2", "3"],
-        }
+        {"level": "high", "start": "15:00:00", "end": "20:00:00", "add_another": False}
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     saved = result["data"][CONF_NETWORK]
     assert saved[CONF_PROFILE] == PROFILE_KEY
-    periods = saved[CONF_PROFILE_OPTIONS]["periods"]
-    assert periods[0]["months"] == [1, 2, 3, 10, 11, 12]
-    assert periods[1]["months"] == [4, 5, 6, 7, 8, 9]
-    assert saved[CONF_PROFILE_OPTIONS]["high_price_ct"] == 15.65
-    assert "period_count" not in saved[CONF_PROFILE_OPTIONS]
+    options = saved[CONF_PROFILE_OPTIONS]
+    assert options["quarters"] == ["1", "4"]
+    assert [period["months"] for period in options["periods"]] == [[1, 2, 3, 10, 11, 12]] * 2
+    assert options["high_price_ct"] == 15.65
+
+
+async def test_network_setup_can_remove_a_saved_period(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={CONF_NETWORK: {CONF_PROFILE: PROFILE_KEY, CONF_PROFILE_OPTIONS: OPTIONS}},
+    )
+    entry.add_to_hass(hass)
+    flow = EmhassCompanionOptionsFlow()
+    flow.hass = hass
+    flow.handler = entry.entry_id
+    flow._network_key = PROFILE_KEY
+    flow._network_profiles = (await async_load_profiles(hass)).profiles
+
+    result = await flow.async_step_network_modul3_options(
+        {"low_price_ct": 1, "standard_price_ct": 2, "high_price_ct": 3, "quarters": ["1", "2"]}
+    )
+    assert result["step_id"] == "network_modul3_period"
+    result = await flow.async_step_network_modul3_period({"level": "low", "remove": True})
+    assert result["step_id"] == "network_modul3_period"
+    result = await flow.async_step_network_modul3_period(
+        {"level": "high", "start": "15:00:00", "end": "20:00:00"}
+    )
+
+    periods = result["data"][CONF_NETWORK][CONF_PROFILE_OPTIONS]["periods"]
+    assert len(periods) == 1
+    assert periods[0]["level"] == "high"
+    assert periods[0]["months"] == [1, 2, 3, 4, 5, 6]
 
 
 async def test_network_setup_rejects_empty_periods(hass: HomeAssistant) -> None:
@@ -162,16 +180,29 @@ async def test_network_setup_rejects_empty_periods(hass: HomeAssistant) -> None:
     flow._network_profiles = (await async_load_profiles(hass)).profiles
     flow._network_modul3_existing_periods = []
     flow._network_modul3_periods = []
-    flow._network_modul3_count = 1
+    flow._network_modul3_cursor = 0
+    flow._network_modul3_options = {"quarters": ["1"]}
 
     result = await flow.async_step_network_modul3_period(
         {
             "level": "low",
             "start": "06:00:00",
             "end": "06:00:00",
-            "quarters": ["1"],
         }
     )
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_modul3_period"}
+
+
+async def test_options_steps_offer_back_to_menu(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={"url": "http://localhost:5000"}, options={})
+    entry.add_to_hass(hass)
+    flow = EmhassCompanionOptionsFlow()
+    flow.hass = hass
+    flow.handler = entry.entry_id
+
+    form = await flow.async_step_grid()
+    assert "back" in {str(key) for key in form["data_schema"].schema}
+    result = await flow.async_step_grid({"back": True})
+    assert result["type"] is FlowResultType.MENU

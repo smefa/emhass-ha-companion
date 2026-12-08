@@ -479,7 +479,8 @@
         "title": "Husets förbrukning",
         "description": "Välj hur EMHASS ska förutsäga hushållets basförbrukning. Skapa en huslastsensor från din totala huseffekt, eller välj en befintlig lastkälla.",
         "data": {
-          "profile": "Källa för förbrukningsprognos"
+          "profile": "Källa för förbrukningsprognos",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "profile": "En sensor som redan utesluter dina styrbara laster; EMHASS lär sig av dess historik.\nEn generisk dygnskurva skalad till en medeleffekt du anger. Ingen sensor behövs.\nLäser en färdig prognos från valfri entitet."
@@ -489,7 +490,8 @@
         "title": "Skapa en sensor för husets last",
         "description": "Välj sensorn som mäter husets totala eleffekt. Den bör inte inkludera batteriets egen laddnings-/urladdningseffekt -- EMHASS planerar batteriet separat, och om dess effekt räknas med här blir förbrukningsprognosen missvisande. EMHASS Companion skapar en ny sensor som håller detta värde minus vad dina styrbara laster drar för stunden, och använder den för förbrukningsprognosen.",
         "data": {
-          "house_load_total_entity": "Sensor för husets totala eleffekt"
+          "house_load_total_entity": "Sensor för husets totala eleffekt",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "load_options": {
@@ -500,6 +502,9 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "load_create_options": {
@@ -510,13 +515,17 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "pv": {
         "title": "Solprognos",
         "description": "Ändra varifrån solprognosen kommer, eller justera källan du använder. Efter en uppdatering kan en profils standardval ha fått fler poster; de erbjuds här i stället för att sättas åt dig.\n\n{profiles}",
         "data": {
-          "profile": "Källa för solprognos"
+          "profile": "Källa för solprognos",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "sections": {
           "advanced": {
@@ -539,6 +548,9 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "battery": {
@@ -554,7 +566,8 @@
           "soc_max": "Högsta laddningsnivå",
           "soc_entity": "Sensor för batteriets laddningsnivå",
           "battery_power_entity": "Sensor för batteriets effekt",
-          "battery_power_invert": "Sensorn är positiv vid laddning"
+          "battery_power_invert": "Sensorn är positiv vid laddning",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
@@ -616,7 +629,8 @@
         "data": {
           "hybrid_inverter": "Delad växelriktare (hybrid)",
           "inverter_ac_output_max_w": "Maximal AC-uteffekt (urladdning/export)",
-          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)"
+          "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns."
@@ -641,7 +655,8 @@
         "data": {
           "grid_import_max_w": "Maximal effekt från nätet",
           "grid_export_max_w": "Maximal effekt till nätet",
-          "optimization_time_step": "Tidsupplösning (minuter)"
+          "optimization_time_step": "Tidsupplösning (minuter)",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "sections": {
           "advanced": {
@@ -687,7 +702,8 @@
           "buy_adder": "Tillägg per kWh vid inköp",
           "sell_mode": "Metod för säljpris",
           "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg per kWh vid försäljning"
+          "sell_adder": "Tillägg per kWh vid försäljning",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "sections": {
           "advanced": {
@@ -712,7 +728,8 @@
         "title": "Växelriktarprofil",
         "description": "Hur batteriet faktiskt styrs. Lämnar du detta tomt läser integrationen bara.\n\nSer du inte din växelriktare? **Skript** fungerar med vilken växelriktare som helst som du redan kan styra från Home Assistant, och avancerade användare kan skriva en egen YAML-profil för en dedikerad post - se profilguiden i dokumentationen.\n\nRapportera gärna om du får en otestad profil att fungera på [GitHub]({issues}).\n\nInget skrivs till din utrustning förrän du dessutom slår på reglaget Styrning aktiverad.",
         "data": {
-          "profile": "Växelriktarprofil"
+          "profile": "Växelriktarprofil",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "inverter_options": {
@@ -777,7 +794,8 @@
           "power_number": "Laddnings-/urladdningseffekt",
           "feed_in_limitation_select": "Begränsning av inmatning",
           "feed_in_limitation_number": "Effekt för inmatningsbegränsning",
-          "ems_mode_select": "EMS-läge"
+          "ems_mode_select": "EMS-läge",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "sections": {
           "advanced": {
@@ -828,7 +846,8 @@
         "title": "Utetemperatur",
         "description": "Varifrån prognosen för utomhustemperatur kommer. Används först när du har en termisk last.\n\n{profiles}\n\nAndra källor finns under **Avancerade inställningar**.",
         "data": {
-          "profile": "Temperaturkälla"
+          "profile": "Temperaturkälla",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "sections": {
           "advanced": {
@@ -851,13 +870,17 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "network": {
         "title": "Nättariff",
         "description": "Välj din nätägares nättariff, eller lämna tomt om nätavgiften är en fast avgift per kWh. Se [dokumentationen]({docs}) för vad varje profil gör och hur du lägger till en egen. Färdiga profiler hittar och delar du på [Discord]({discord}).",
         "data": {
-          "profile": "Nättariffprofil"
+          "profile": "Nättariffprofil",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "network_options": {
@@ -868,45 +891,53 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         }
       },
       "network_modul3_options": {
         "title": "Konfigurera tysk §14a Modul 3",
-        "description": "{notes}",
+        "description": "{notes}\n\nOsäker på vilken tariff som gäller dig? Ange ditt postnummer på https://www.14a-atlas.de/ för att se din nätägare, dess tariff och tidsperioder.\n\nVid alla tider och i alla kvartal som inte täcks av tidsperioderna du anger på nästa sidor används Standardlasttarifstufe.",
         "data": {
-          "low_price_ct": "Låg nätavgift (ct/kWh)",
-          "standard_price_ct": "Standardnätavgift (ct/kWh)",
-          "high_price_ct": "Hög nätavgift (ct/kWh)",
-          "period_count": "Antal perioder med låg/hög avgift"
+          "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
+          "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",
+          "high_price_ct": "Hochlasttarifstufe (ct/kWh)",
+          "quarters": "Kvartal med tidsberoende priser",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
-          "low_price_ct": "Niedertarif från nätägarens aktuella prislista.",
-          "standard_price_ct": "Standardtarif; används utanför perioderna du anger.",
-          "high_price_ct": "Hochtarif från nätägarens aktuella prislista.",
-          "period_count": "Konfigurera varje separat tidsfönster på följande sidor. Upp till 12 perioder stöds."
+          "low_price_ct": "Niederlasttarifstufe från nätägarens aktuella prislista.",
+          "standard_price_ct": "Standardlasttarifstufe; används utanför perioderna du anger.",
+          "high_price_ct": "Hochlasttarifstufe från nätägarens aktuella prislista.",
+          "quarters": "Kvartalen då nätägaren tillämpar den tidsberoende tariffen. Övriga kvartal används Standardlasttarifstufe hela dygnet."
         }
       },
       "network_modul3_period": {
-        "title": "Modul 3-period {period} av {count}",
-        "description": "Ange ett tidsfönster med låg eller hög avgift och välj kvartalen då det gäller. Använd en period per separat tidsfönster.",
+        "title": "Modul 3-tidsperiod {period}",
+        "description": "Ange ett tidsfönster för Niederlasttarifstufe eller Hochlasttarifstufe. Bocka i \"Lägg till ytterligare en tidsperiod\" för att ange fler. Tider utanför alla perioder använder Standardlasttarifstufe.",
         "data": {
-          "level": "Nättariffnivå",
+          "level": "Tariffnivå",
           "start": "Från",
           "end": "Till",
-          "quarters": "Aktiva kvartal"
+          "remove": "Ta bort denna tidsperiod",
+          "add_another": "Lägg till ytterligare en tidsperiod",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
-          "level": "Välj Niedertarif (låg) eller Hochtarif (hög). Standardavgiften gäller utanför konfigurerade fönster.",
+          "level": "Niederlasttarifstufe (låg) eller Hochlasttarifstufe (hög). Standardlasttarifstufe gäller utanför alla konfigurerade fönster.",
           "start": "Lokal starttid. Sluttiden kan vara tidigare för att beskriva en period över midnatt.",
           "end": "Lokal sluttid; denna gräns är exkluderad.",
-          "quarters": "Välj alla kvartal då detta tidsfönster gäller."
+          "remove": "Släng den sparade perioden i stället för att behålla den.",
+          "add_another": "Skicka in denna period och visa formuläret för nästa."
         }
       },
       "compatibility": {
         "title": "EMHASS entitetsnamn",
         "description": "Publicera plansensorerna under de entitets-id som EMHASS själv använder, så att paneler, mallar och andra integrationer skrivna för EMHASS fortsätter fungera. Av som standard; slår du av det igen återställs de namn sensorerna hade innan.{conflicts}",
         "data": {
-          "emhass_standard_names": "Använd EMHASS entitetsnamn"
+          "emhass_standard_names": "Använd EMHASS entitetsnamn",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "emhass_standard_names": "Byter namn på plansensorerna till p_pv_forecast, p_load_forecast, p_grid_forecast, p_batt_forecast, soc_batt_forecast, optim_status, total_cost_fun_value, unit_load_cost och unit_prod_price, samt p_pv_curtailment och p_hybrid_inverter där du har dem, och publicerar även deras prognosserier i EMHASS format. Sensorer per last behåller sina egna namn -- EMHASS numrerar dem P_deferrable0, P_deferrable1 och så vidare efter lastordning, och ett entitets-id flyttar sig aldrig när det väl satts, så att lägga till eller byta namn på en last skulle lämna numret pekande på fel apparat."
@@ -916,7 +947,8 @@
         "title": "Kostnad och besparing",
         "description": "Följ vad elnätet faktiskt kostade dig, och vad solen och batteriet sparade jämfört med ett hus utan någotdera. Mätt från dina egna mätare och dina egna priser — inget här påverkar optimeringen.{found}\n\nMätarna lästes från din energipanel. De sparas när du skickar in, så att en omorganisation av panelen senare inte kan peka om dem i tysthet. Öppna *Mätare* bara om något ovan är fel eller saknas.",
         "data": {
-          "metering_enabled": "Följ kostnad och besparing"
+          "metering_enabled": "Följ kostnad och besparing",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "metering_enabled": "Skapar sensorerna för kostnad och besparing. Stänger du av den tas de bort och mätningen upphör; prognossensorerna för 24 h påverkas inte."
@@ -947,7 +979,8 @@
         "description": "Gränser för optimerarens lösare, som skickas med varje körning och går före det som är sparat i EMHASS. Standardvärdena passar de flesta; höj tidsgränsen om körningar ibland slutar utan en möjlig plan.",
         "data": {
           "lp_solver_timeout": "Lösarens tidsgräns",
-          "lp_solver_mip_rel_gap": "Lösarens godtagna avvikelse"
+          "lp_solver_mip_rel_gap": "Lösarens godtagna avvikelse",
+          "back": "← Tillbaka till menyn (kasta ändringar)"
         },
         "data_description": {
           "lp_solver_timeout": "Sekunder som lösaren får söka innan den måste stoppa (lp_solver_timeout). Standard 45, högst 240 (anropet till EMHASS ger upp efter 300). Långa horisonter eller många styrbara laster och värmetankar kan behöva mer.",
@@ -962,7 +995,8 @@
       "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
-      "invalid_modul3_period": "Välj ett giltigt, icke-tomt tidsfönster och minst ett kvartal."
+      "invalid_modul3_period": "Ange ett giltigt, icke-tomt tidsfönster med olika start- och sluttid.",
+      "invalid_modul3_quarters": "Välj minst ett kvartal."
     }
   },
   "selector": {

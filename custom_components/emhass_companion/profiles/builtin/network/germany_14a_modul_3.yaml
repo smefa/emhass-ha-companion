@@ -2,8 +2,9 @@ name: Germany §14a EnWG Module 3 (manual)
 kind: network
 version: 1
 description: >-
-  Enter the low, standard and high grid fees, then add as many daily time
-  periods as your operator uses and choose the quarters each period applies.
+  Enter the Niederlasttarifstufe, Standardlasttarifstufe and Hochlasttarifstufe
+  grid fees, choose the quarters where your operator applies time-dependent
+  prices, then add as many daily time periods as your operator uses.
 notes: >-
   Enter rates in ct/kWh using the same tax basis as your price forecast. For
   example, if the forecast includes VAT, use the gross grid-fee rates. Times
@@ -17,16 +18,16 @@ detect:
 
 options:
   low_price_ct:
-    name: Low grid fee (ct/kWh)
-    description: Module 3 Niedertarif.
+    name: Niederlasttarifstufe (ct/kWh)
+    description: Module 3 low-load tariff level.
     selector: { number: { min: 0, max: 1000, step: any, mode: box } }
   standard_price_ct:
-    name: Standard grid fee (ct/kWh)
-    description: Module 3 Standardtarif; applies outside the configured periods.
+    name: Standardlasttarifstufe (ct/kWh)
+    description: Module 3 standard-load tariff level; applies outside the configured periods and in quarters without time-dependent prices.
     selector: { number: { min: 0, max: 1000, step: any, mode: box } }
   high_price_ct:
-    name: High grid fee (ct/kWh)
-    description: Module 3 Hochtarif.
+    name: Hochlasttarifstufe (ct/kWh)
+    description: Module 3 high-load tariff level.
     selector: { number: { min: 0, max: 1000, step: any, mode: box } }
 
 energy_bands:
