@@ -877,7 +877,7 @@
       },
       "network_modul3_options": {
         "title": "Konfigurera tysk §14a Modul 3",
-        "description": "{notes}\n\nOsäker på vilken tariff som gäller dig? Ange ditt postnummer på https://www.14a-atlas.de/ för att se din nätägare, dess tariff och tidsperioder.\n\nVid alla tider och i alla kvartal som inte täcks av tidsperioderna du anger på nästa sidor används Standardlasttarifstufe.",
+        "description": "{notes}\n\nOsäker på vilken tariff som gäller dig? Ange ditt postnummer på {atlas_url} för att se din nätägare, dess tariff och tidsperioder.\n\nVid alla tider och i alla kvartal som inte täcks av tidsperioderna du anger på nästa sidor används Standardlasttarifstufe.",
         "data": {
           "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
           "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",

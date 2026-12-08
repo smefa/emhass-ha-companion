@@ -877,7 +877,7 @@
       },
       "network_modul3_options": {
         "title": "Configure German §14a Module 3",
-        "description": "{notes}\n\nNot sure which tariff applies to you? Enter your postal code at https://www.14a-atlas.de/ to see your grid operator, its tariff and its time periods.\n\nAt all times and in all quarters not covered by the time periods you enter on the next pages, the Standardlasttarifstufe is used.",
+        "description": "{notes}\n\nNot sure which tariff applies to you? Enter your postal code at {atlas_url} to see your grid operator, its tariff and its time periods.\n\nAt all times and in all quarters not covered by the time periods you enter on the next pages, the Standardlasttarifstufe is used.",
         "data": {
           "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
           "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",
