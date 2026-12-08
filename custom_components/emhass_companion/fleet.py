@@ -32,12 +32,23 @@ from .const import (
     CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
     CONF_BATTERY_STRESS_COST,
     CONF_CHARGE_POWER_DERATING,
+    CONF_FLEET_BATTERY,
+    CONF_FLEET_LIMITS,
+    CONF_FLEET_PV,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
     CONF_INVERTER,
+    CONF_INVERTER_AC_INPUT_MAX,
+    CONF_INVERTER_AC_OUTPUT_MAX,
+    CONF_INVERTER_EFFICIENCY_AC_DC,
+    CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_NAME,
     CONF_PROFILE,
     CONF_PROFILE_OPTIONS,
     CONF_PV,
     CONF_PV_ENTITY,
     CONF_SOC_ENTITY,
+    CONF_USE_PRIMARY_PV,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
@@ -55,6 +66,7 @@ from .const import (
     DEFAULT_SOC_TARGET,
     DEFAULT_WEIGHT_BATTERY_CHARGE,
     DEFAULT_WEIGHT_BATTERY_DISCHARGE,
+    SUBENTRY_TYPE_INVERTER,
 )
 from .models import (
     BatteryConfig,
@@ -545,6 +557,7 @@ def build_topology(
     extra_batteries: Sequence[Battery] = (),
     extra_pv_arrays: Sequence[PVArray] = (),
     primary_pv_inverter_id: str | None = None,
+    inverter_subentries: Sequence[tuple[str, str, Mapping[str, Any]]] = (),
 ) -> Topology:
     """Build an immutable :class:`Topology` from existing config-entry options.
 
@@ -557,6 +570,10 @@ def build_topology(
     ``primary_pv_inverter_id`` allows PV array 0 to attach to a different
     inverter (e.g. a dedicated PV-only inverter) rather than being hard-bound
     to ``inverter_0``.
+
+    ``inverter_subentries`` are ``(subentry_id, title, data)`` triples of the
+    "Inverter" subentries, in creation order; each adds one inverter with its
+    optional battery and solar array, and one of them may take over PV array 0.
     """
     opts = options or {}
     battery_raw = opts.get(CONF_BATTERY)
@@ -580,7 +597,18 @@ def build_topology(
 
     has_primary_battery = battery_cfg.enabled
     has_primary_pv = bool(pv_source)
-    pv0_inverter_id = primary_pv_inverter_id or PRIMARY_INVERTER_ID
+    primary_battery = (
+        Battery.from_legacy(battery_cfg, inverter_id=PRIMARY_INVERTER_ID)
+        if has_primary_battery
+        else None
+    )
+    sub_inverters, sub_batteries, sub_pv_arrays, claimed_pv0 = _subentry_assets(
+        inverter_subentries, primary_battery
+    )
+    extra_inverters = (*extra_inverters, *sub_inverters)
+    extra_batteries = (*extra_batteries, *sub_batteries)
+    extra_pv_arrays = (*extra_pv_arrays, *sub_pv_arrays)
+    pv0_inverter_id = primary_pv_inverter_id or claimed_pv0 or PRIMARY_INVERTER_ID
 
     batteries: list[Battery] = []
     if has_primary_battery:
@@ -638,9 +666,92 @@ def build_topology(
     )
 
 
+def inverter_subentries_of(entry: ConfigEntry) -> tuple[tuple[str, str, Mapping[str, Any]], ...]:
+    """The entry's "Inverter" subentries as ``(id, title, data)``, in creation order."""
+    return tuple(
+        (subentry_id, subentry.title, subentry.data)
+        for subentry_id, subentry in getattr(entry, "subentries", {}).items()
+        if subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+    )
+
+
 def build_topology_from_entry(entry: ConfigEntry) -> Topology:
     """Build a :class:`Topology` directly from a Home Assistant config entry."""
-    return build_topology(entry.options)
+    return build_topology(entry.options, inverter_subentries=inverter_subentries_of(entry))
+
+
+def subentry_inverter_id(subentry_id: str) -> str:
+    return f"inverter_{subentry_id}"
+
+
+def _subentry_assets(
+    subentries: Sequence[tuple[str, str, Mapping[str, Any]]],
+    primary_battery: Battery | None,
+) -> tuple[list[Inverter], list[Battery], list[PVArray], str | None]:
+    """Inverters, batteries and PV arrays described by "Inverter" subentries.
+
+    A new battery inherits any tuning it does not set from battery 0, and a
+    battery-only inverter defaults to Companion's lossy AC-coupled efficiency.
+    Returns the id of the inverter that took over PV array 0, if any.
+    """
+    inverters: list[Inverter] = []
+    batteries: list[Battery] = []
+    pv_arrays: list[PVArray] = []
+    claimed_pv0: str | None = None
+    for subentry_id, title, data in subentries:
+        inverter_id = subentry_inverter_id(subentry_id)
+        name = str(data.get(CONF_INVERTER_NAME) or title or inverter_id)
+        has_battery = bool(data.get(CONF_HAS_BATTERY))
+        has_solar = bool(data.get(CONF_HAS_SOLAR))
+        takes_pv0 = bool(data.get(CONF_USE_PRIMARY_PV)) and claimed_pv0 is None
+
+        if has_battery:
+            raw = data.get(CONF_FLEET_BATTERY)
+            batteries.append(
+                Battery.from_dict(
+                    {**(raw if isinstance(raw, Mapping) else {}), "name": name},
+                    id=f"battery_{subentry_id}",
+                    inverter_id=inverter_id,
+                    defaults_from=primary_battery,
+                )
+            )
+        if has_solar and not takes_pv0:
+            source = ForecastSource.from_dict(
+                data.get(CONF_FLEET_PV) if isinstance(data.get(CONF_FLEET_PV), Mapping) else None
+            )
+            if source:
+                pv_arrays.append(
+                    PVArray(
+                        id=f"pv_array_{subentry_id}",
+                        inverter_id=inverter_id,
+                        forecast=source,
+                        name=name,
+                    )
+                )
+        if takes_pv0:
+            claimed_pv0 = inverter_id
+
+        limits = data.get(CONF_FLEET_LIMITS)
+        limits = limits if isinstance(limits, Mapping) else {}
+        battery_only = has_battery and not has_solar and not takes_pv0
+        default_efficiency = (
+            DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY if battery_only else DEFAULT_INVERTER_EFFICIENCY
+        )
+        inverters.append(
+            Inverter(
+                id=inverter_id,
+                name=name,
+                ac_output_max_w=float(limits.get(CONF_INVERTER_AC_OUTPUT_MAX) or 0),
+                ac_input_max_w=float(limits.get(CONF_INVERTER_AC_INPUT_MAX) or 0),
+                efficiency_dc_ac=float(
+                    limits.get(CONF_INVERTER_EFFICIENCY_DC_AC) or default_efficiency
+                ),
+                efficiency_ac_dc=float(
+                    limits.get(CONF_INVERTER_EFFICIENCY_AC_DC) or default_efficiency
+                ),
+            )
+        )
+    return inverters, batteries, pv_arrays, claimed_pv0
 
 
 def validate_topology(topology: Topology) -> tuple[str, ...]:

@@ -957,6 +957,22 @@ MIN_EMHASS_VERSION_SOC_FINAL_REWARD: Final = "0.18.5"
 # EMHASS's topology of heat sources and stores (``optim_conf.heat_topology``).
 # Its ``extend_deferrable_loads`` flag, which appends the topology's loads after
 # the ones the Companion sends instead of replacing them, first shipped in 0.18.5.
+# Multi-battery / multi-inverter beta (hidden Advanced toggle). One "Inverter"
+# subentry per extra physical inverter; indexes are derived, never typed. The
+# subentries stay in effect when the toggle is switched off again, which only
+# hides the "Add" button.
+SUBENTRY_TYPE_INVERTER: Final = "inverter"
+CONF_FLEET_ENABLED: Final = "fleet_enabled"
+CONF_HAS_BATTERY: Final = "has_battery"
+CONF_HAS_SOLAR: Final = "has_solar"
+CONF_USE_PRIMARY_PV: Final = "use_primary_pv"
+CONF_INVERTER_NAME: Final = "name"
+# Sub-blobs inside an Inverter subentry's data.
+CONF_FLEET_BATTERY: Final = "battery"
+CONF_FLEET_PV: Final = "pv"
+CONF_FLEET_LIMITS: Final = "limits"
+MIN_EMHASS_VERSION_FLEET: Final = "0.19.0"
+
 EMHASS_CONF_HEAT_TOPOLOGY: Final = "heat_topology"
 MIN_EMHASS_VERSION_HEAT_TOPOLOGY_EXTEND: Final = "0.18.5"
 

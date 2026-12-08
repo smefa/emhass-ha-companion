@@ -12,6 +12,7 @@ the repository root for the full terms.
 from __future__ import annotations
 
 from contextlib import suppress
+import copy
 import logging
 from typing import Any
 
@@ -62,6 +63,7 @@ from .const import (
     MANUAL_DEMAND_RATE_OPTION,
     MIN_EMHASS_VERSION,
     NET_HOUSE_LOAD_KEY,
+    SUBENTRY_TYPE_INVERTER,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRegistry, parse_power, supported_control_entity
@@ -103,6 +105,15 @@ PLATFORMS: list[Platform] = [
 ]
 
 type EmhassConfigEntry = ConfigEntry[EmhassRuntimeData]
+
+
+def _inverter_subentry_data(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
+    """Every Inverter subentry's title and data, to spot an add, edit or removal."""
+    return {
+        subentry_id: {"title": subentry.title, **copy.deepcopy(dict(subentry.data))}
+        for subentry_id, subentry in entry.subentries.items()
+        if subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+    }
 
 
 class EmhassRuntimeData:
@@ -351,6 +362,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     loaded_settings = {
         load.subentry_id: _load_settings(entry.subentries[load.subentry_id]) for load in loads.all()
     }
+    # The topology (inverters, batteries, solar arrays) is read once per run from
+    # the Inverter subentries, but options derived from it are built at setup.
+    loaded_inverters = _inverter_subentry_data(entry)
     # The entry's own state changes fire this signal again before the reload
     # runs; acting twice would release a replaced actuator twice.
     reload_scheduled = False
@@ -392,6 +406,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         # below would otherwise stay up until the next restart even after the
         # user has done exactly what it asked.
         _report_unusable_control_entities(hass, entry)
+        if _inverter_subentry_data(entry) != loaded_inverters:
+            reload_scheduled = True
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+            return
         current = {
             subentry_id
             for subentry_id, subentry in entry.subentries.items()
