@@ -105,9 +105,11 @@ from .effective_settings import ML_MODEL_SETTING_NAMES, ML_SETTING_NAMES, resolv
 from .fleet import (
     PRIMARY_PV_ARRAY_ID,
     Topology,
+    TopologyError,
     aggregate_battery,
     aggregate_soc,
     build_topology_from_entry,
+    request_snapshot,
 )
 from .health import SourceHealth
 from .heat_pump_room import HeatPumpRoomConfig
@@ -631,6 +633,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         # read back out of the state machine so the executor never has to parse
         # entity states to find out whether it is allowed to act.
         self.control_enabled = False
+        # Multi-inverter sites only. The master gate restores itself after a
+        # reload, so on its own it would hand a changed fleet to the executor
+        # unseen: fleet control also needs this signature (set by the arming
+        # switch) to match the site as it is now, and each extra battery's own
+        # switch. Never restored by the coordinator itself.
+        self.fleet_armed_signature: str | None = None
+        self.battery_control_enabled: dict[str, bool] = {}
         self.system_mode = MODE_AUTO
         # Owned by the surplus threshold number. Reporting only: it decides
         # what the hub's surplus sensors call a window, and nothing else. Each
@@ -1237,6 +1246,41 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             return None
         return reserve
 
+    def reserve_basis(self) -> battery_reserve.ReserveBasis | None:
+        """The battery figures a reserve is validated against, or ``None`` without a battery.
+
+        A multi-inverter site holds every battery at the reserve target (see
+        ``payload``), so all of them count, not battery 0 alone.
+        """
+        topology = build_topology_from_entry(self.config_entry)
+        if topology.is_fleet and topology.batteries:
+            return battery_reserve.ReserveBasis(
+                batteries=tuple(
+                    replace(
+                        self.config.battery,
+                        capacity_wh=battery.capacity_wh,
+                        charge_power_max_w=battery.charge_power_max_w,
+                        discharge_power_max_w=battery.discharge_power_max_w,
+                        soc_min=battery.soc_min,
+                        soc_max=battery.soc_max,
+                        charge_efficiency=battery.charge_efficiency,
+                        charge_power_derating=battery.charge_power_derating,
+                    )
+                    for battery in topology.batteries
+                ),
+                socs=tuple(
+                    self._read_soc_entity(battery.soc_entity, fallback="no reserve lead-in")
+                    if battery.soc_entity
+                    else None
+                    for battery in topology.batteries
+                ),
+            )
+        if not self.config.battery.enabled:
+            return None
+        return battery_reserve.ReserveBasis(
+            batteries=(self.config.battery,), socs=(self.current_battery_soc(),)
+        )
+
     def current_battery_soc(self) -> float | None:
         """Current battery SoC as a 0-1 fraction, or ``None`` if unavailable."""
         if not self.config.battery.enabled or not self.config.soc_entity:
@@ -1352,15 +1396,18 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             return None
         return state.state
 
-    def _update_snow_cover(self, now: datetime, pv: Series, pv_live_w: float | None) -> float:
+    def _update_snow_cover(
+        self, now: datetime, pv: Series, pv_live_w: float | None, *, detect: bool = True
+    ) -> float:
         """Advance the snow cover state from this run and return the PV factor.
 
         ``pv`` is the *raw* forecast, which is what the measured output is held
         against. Sensors are read here and the decision is the pure module's.
+        ``detect`` off (several PV arrays) leaves only a manual override in effect.
         """
-        if not pv or not self.config.pv.key:
+        if not pv:
             return 1.0
-        if not self.config.pv_live_entity:
+        if not detect or not self.config.pv_live_entity:
             # Nothing to measure against: weather alone could set a suspicion
             # that nothing would ever lift. Only a manual override applies.
             return snow_cover.factor(self.snow_cover)
@@ -2007,7 +2054,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 "provides it."
             )
         sent_at = dt_util.utcnow()
-        last_run, plan = await self.client.async_optimize(action, built.payload)
+        if built.snapshot is None:
+            last_run, plan = await self.client.async_optimize(action, built.payload)
+        else:
+            last_run, plan = await self.client.async_optimize(
+                action, built.payload, snapshot=built.snapshot
+            )
         if plan is not None and last_run.ok and not last_run.infeasible:
             self._learn_row_zero_mode(inputs, plan, sent_at)
 
@@ -2015,7 +2067,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         load_order = built.load_order
         last_success = dt_util.utcnow() if last_run.ok else None
         if last_run.status == "error":
-            raise UpdateFailed(f"EMHASS reported an error: {last_run.error_message or 'unknown'}")
+            raise UpdateFailed(
+                "EMHASS reported an error: "
+                f"{last_run.error_message or '; '.join(last_run.errors) or 'unknown'}"
+            )
         if last_run.infeasible:
             # A perfectly successful HTTP call can still carry an unusable plan.
             # Surfacing it keeps the executor from acting on nonsense.
@@ -2046,6 +2101,16 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 )
 
         if plan is not None and not self._schema_supported(plan):
+            plan = None
+        if plan is not None and plan.snapshot != built.snapshot:
+            # A kept plan (after an infeasible run) or one EMHASS did not solve
+            # for this request: its columns are numbered by another request's
+            # maps, so reading them through this one would mis-attribute them.
+            _LOGGER.warning(
+                "Dropping the %s plan: it belongs to a different battery/inverter "
+                "topology than the current request",
+                action,
+            )
             plan = None
         if plan is not None and built.extra_rows and not last_run.infeasible:
             # Success branch only: a kept plan is already folded and numbered
@@ -2093,6 +2158,16 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 publish_soc_day_range(self._soc_day_range, plan.series("soc_percent"), inputs.now)
                 await self._save_soc_day_range()
 
+        warnings = built.warnings
+        if built.snapshot is not None:
+            if last_run.errors:
+                _LOGGER.warning(
+                    "EMHASS reported errors for %s: %s", action, "; ".join(last_run.errors)
+                )
+            warnings = [*warnings, *(f"EMHASS: {message}" for message in last_run.warnings)]
+            if plan is not None:
+                warnings.extend(plan.warnings)
+
         return EmhassData(
             plan=plan,
             last_run=last_run,
@@ -2109,7 +2184,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             pv_forecast=inputs.pv or Series.empty(),
             load_forecast=inputs.load or Series.empty(),
             payload=built.payload,
-            warnings=built.warnings,
+            warnings=warnings,
             defaulted_forecast_methods=built.defaulted_forecast_methods,
             load_order=load_order,
             payload_order=built.load_order,
@@ -2579,7 +2654,16 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             buy, sell = self.network_calendar.apply_bands(buy, sell, self.holiday_cache)
 
         pv_live_w = self._read_pv_live()
-        pv_snow_factor = self._update_snow_cover(now, pv, pv_live_w)
+        # The live sensor measures the whole site, array 0's forecast only array 0.
+        snow_detection_paused = (
+            fleet_mode and len(topology.pv_arrays) > 1 and bool(self.config.pv_live_entity)
+        )
+        snow_pv = pv
+        if fleet_mode and not snow_pv and len(topology.pv_arrays) == 1:
+            snow_pv = pv_array_series.get(topology.pv_arrays[0].id) or pv
+        pv_snow_factor = self._update_snow_cover(
+            now, snow_pv, pv_live_w, detect=not snow_detection_paused
+        )
 
         settings = self._forecast_profile_settings()
         if EMHASS_CONF_LOAD_FORECAST_METHOD in settings:
@@ -2592,9 +2676,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
 
         # EMHASS skips its own history fetch only when the load series is a list
         # and so is the weather forecast (a PV series was sent) -- or PV is off.
-        pv_used = (bool(config.pv.key) or bool(extra_arrays)) and settings.get(
-            "set_use_pv", True
-        ) is not False
+        pv_used = (
+            bool(topology.pv_arrays)
+            if fleet_mode
+            else (bool(config.pv.key) and settings.get("set_use_pv", True) is not False)
+        )
         pv_sent = bool(pv) and all(bool(series) for series in pv_array_series.values())
         if action == ACTION_MPC and pv_used and (not load or not pv_sent):
             load = (
@@ -2945,6 +3031,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             built = build_payload(inputs)
         except PayloadError as err:
             raise UpdateFailed(str(err)) from err
+        if snow_detection_paused:
+            built.warnings.append(
+                "Automatic snow detection is paused: the live PV sensor measures the whole "
+                "site and the site has several PV arrays. Only a manual snow cover override "
+                "applies, to PV array 0."
+            )
         for series, method, label in (
             (buy, "load_cost_forecast_method", "buy price"),
             (sell, "production_price_forecast_method", "sell price"),
@@ -3078,19 +3170,20 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         for battery in topology.batteries:
             if not battery.soc_entity:
                 continue
-            soc = self._read_soc_entity(battery.soc_entity)
+            soc = self._read_soc_entity(battery.soc_entity, fallback="no plan is made")
             if soc is not None:
                 socs[battery.id] = soc
         return socs
 
-    def _read_soc_entity(self, entity_id: str) -> float | None:
+    def _read_soc_entity(
+        self,
+        entity_id: str,
+        *,
+        fallback: str = "EMHASS will fall back to its configured initial SOC",
+    ) -> float | None:
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", ""):
-            _LOGGER.warning(
-                "Battery SOC entity %s is unavailable; EMHASS will fall back to "
-                "its configured initial SOC",
-                entity_id,
-            )
+            _LOGGER.warning("Battery SOC entity %s is unavailable; %s", entity_id, fallback)
             return None
         try:
             return min(max(float(state.state) / 100.0, 0.0), 1.0)
@@ -3661,7 +3754,34 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
     def plan_is_stale(self) -> bool:
         if not self.data or self.data.last_success is None:
             return True
+        if not self._plan_matches_topology():
+            return True
         return dt_util.utcnow() - self.data.last_success > self.config.stale_after
+
+    def fleet_plan(self) -> Plan | None:
+        """The retained multi-inverter plan, only while it still matches the installed topology."""
+        plan = self.data.plan if self.data else None
+        if plan is None or plan.snapshot is None or not self._plan_matches_topology():
+            return None
+        return plan
+
+    def _plan_matches_topology(self) -> bool:
+        """Whether the retained plan was solved for the topology as it stands now.
+
+        A multi-inverter plan is numbered by the maps its request carried, so
+        once a battery, inverter or PV array is added, removed or replaced it
+        describes batteries that are no longer the ones installed -- even when
+        the counts are unchanged. Such a plan counts as stale, which the
+        executor already refuses to act on.
+        """
+        plan = self.data.plan if self.data else None
+        if plan is None:
+            return True
+        try:
+            current = request_snapshot(build_topology_from_entry(self.config_entry))
+        except TopologyError:
+            return False
+        return plan.snapshot == current
 
     @property
     def plan_is_degraded(self) -> bool:

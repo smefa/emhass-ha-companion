@@ -12,6 +12,7 @@ declaratively, the escape hatch is a ``template`` source, not a new keyword.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,6 +45,7 @@ from ..const import (
     UNIT_CELSIUS,
     UNIT_CURRENCY_PER_KWH,
     UNIT_WATTS,
+    USER_TUNABLE_CONTROL,
 )
 from ..forms import with_advanced
 
@@ -85,7 +87,7 @@ OPTION_SCHEMA = vol.Schema(
         vol.Optional("name"): cv.string,
         vol.Optional("description"): cv.string,
         vol.Optional("required", default=True): cv.boolean,
-        vol.Optional("default"): vol.Any(cv.string, int, float, bool, list, dict, None),
+        vol.Optional("default"): vol.Any(bool, cv.string, int, float, list, dict, None),
         # Candidate entity ids, best first. The config flow pre-fills the field
         # with the first one that actually exists, so a user who has already
         # told us which inverter they own normally reads a filled-in form
@@ -154,6 +156,11 @@ CONTROL_SCHEMA = vol.Schema(
             "min_write_interval_s", default=DEFAULT_CONTROL["min_write_interval_s"]
         ): vol.All(vol.Coerce(float), vol.Range(min=0)),
         vol.Optional("restore_required", default=DEFAULT_CONTROL["restore_required"]): cv.boolean,
+        # A `restore` that renders to no call at all is the user's choice to
+        # leave the inverter alone, not an unset target to fall back from.
+        vol.Optional(
+            "restore_may_be_empty", default=DEFAULT_CONTROL["restore_may_be_empty"]
+        ): cv.boolean,
         # What a `curtail`/`uncurtail` write targets, and in what unit --
         # separate from `power_unit` because the register a curtailment limit
         # lives in is frequently not the same one the battery setpoint does.
@@ -497,6 +504,26 @@ class Profile:
     def control(self) -> dict[str, Any]:
         """Command semantics, with every default filled in."""
         return {**DEFAULT_CONTROL, **self.document.get("control", {})}
+
+    def control_for(self, options: Mapping[str, Any] | None) -> dict[str, Any]:
+        """:attr:`control`, with the user's write-frequency options laid over it.
+
+        A profile opts in by declaring an option named like the control key
+        (``deadband_w``, ``min_write_interval_s``, ``round_to``); the user's value
+        then wins over the profile's own.
+        """
+        control = self.control
+        for key in USER_TUNABLE_CONTROL:
+            value = (options or {}).get(key)
+            if isinstance(value, bool) or value in (None, ""):
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                continue
+            if number >= 0:
+                control[key] = number
+        return control
 
     def defines(self, action: str) -> bool:
         """Whether this profile can perform ``action``.

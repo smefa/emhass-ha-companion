@@ -68,6 +68,7 @@ from .const import (
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRegistry, parse_power, supported_control_entity
 from .executor import Executor
+from .fleet import PRIMARY_BATTERY_ID, build_topology_from_entry
 from .frontend import async_setup_frontend
 from .log_ring import LogRingHandler
 from .metering import (
@@ -78,7 +79,7 @@ from .metering import (
 )
 from .naming import async_apply_standard_names
 from .peaks import PeakTracker
-from .phase_guard import PhaseGuard
+from .phase_guard import FleetSource, PhaseGuard
 from .schedule import Scheduler
 from .services import async_register_services, async_unregister_services
 from .util import version_at_least
@@ -256,12 +257,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         # One set of phase readings feeds both the plan's import limit and the
         # executor's charge clamp. Started further down, with the other
         # trackers, once the sensors that show it exist.
+        topology = build_topology_from_entry(entry)
+        fleet_sources = (
+            tuple(
+                FleetSource(battery.id, battery.power_entity, battery.power_invert)
+                for battery in topology.batteries
+            )
+            if len(topology.inverters) > 1
+            else ()
+        )
         phase_guard = PhaseGuard(
             hass,
             coordinator.config.grid,
-            battery_enabled=coordinator.config.battery.enabled,
+            battery_enabled=coordinator.config.battery.enabled or bool(fleet_sources),
             battery_power_entity=coordinator.config.battery_power_entity,
             battery_power_invert=coordinator.config.battery_power_invert,
+            fleet_sources=fleet_sources,
         )
         coordinator.phase_guard = phase_guard
     _report_phase_clamp(hass, coordinator, executor)
@@ -273,7 +284,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     tracker = SavingsTracker(
         hass,
         entry,
-        build_meters(coordinator.config, entry.options),
+        build_meters(coordinator.config, entry.options, _extra_batteries(entry)),
         soc_entity=coordinator.config.soc_entity,
         capacity_kwh=(coordinator.config.battery.capacity_wh or 0.0) / 1000.0
         if coordinator.config.battery.enabled
@@ -642,7 +653,10 @@ def _report_phase_clamp(
     protection it is not. Checked once per setup: both reasons are settings,
     and every settings change reloads the entry.
     """
-    blocker = executor.phase_clamp_blocker() if coordinator.phase_guard else None
+    # A multi-inverter site is arbitrated per battery (Executor._arbitrate_fleet_phases),
+    # which has no single-profile write-speed or sensor prerequisite to report.
+    fleet = executor._fleet_topology() is not None
+    blocker = executor.phase_clamp_blocker() if coordinator.phase_guard and not fleet else None
     if blocker is None:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_PHASE_CLAMP_OFF)
         return
@@ -803,6 +817,15 @@ def _peak_store_key(entry_id: str, index: int, name: str | None) -> str:
         return f"{DOMAIN}_{entry_id}_peaks"
     slug = slugify(name or f"component_{index}") or f"component_{index}"
     return f"{DOMAIN}_{entry_id}_peaks_{slug}"
+
+
+def _extra_batteries(entry: ConfigEntry):
+    """Fleet batteries beyond the primary one, for the savings meters."""
+    return [
+        battery
+        for battery in build_topology_from_entry(entry).batteries
+        if battery.id != PRIMARY_BATTERY_ID
+    ]
 
 
 def _build_peak_trackers(

@@ -9,12 +9,12 @@ so no part of this integration ever relies on an implicit local timezone.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time, timedelta
 from itertools import pairwise
 import math
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from .const import (
     CONF_BATTERY_SOC_DEFICIT_COST,
@@ -70,6 +70,9 @@ from .const import (
 from .heat_pump_room import HeatPumpRoomConfig
 from .thermal import ThermalConfig
 from .water_tank import WaterTankConfig
+
+if TYPE_CHECKING:
+    from .fleet import RequestSnapshot
 
 
 class SeriesError(ValueError):
@@ -888,6 +891,44 @@ class DeferrableLoadGroup:
 # --- Plan models -------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class FleetRow:
+    """One timestep of a multi-battery plan, keyed by immutable ids.
+
+    Built against the index maps the request was sent with (see
+    :class:`~.fleet.RequestSnapshot`), so a key is a battery or inverter id,
+    never an EMHASS position. Units follow :class:`PlanRow`: power in W with
+    ``p_batt`` positive = discharge, SOC a fraction in [0, 1].
+    """
+
+    battery_power_w: Mapping[str, float]
+    battery_soc: Mapping[str, float]
+    battery_soc_deficit_cost: Mapping[str, float]
+    """Empty when EMHASS did not report the deficit cost columns."""
+    battery_soc_surplus_cost: Mapping[str, float]
+    """Empty when EMHASS did not report the surplus cost columns."""
+    pv_power_w: Mapping[str, float]
+    """PV power by inverter id; only inverters that carry PV have an entry."""
+    inverter_power_w: Mapping[str, float]
+    """AC-side power by inverter id, for every inverter (``P_hybrid_inverter_{i}``)."""
+    opposing_flow_w: float = 0.0
+    """Power one group of batteries charges at while another discharges, in W.
+
+    The smaller of the charging and the discharging total among the batteries
+    beyond :data:`~.fleet_plan.OPPOSING_FLOW_TOLERANCE_W`; 0 when no two batteries
+    move in opposite directions. See :attr:`opposing_flow`."""
+
+    @property
+    def opposing_flow(self) -> bool:
+        """Whether one battery charges while another discharges in this interval.
+
+        An optimiser artefact of cross-battery arbitrage, seen under negative
+        tariffs. Such an interval is never dispatched: the executor hands the
+        battery back to the inverter instead.
+        """
+        return self.opposing_flow_w > 0.0
+
+
 @dataclass(slots=True)
 class PlanRow:
     """One timestep of an EMHASS optimisation plan.
@@ -932,6 +973,9 @@ class PlanRow:
     A dict rather than a tuple because only thermal loads have the column
     (``predicted_temp_heater{k}``); indexing a positional sequence would shift
     every thermal load after an ordinary one."""
+
+    fleet: FleetRow | None = None
+    """Per-battery and per-inverter columns of a multi-inverter plan; None otherwise."""
 
     @property
     def soc_percent(self) -> float | None:
@@ -989,6 +1033,14 @@ class Plan:
     generated_at: datetime
     schema_version: str
     rows: list[PlanRow] = field(default_factory=list)
+    snapshot: RequestSnapshot | None = None
+    """The id and index maps of the multi-inverter request this plan answers.
+
+    None for a plan from a single-inverter request. A plan is only ever read
+    through this snapshot, and only while it equals the current topology's."""
+    warnings: tuple[str, ...] = ()
+    """What parsing a multi-inverter plan found worth showing: opposing battery
+    flows and a ``P_batt`` that does not match the per-battery columns."""
 
     # Lookup caches. A plan is read far more often than it is built: the clock
     # fires async_update_listeners every timestep and every plan-derived entity
@@ -1149,6 +1201,8 @@ class LastRun:
     schema_version: str | None = None
     infeasible: bool | None = None
     error_message: str | None = None
+    warnings: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
     stage_times: dict[str, float] = field(default_factory=dict)
 
     @property
@@ -1167,8 +1221,17 @@ class LastRun:
             schema_version=payload.get("schema_version"),
             infeasible=payload.get("infeasible"),
             error_message=payload.get("error_message"),
+            warnings=_message_tuple(payload.get("warnings")),
+            errors=_message_tuple(payload.get("errors")),
             stage_times=payload.get("stage_times") or {},
         )
+
+
+def _message_tuple(value: Any) -> tuple[str, ...]:
+    """EMHASS's ``warnings`` / ``errors`` list as strings; anything else is none."""
+    if not isinstance(value, list | tuple):
+        return ()
+    return tuple(str(item) for item in value if item not in (None, ""))
 
 
 # --- helpers -----------------------------------------------------------------

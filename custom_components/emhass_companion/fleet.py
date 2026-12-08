@@ -17,7 +17,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+import hashlib
+import json
 import math
+import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +36,7 @@ from .const import (
     CONF_BATTERY_STRESS_COST,
     CONF_CHARGE_POWER_DERATING,
     CONF_FLEET_BATTERY,
+    CONF_FLEET_CONTROL,
     CONF_FLEET_LIMITS,
     CONF_FLEET_PV,
     CONF_HAS_BATTERY,
@@ -43,6 +47,7 @@ from .const import (
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
     CONF_INVERTER_NAME,
+    CONF_INVERTER_PHASE,
     CONF_PROFILE,
     CONF_PROFILE_OPTIONS,
     CONF_PV,
@@ -187,6 +192,9 @@ class Inverter:
     efficiency_ac_dc: float = DEFAULT_INVERTER_EFFICIENCY
     control_profile: str | None = None
     control_profile_options: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
+    phase: str | None = None
+    """Where the AC side sits on the main fuse: ``l1``/``l2``/``l3``, or ``all`` for a
+    three-phase inverter. None means unknown, which the phase guard refuses to arbitrate."""
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -217,6 +225,10 @@ class Inverter:
             control_profile=control_profile,
             control_profile_options=control_profile_options or _EMPTY_MAPPING,
         )
+
+    def options_dict(self) -> dict[str, Any]:
+        """The control profile options as plain, mutable data (the stored shape)."""
+        return {key: _thaw_value(value) for key, value in self.control_profile_options.items()}
 
     @property
     def effective_ac_input_max_w(self) -> float:
@@ -511,8 +523,14 @@ class Topology:
 
     @property
     def is_fleet(self) -> bool:
-        """Whether this site has multiple inverters or multiple batteries."""
-        return len(self.inverters) > 1 or len(self.batteries) > 1
+        """Whether this site uses fleet topology, including one subentry inverter."""
+        return (
+            len(self.inverters) > 1
+            or len(self.batteries) > 1
+            or any(inverter.id != PRIMARY_INVERTER_ID for inverter in self.inverters)
+            or any(battery.id != PRIMARY_BATTERY_ID for battery in self.batteries)
+            or any(pv.id != PRIMARY_PV_ARRAY_ID for pv in self.pv_arrays)
+        )
 
     def inverter_by_id(self, inverter_id: str) -> Inverter | None:
         for inverter in self.inverters:
@@ -548,6 +566,50 @@ class EmhassTopology:
     inverter_ids: tuple[str, ...]
     battery_ids: tuple[str, ...]
     pv_array_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RequestSnapshot:
+    """The id and index maps one multi-inverter request was sent with.
+
+    EMHASS numbers its result columns by position (``P_batt_0``, ``P_PV_2``), so
+    a result is only meaningful against the maps its own request carried, never
+    the topology as it stands when the answer arrives. Equality is the check
+    that a plan still belongs to the current topology: it holds only if every
+    battery, inverter and PV array id and every index map is unchanged, so a
+    battery swapped for another one at the same position does not match.
+    """
+
+    inverter_ids: tuple[str, ...]
+    battery_ids: tuple[str, ...]
+    pv_array_ids: tuple[str, ...]
+    battery_inverter_index: tuple[int, ...]
+    pv_plant_inverter_index: tuple[int, ...]
+
+    @classmethod
+    def from_emhass(cls, emhass: EmhassTopology) -> RequestSnapshot:
+        return cls(
+            inverter_ids=emhass.inverter_ids,
+            battery_ids=emhass.battery_ids,
+            pv_array_ids=emhass.pv_array_ids,
+            battery_inverter_index=emhass.battery_inverter_index,
+            pv_plant_inverter_index=emhass.pv_plant_inverter_index,
+        )
+
+    @property
+    def pv_inverter_indices(self) -> tuple[int, ...]:
+        """Indices of the inverters that carry PV, which EMHASS names ``P_PV_{i}`` by."""
+        return tuple(sorted(set(self.pv_plant_inverter_index)))
+
+
+def request_snapshot(topology: Topology) -> RequestSnapshot | None:
+    """The snapshot a request for ``topology`` would carry, ``None`` below two inverters.
+
+    Raises :class:`TopologyError` for a multi-inverter topology that is invalid.
+    """
+    if len(topology.inverters) <= 1:
+        return None
+    return RequestSnapshot.from_emhass(derive_emhass_topology(topology))
 
 
 def build_topology(
@@ -655,6 +717,7 @@ def build_topology(
                 efficiency_ac_dc=hybrid_cfg.efficiency_ac_dc,
                 control_profile=inverter_profile,
                 control_profile_options=inverter_profile_options,
+                phase=(battery_dict or {}).get(CONF_INVERTER_PHASE) or None,
             )
         )
     inverters.extend(extra_inverters)
@@ -737,10 +800,18 @@ def _subentry_assets(
         default_efficiency = (
             DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY if battery_only else DEFAULT_INVERTER_EFFICIENCY
         )
+        control = data.get(CONF_FLEET_CONTROL)
+        control = control if isinstance(control, Mapping) else {}
+        control_profile = control.get(CONF_PROFILE) or None
+        control_options = control.get(CONF_PROFILE_OPTIONS)
         inverters.append(
             Inverter(
                 id=inverter_id,
                 name=name,
+                control_profile=str(control_profile) if has_battery and control_profile else None,
+                control_profile_options=(
+                    control_options if isinstance(control_options, Mapping) else _EMPTY_MAPPING
+                ),
                 ac_output_max_w=float(limits.get(CONF_INVERTER_AC_OUTPUT_MAX) or 0),
                 ac_input_max_w=float(limits.get(CONF_INVERTER_AC_INPUT_MAX) or 0),
                 efficiency_dc_ac=float(
@@ -749,6 +820,7 @@ def _subentry_assets(
                 efficiency_ac_dc=float(
                     limits.get(CONF_INVERTER_EFFICIENCY_AC_DC) or default_efficiency
                 ),
+                phase=limits.get(CONF_INVERTER_PHASE) or None,
             )
         )
     return inverters, batteries, pv_arrays, claimed_pv0
@@ -1076,3 +1148,84 @@ def aggregate_battery(base: BatteryConfig, batteries: Sequence[Battery]) -> Batt
         charge_efficiency=weighted("charge_efficiency"),
         discharge_efficiency=weighted("discharge_efficiency"),
     )
+
+
+_ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+
+
+def _option_entities(value: Any) -> set[str]:
+    """Every entity id found anywhere in one profile option value."""
+    if isinstance(value, str):
+        return {value} if _ENTITY_ID.match(value) else set()
+    if isinstance(value, Mapping):
+        return set().union(*(_option_entities(item) for item in value.values()), set())
+    if isinstance(value, (list, tuple)):
+        return set().union(*(_option_entities(item) for item in value), set())
+    return set()
+
+
+def shared_actuator_errors(topology: Topology) -> tuple[str, ...]:
+    """Reasons fleet control must be refused because two batteries share an actuator.
+
+    A setpoint is only meaningful for one battery when exactly one command
+    channel reaches it. Two batteries on one inverter share its control
+    entities, and two inverters whose profiles name the same entity would have
+    each other's writes overwritten. Control is refused rather than guessed at;
+    the plan stays advisory.
+    """
+    errors: list[str] = []
+    by_inverter: dict[str, list[Battery]] = {}
+    for battery in topology.batteries:
+        by_inverter.setdefault(battery.inverter_id, []).append(battery)
+    for inverter_id, batteries in by_inverter.items():
+        if len(batteries) > 1:
+            inverter = topology.inverter_by_id(inverter_id)
+            label = (inverter.name if inverter else None) or inverter_id
+            errors.append(
+                f"Inverter {label!r} has {len(batteries)} batteries; one command channel "
+                "cannot set them separately."
+            )
+
+    owner_by_entity: dict[str, str] = {}
+    reported: set[frozenset[str]] = set()
+    for inverter in topology.inverters:
+        if not inverter.control_profile or inverter.id not in by_inverter:
+            continue
+        for entity_id in _option_entities(inverter.control_profile_options):
+            other = owner_by_entity.setdefault(entity_id, inverter.id)
+            pair = frozenset((other, inverter.id))
+            if other != inverter.id and pair not in reported:
+                reported.add(pair)
+                names = [
+                    (topology.inverter_by_id(inverter_id) or inverter).name or inverter_id
+                    for inverter_id in (other, inverter.id)
+                ]
+                errors.append(
+                    f"Inverters {names[0]!r} and {names[1]!r} both write to {entity_id}; "
+                    "shared actuators are not controlled."
+                )
+    return tuple(errors)
+
+
+def control_signature(topology: Topology) -> str:
+    """A fingerprint of what fleet control would write to: arming is bound to it.
+
+    Covers every battery and inverter id and each controlled inverter's profile
+    and options, so adding, removing or replacing a battery, or retargeting an
+    actuator, changes it and withdraws a previous arming.
+    """
+    document = {
+        "batteries": [[battery.id, battery.inverter_id] for battery in topology.batteries],
+        "inverters": [
+            [
+                inverter.id,
+                inverter.control_profile,
+                _thaw_value(inverter.control_profile_options),
+                inverter.phase,
+            ]
+            for inverter in topology.inverters
+        ],
+    }
+    return hashlib.sha256(json.dumps(document, sort_keys=True, default=str).encode()).hexdigest()[
+        :16
+    ]

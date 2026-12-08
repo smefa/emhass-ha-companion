@@ -473,7 +473,14 @@ def test_inverter_schema_splits_basic_and_advanced():
     assert advanced == set(INVERTER_ADVANCED_KEYS)
     assert not advanced & top
     # the live PV sensor is stored outside the battery blob
-    assert set(INVERTER_KEYS) == (top - {ADVANCED_SECTION} | advanced) - {"pv_entity"}
+    # The fuse phase is stored with the inverter settings but only asked on a multi-inverter site.
+    assert set(INVERTER_KEYS) - {"inverter_phase"} == (top - {ADVANCED_SECTION} | advanced) - {
+        "pv_entity"
+    }
+    assert "inverter_phase" not in top | advanced
+    assert "inverter_phase" in {
+        str(k) for k in inverter_schema({}, hide_hybrid=True) if str(k) != ADVANCED_SECTION
+    }
 
 
 def test_inverter_advanced_fields_are_valid_untouched():

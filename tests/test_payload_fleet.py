@@ -43,6 +43,13 @@ START = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
 STEP = timedelta(minutes=30)
 STEPS = 48
 PV_PROFILE = "pv/entity"
+_NO_GRID_CHARGE = BatteryConfig(
+    enabled=True,
+    capacity_wh=10000.0,
+    charge_power_max_w=3000.0,
+    discharge_power_max_w=3000.0,
+    no_charge_from_grid=True,
+)
 
 
 def _series(values: list[float], *, start: datetime = START) -> Series:
@@ -112,6 +119,8 @@ def _inputs(topology: Topology | None, **overrides) -> PayloadInputs:
         "backend_version": "0.19.0",
     }
     values.update(overrides)
+    if topology is not None and "battery_soc" not in overrides:
+        values["battery_soc"] = {battery.id: 0.5 for battery in topology.batteries}
     return PayloadInputs(**values)
 
 
@@ -200,6 +209,31 @@ def test_live_pv_is_blended_when_the_site_has_a_single_array():
 
     assert nested[2][START.isoformat()] == 1500
     assert nested[2][(START + STEP).isoformat()] == 1000
+
+
+def test_live_pv_is_blended_when_the_single_array_belongs_to_a_subentry():
+    topology = Topology(
+        inverters=(
+            Inverter.new_ac_coupled(
+                id="inverter_0", name="Battery", ac_output_max_w=3000, ac_input_max_w=3000
+            ),
+            Inverter(id="inverter_sub", name="Solar", ac_output_max_w=4000),
+        ),
+        batteries=(_battery("battery_0", "inverter_0"),),
+        pv_arrays=(_array("pv_array_sub", "inverter_sub"),),
+    )
+
+    nested = build_payload(
+        _inputs(
+            topology,
+            pv=None,
+            pv_array_series={"pv_array_sub": _series([1000.0] * STEPS)},
+            pv_live_w=2000.0,
+        )
+    ).payload["pv_power_forecast"]
+
+    assert nested[1][START.isoformat()] == 1500
+    assert nested[1][(START + STEP).isoformat()] == 1000
 
 
 def test_diagnosis_reads_a_fleet_payload_as_one_bus():
@@ -453,13 +487,19 @@ def test_without_an_end_target_each_battery_ends_where_it_started():
     assert payload["soc_init"] == payload["soc_final"] == [0.3, 0.7]
 
 
-def test_a_battery_without_a_soc_reading_leaves_soc_to_emhass_and_says_so():
-    result = build_payload(
-        _inputs(_tester_topology(), soc_final=0.5, battery_soc={"battery_0": 0.3})
-    )
+def test_a_battery_without_a_soc_reading_refuses_the_run():
+    with pytest.raises(PayloadError, match=r"No SOC reading for battery_1"):
+        build_payload(_inputs(_tester_topology(), soc_final=0.5, battery_soc={"battery_0": 0.3}))
 
-    assert "soc_init" not in result.payload and "soc_final" not in result.payload
-    assert any("battery_1" in warning and "SOC" in warning for warning in result.warnings)
+
+def test_a_battery_without_a_soc_sensor_is_named_as_such():
+    with pytest.raises(PayloadError, match=r"battery_0 \(no SOC sensor configured\)"):
+        build_payload(_inputs(_tester_topology(), battery_soc={"battery_1": 0.3}))
+
+
+def test_day_ahead_fleet_runs_also_need_every_soc():
+    with pytest.raises(PayloadError, match="No SOC reading"):
+        build_payload(_inputs(_tester_topology(), action=ACTION_DAYAHEAD, battery_soc={}))
 
 
 def test_split_end_soc_stays_inside_each_batterys_band():
@@ -473,22 +513,180 @@ def test_split_end_soc_stays_inside_each_batterys_band():
     assert split_end_soc((_battery("a", "x", capacity_wh=0.0),), 0.5) == [0.5]
 
 
-def test_fleet_refuses_a_battery_reserve_for_now():
+def test_fleet_sends_the_battery_reserve_as_one_floor_per_battery_and_says_so():
     reserve = BatteryReserve(target_soc_pct=60, start_at=START, end_at=START + 4 * STEP)
-    with pytest.raises(PayloadError, match="reserve"):
-        build_payload(_inputs(_tester_topology(), battery_reserve=reserve))
+    result = build_payload(_inputs(_tester_topology(), battery_reserve=reserve))
+    floors = result.payload["soc_floor"]
+
+    assert len(floors) == 2
+    assert floors[0] == floors[1] and floors[0] is not floors[1]
+    assert len(floors[0]) == STEPS
+    assert any(item == pytest.approx(0.6) for item in floors[0])
+    assert any("applies to every battery individually" in warning for warning in result.warnings)
+    _validate_fleet_request(
+        result.payload, _tester_topology(), derive_emhass_topology(_tester_topology())
+    )
 
 
-def test_fleet_refuses_battery_lockout_windows_for_now():
-    load = DeferrableLoad(
+def test_a_reserve_is_left_out_of_a_day_ahead_fleet_run():
+    reserve = BatteryReserve(target_soc_pct=60, start_at=START, end_at=START + 4 * STEP)
+    result = build_payload(
+        _inputs(_tester_topology(), action=ACTION_DAYAHEAD, battery_reserve=reserve)
+    )
+
+    assert "soc_floor" not in result.payload
+
+
+def _washer() -> DeferrableLoad:
+    return DeferrableLoad(
         subentry_id="washer",
         name="Washer",
         nominal_power_w=2000,
         operating_hours=1,
-        battery_lockout_windows=((START, START + STEP),),
+        battery_lockout_windows=((START + STEP, START + 3 * STEP),),
     )
-    with pytest.raises(PayloadError, match="lockout"):
-        build_payload(_inputs(_tester_topology(), loads=[load]))
+
+
+def test_fleet_lockout_windows_price_every_battery_on_its_own_baseline():
+    first = replace(_battery("battery_0", "inverter_0"), weight_battery_discharge=0.02)
+    second = replace(_battery("battery_1", "inverter_1"), weight_battery_discharge=0.05)
+    topology = _with_batteries(first, second)
+    result = build_payload(_inputs(topology, loads=[_washer()]))
+    weights = result.payload["weight_battery_discharge"]
+
+    assert len(weights) == 2
+    locked = [index for index, weight in enumerate(weights[0]) if weight > 1]
+    assert locked == [1, 2]
+    for battery, baseline in zip(weights, (0.02, 0.05), strict=True):
+        assert len(battery) == STEPS
+        assert [weight for index, weight in enumerate(battery) if index not in locked] == (
+            [baseline] * (STEPS - 2)
+        )
+        assert [battery[index] for index in locked] == [weights[0][1]] * 2
+    _validate_fleet_request(result.payload, topology, derive_emhass_topology(topology))
+
+
+def test_fleet_without_lockout_windows_keeps_the_per_battery_scalar_weights():
+    payload = build_payload(_inputs(_tester_topology())).payload
+
+    assert payload["weight_battery_discharge"] == [0.02, 0.02]
+
+
+def test_a_lockout_that_names_no_window_leaves_the_weights_alone():
+    load = replace(_washer(), battery_lockout_windows=())
+
+    payload = build_payload(_inputs(_tester_topology(), loads=[load])).payload
+
+    assert payload["weight_battery_discharge"] == [0.02, 0.02]
+
+
+def test_snow_on_array_zero_only_is_said_when_several_arrays_exist():
+    topology = Topology(
+        inverters=(
+            Inverter(id="inverter_0", name="Hybrid", ac_output_max_w=6000),
+            Inverter(id="inverter_1", name="Solar", ac_output_max_w=4000),
+        ),
+        batteries=(_battery("battery_0", "inverter_0"),),
+        pv_arrays=(_array("pv_array_0", "inverter_1"), _array("pv_array_1", "inverter_0")),
+    )
+    inputs = {"pv_array_series": {"pv_array_1": _series([700.0] * STEPS)}, "pv_snow_factor": 0.5}
+
+    snowed = build_payload(_inputs(topology, **inputs))
+    plain = build_payload(_inputs(topology, **{**inputs, "pv_snow_factor": 1.0}))
+    single = build_payload(_inputs(_tester_topology(), pv_snow_factor=0.5))
+
+    assert any("Snow cover scales PV array 0 only" in warning for warning in snowed.warnings)
+    assert not any("Snow cover" in warning for warning in plain.warnings)
+    assert not any("Snow cover" in warning for warning in single.warnings)
+    assert snowed.payload["pv_power_forecast"][0] == plain.payload["pv_power_forecast"][0]
+
+
+def test_each_inverters_pv_stays_on_its_own_index_under_snow():
+    topology = Topology(
+        inverters=(
+            Inverter(id="inverter_0", name="Hybrid", ac_output_max_w=6000),
+            Inverter(id="inverter_1", name="Solar", ac_output_max_w=4000),
+        ),
+        batteries=(_battery("battery_0", "inverter_0"),),
+        pv_arrays=(_array("pv_array_0", "inverter_1"), _array("pv_array_1", "inverter_0")),
+    )
+    nested = build_payload(
+        _inputs(
+            topology,
+            pv=_series([1000.0] * STEPS),
+            pv_array_series={"pv_array_1": _series([700.0] * STEPS)},
+            pv_snow_factor=0.5,
+        )
+    ).payload["pv_power_forecast"]
+
+    assert nested[0][START.isoformat()] == 700
+    assert nested[1][START.isoformat()] == 500
+
+
+def test_a_battery_below_its_minimum_is_held_when_nothing_can_charge_it():
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            pv=_series([0.0] * STEPS),
+            battery=_NO_GRID_CHARGE,
+            battery_soc={"battery_0": 0.02, "battery_1": 0.5},
+        )
+    )
+    payload = result.payload
+
+    assert payload["battery_minimum_state_of_charge"][0] == pytest.approx(0.02)
+    assert payload["battery_minimum_state_of_charge"][1] > 0.02
+    assert any(
+        "battery_0" in warning and "nothing can charge it back" in warning
+        for warning in result.warnings
+    )
+    assert not any("battery_1" in warning for warning in result.warnings)
+
+
+def test_a_battery_below_its_minimum_is_left_alone_when_the_grid_can_charge_it():
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            pv=_series([0.0] * STEPS),
+            battery_soc={"battery_0": 0.02, "battery_1": 0.5},
+        )
+    )
+
+    assert result.payload["battery_minimum_state_of_charge"][0] > 0.02
+    assert not any("nothing can charge it back" in warning for warning in result.warnings)
+
+
+def test_a_battery_below_its_minimum_is_left_alone_when_the_pv_surplus_covers_the_recovery():
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            pv=_series([8000.0] * STEPS),
+            load=_series([500.0] * STEPS),
+            battery=_NO_GRID_CHARGE,
+            battery_soc={"battery_0": 0.02, "battery_1": 0.5},
+        )
+    )
+
+    assert result.payload["battery_minimum_state_of_charge"][0] > 0.02
+    assert not any("nothing can charge it back" in warning for warning in result.warnings)
+
+
+def test_two_deficient_batteries_share_one_pv_surplus():
+    # 0.03 x 10 kWh / 0.95 = ~316 Wh each; a ~500 Wh surplus covers one, not both.
+    pv = [500.0 + 500.0 / STEPS * 2] * STEPS
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            pv=_series(pv),
+            load=_series([500.0] * STEPS),
+            battery=_NO_GRID_CHARGE,
+            battery_soc={"battery_0": 0.02, "battery_1": 0.02},
+        )
+    )
+    payload = result.payload
+
+    assert payload["battery_minimum_state_of_charge"] == [0.02, 0.02]
+    assert len([w for w in result.warnings if "nothing can charge it back" in w]) == 2
 
 
 @pytest.mark.parametrize(
@@ -497,6 +695,9 @@ def test_fleet_refuses_battery_lockout_windows_for_now():
         ("battery_charge_power_max", 3000.0),
         ("battery_minimum_state_of_charge", [0.05]),
         ("weight_battery_discharge", [0.02, "high"]),
+        ("weight_battery_discharge", [[0.02], []]),
+        ("soc_floor", [[0.5] * STEPS]),
+        ("soc_floor", [[0.5] * STEPS, [0.5, 1.5] + [None] * (STEPS - 2)]),
         ("soc_init", 0.5),
         ("inverter_ac_output_max", [3000, 3000]),
         ("pv_power_forecast", {}),
@@ -543,3 +744,64 @@ def test_day_ahead_step_budget_uses_whole_days_of_steps(monkeypatch):
     monkeypatch.setattr(payload_module, "MAX_EMHASS_LOAD_STEPS", 2 * 48 - 1)
     with pytest.raises(PayloadError, match="96 load steps"):
         build_payload(inputs)
+
+
+def test_a_profile_cannot_switch_the_batteries_off_on_a_multi_inverter_site():
+    result = build_payload(_inputs(_tester_topology(), extra_settings={"set_use_battery": False}))
+
+    assert result.payload["set_use_battery"] is True
+    assert any("'set_use_battery' is ignored" in warning for warning in result.warnings)
+
+
+def test_subentry_cannot_be_the_only_inverter():
+    topology = Topology(
+        inverters=(
+            Inverter(
+                id="inverter_sub",
+                name="Added inverter",
+                ac_output_max_w=4000,
+                ac_input_max_w=4000,
+            ),
+        ),
+        batteries=(
+            _battery(
+                "battery_sub",
+                "inverter_sub",
+                capacity_wh=9000,
+                soc_min=0.15,
+                soc_max=0.95,
+            ),
+        ),
+        pv_arrays=(_array("pv_array_sub", "inverter_sub"),),
+    )
+
+    with pytest.raises(PayloadError, match="cannot be the only inverter"):
+        build_payload(
+            _inputs(
+                topology,
+                battery=BatteryConfig(enabled=False),
+                battery_soc={"battery_sub": 0.5},
+            )
+        )
+
+
+def test_a_profile_cannot_switch_pv_off_on_a_fleet_site():
+    result = build_payload(_inputs(_tester_topology(), extra_settings={"set_use_pv": False}))
+
+    assert result.payload["set_use_pv"] is True
+    assert any("'set_use_pv' is ignored" in warning for warning in result.warnings)
+
+
+def test_fleet_reserve_is_applied_when_primary_battery_is_disabled():
+    reserve = BatteryReserve(target_soc_pct=60, start_at=START, end_at=START + 4 * STEP)
+
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            battery=BatteryConfig(enabled=False),
+            battery_reserve=reserve,
+        )
+    )
+
+    assert len(result.payload["soc_floor"]) == 2
+    assert any("applies to every battery individually" in warning for warning in result.warnings)

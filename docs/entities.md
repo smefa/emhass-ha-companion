@@ -59,6 +59,21 @@ only, with no button or entity; administrators only. See
 [Hub controls](guide/hub_controls.md#write-settings-to-emhass). Every action is
 described, with fields and examples, in [Actions](guide/actions.md).
 
+## Several batteries or inverters
+
+Only present once a second inverter has been added; see
+[Several batteries and inverters](multiple_inverters.md).
+
+| Entity | Kind | Meaning |
+|---|---|---|
+| Planned power of *battery* | sensor | planned battery power, positive discharging; attributes carry the setpoint, action and the plan series |
+| Planned level of *battery* | sensor | planned charge level |
+| Energy charged into / discharged from *battery* today | sensor | energy, resets at local midnight |
+| Planned AC power of *inverter* | sensor | planned AC output |
+| Opposing battery flow | sensor | power charged into one battery while another discharges |
+| Fleet control armed | switch | consent to command the fleet; withdrawn when the topology changes |
+| *Battery* control enabled | switch | per extra battery; off by default |
+
 ## Deferrable and thermal loads
 
 See [deferrable_loads.md](deferrable_loads.md) and
