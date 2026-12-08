@@ -2847,7 +2847,7 @@ def _battery_efficiency_note(defaults: dict[str, Any]) -> str:
     round_trip = charge * discharge * inverter_ac_dc * inverter_dc_ac
     return (
         f"Round trip, grid to battery and back: "
-        f"{charge:.2f} x {discharge:.2f} x {inverter_ac_dc:.2f} x {inverter_dc_ac:.2f} "
+        f"{charge:.3f} x {discharge:.3f} x {inverter_ac_dc:.3f} x {inverter_dc_ac:.3f} "
         f"~= {round_trip:.0%}."
     )
 
@@ -2977,13 +2977,13 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_CHARGE_EFFICIENCY,
             default=defaults.get(CONF_CHARGE_EFFICIENCY, DEFAULT_CHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_DISCHARGE_EFFICIENCY,
             default=defaults.get(CONF_DISCHARGE_EFFICIENCY, DEFAULT_DISCHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # Cycle cost per kWh of throughput, in the tariff's own currency.
         # Both default to 0.0 (EMHASS's default): no wear cost, so the plan
@@ -3234,13 +3234,13 @@ def _inverter_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_INVERTER_EFFICIENCY_DC_AC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_DC_AC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_INVERTER_EFFICIENCY_AC_DC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_AC_DC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # The live PV reading, not an inverter setting as such -- but it is what
         # the inverter reports, and no PV step has room for a non-profile field.
