@@ -4099,6 +4099,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             description_placeholders={
                 "profile": profile.name,
                 "notes": _network_notes(profile, self.config_entry.options),
+                "atlas_url": "https://www.14a-atlas.de/",
             },
         )
 
