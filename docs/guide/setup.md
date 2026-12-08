@@ -26,8 +26,10 @@ creating a house load sensor and selecting an existing source.
 
 ![The Electricity prices step, listing the installed price sources](../assets/install-electricity-prices.png)
 
-- **Price source** — pick the one that matches what you have installed.
-  Sources you don't have installed aren't listed at all:
+- **Price source** — installed sources are selectable. Supported integrations
+  you don't have installed are listed after them as **Not installed**; install
+  one to use it for live prices. If you already have a compatible price entity,
+  choose **Prices from an entity attribute** instead.
     - **Nord Pool (Home Assistant core)** — uses the core Nord Pool
       integration's `get_prices_for_date` action to fetch today's and
       tomorrow's day-ahead prices.
@@ -40,7 +42,8 @@ creating a house load sensor and selecting an existing source.
 
       The next four are under **Advanced settings**, collapsed until you open
       it (it opens by itself if one of them is already selected). If none of
-      the sources above is installed, all of them are listed together.
+      the sources above is installed, all selectable sources are listed
+      together.
 
     - **Amber Electric** — uses the core Amber Electric integration's
       `get_forecasts` action to fetch the AEMO wholesale price.
@@ -113,9 +116,11 @@ actually pay or get paid, for import and export separately:
 - **Import multiplier** — multiplies the spot price. Use for VAT — `1.25` for
   25%.
 - **Import addition per kWh** — a flat amount added after the multiplier. Use
-  for grid fees, energy tax, supplier markup.
+  for grid fees, energy tax, supplier markup. Use the same currency as the
+  selected price source (€/kWh for a euro-denominated source, not ct/kWh).
 - **Export price method / multiplier / addition per kWh** — the same three
-  questions, for what you're paid when selling back to the grid.
+  questions, for what you're paid when selling back to the grid, using the
+  same currency per kWh as the price source.
 - **Import template** / **Export template** — under **Advanced settings**,
   only used if you picked *Template* above. `spot` and `time` (your local
   time) are available. Choosing *Template* without one shows an error and

@@ -269,6 +269,7 @@ from .profiles import (
     async_load_profiles,
     async_resolve_series,
     available_profiles,
+    unavailable_profiles,
 )
 from .tariff import MODE_LINEAR, MODE_PASSTHROUGH, MODE_TEMPLATE
 from .thermal import (
@@ -1355,6 +1356,18 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
 
         order = _PROFILE_ORDER_BY_KIND.get(kind, ())
         ranked = _rank_profiles(_profiles_shown_first(kind, choices), order)
+        description_placeholders = {
+            "profiles": "\n".join(
+                f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
+            )
+        }
+        if kind == PROFILE_KIND_PRICE:
+            uninstalled = _rank_profiles(
+                unavailable_profiles(self.hass, self._profiles, kind), order
+            )
+            description_placeholders["uninstalled_profiles"] = (
+                "\n".join(f"- **{profile.name}**" for profile in uninstalled) if uninstalled else ""
+            )
         return self.async_show_form(
             last_step=False,
             step_id=step_id,
@@ -1362,11 +1375,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                 _profile_picker_schema(kind, choices, advanced_open=bool(errors))
             ),
             errors=errors,
-            description_placeholders={
-                "profiles": "\n".join(
-                    f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
-                )
-            },
+            description_placeholders=description_placeholders,
         )
 
     async def _async_profile_options_step(
@@ -4387,15 +4396,10 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 suggested_key = selected_key
                 errors = _tariff_errors(user_input)
             if not errors:
-                if selected_key != current_key:
-                    self._price_profiles = profiles
-                    self._price_key = selected_key
-                    self._pending_tariff_input = user_input
-                    return await self.async_step_price_options()
-
-                options["tariff"] = _collect_tariff(user_input)
-                options[CONF_PRICE_FORECAST] = _collect_price_forecast(user_input)
-                return self.async_create_entry(data=options)
+                self._price_profiles = profiles
+                self._price_key = selected_key
+                self._pending_tariff_input = user_input
+                return await self.async_step_price_options()
 
         price_source = {
             vol.Required(
@@ -4437,9 +4441,19 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             options[CONF_PRICE_FORECAST] = _collect_price_forecast(self._pending_tariff_input)
             return self.async_create_entry(data=options)
 
+        stored_price = options.get(CONF_PRICE) or {}
+        stored_profile_options = (
+            stored_price.get(CONF_PROFILE_OPTIONS) or {}
+            if stored_price.get(CONF_PROFILE) == self._price_key
+            else {}
+        )
         return self.async_show_form(
+            last_step=False,
             step_id="price_options",
-            data_schema=vol.Schema(profile.selector_schema(hass=self.hass)),
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(stored_profile_options, profile.advanced_keys),
+            ),
             description_placeholders={
                 "profile": profile.name,
                 "notes": _profile_notes(profile),

@@ -29,7 +29,7 @@
       },
       "price": {
         "title": "Elpriser",
-        "description": "Bara källor du har installerat visas.\n\n{profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
+        "description": "Installerade källor kan väljas. Livepriser kräver en leverantörsintegration; installera en av integrationerna som listas som **Inte installerad** nedan, eller använd en entitet som redan tillhandahåller prisdata.\n\n{profiles}\n\n**Inte installerad**\n{uninstalled_profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
         "data": {
           "profile": "Priskälla"
         },
@@ -62,15 +62,15 @@
         "data": {
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg per kWh vid inköp",
+          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
           "sell_mode": "Metod för säljpris",
           "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg per kWh vid försäljning"
+          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
         },
         "data_description": {
           "buy_multiplier": "Multipliceras med spotpriset. Använd 1,25 för 25 % moms.",
-          "buy_adder": "Läggs på efter multiplikatorn. Nätavgift, energiskatt och påslag.",
-          "sell_adder": "Läggs på efter multiplikatorn. Eventuell ersättning per kWh för såld el."
+          "buy_adder": "Läggs på efter multiplikatorn. Nätavgift, energiskatt och påslag. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
+          "sell_adder": "Läggs på efter multiplikatorn. Eventuell ersättning per kWh för såld el, i samma valuta som den valda priskällan."
         },
         "sections": {
           "advanced": {
@@ -688,10 +688,14 @@
           "profile": "Priskälla",
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg per kWh vid inköp",
+          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
           "sell_mode": "Metod för säljpris",
           "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg per kWh vid försäljning"
+          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
+        },
+        "data_description": {
+          "buy_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
+          "sell_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan."
         },
         "sections": {
           "advanced": {
@@ -880,15 +884,15 @@
         "title": "Konfigurera tysk §14a Modul 3",
         "description": "{notes}\n\nOsäker på vilken tariff som gäller dig? Ange ditt postnummer på {atlas_url} för att se din nätägare, dess tariff och tidsperioder.\n\nVid alla tider och i alla kvartal som inte täcks av tidsperioderna du anger på nästa sidor används Standardlasttarifstufe.",
         "data": {
-          "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
-          "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",
-          "high_price_ct": "Hochlasttarifstufe (ct/kWh)",
+          "low_price_eur": "Niederlasttarifstufe (€/kWh)",
+          "standard_price_eur": "Standardlasttarifstufe (€/kWh)",
+          "high_price_eur": "Hochlasttarifstufe (€/kWh)",
           "quarters": "Kvartal med tidsberoende priser"
         },
         "data_description": {
-          "low_price_ct": "Niederlasttarifstufe från nätägarens aktuella prislista.",
-          "standard_price_ct": "Standardlasttarifstufe; används utanför perioderna du anger.",
-          "high_price_ct": "Hochlasttarifstufe från nätägarens aktuella prislista.",
+          "low_price_eur": "Niederlasttarifstufe i €/kWh från nätägarens aktuella prislista. Om prislistan anger ct/kWh delar du med 100.",
+          "standard_price_eur": "Standardlasttarifstufe i €/kWh; används utanför perioderna du anger. Om prislistan anger ct/kWh delar du med 100.",
+          "high_price_eur": "Hochlasttarifstufe i €/kWh från nätägarens aktuella prislista. Om prislistan anger ct/kWh delar du med 100.",
           "quarters": "Kvartalen då nätägaren tillämpar den tidsberoende tariffen. Övriga kvartal används Standardlasttarifstufe hela dygnet."
         }
       },

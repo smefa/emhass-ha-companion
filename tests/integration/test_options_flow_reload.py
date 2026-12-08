@@ -27,6 +27,8 @@ from custom_components.emhass_companion.const import (
     CONF_HOUSE_LOAD_TOTAL_ENTITY,
     CONF_LOAD,
     CONF_PRICE,
+    CONF_PROFILE,
+    CONF_PROFILE_OPTIONS,
     CONF_PV,
     DOMAIN,
     NET_HOUSE_LOAD_KEY,
@@ -91,6 +93,18 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
         },
     )
 
+    assert result["step_id"] == "price_options"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "peak_cost": 0.3,
+            "offpeak_cost": 0.2,
+            "peak_start": "07:00:00",
+            "peak_end": "22:00:00",
+            "sell_price": 0.1,
+        },
+    )
+
     assert result["type"] == "create_entry"
 
 
@@ -140,6 +154,106 @@ async def test_tariff_options_can_change_the_price_source(hass: HomeAssistant) -
         "multiplier": 1.25,
         "adder": 0.1,
     }
+
+
+async def test_tariff_options_can_reconfigure_the_current_price_source(
+    hass: HomeAssistant,
+) -> None:
+    entry = await _setup_entry(
+        hass,
+        {
+            CONF_PRICE: {
+                CONF_PROFILE: "price/fixed",
+                CONF_PROFILE_OPTIONS: {
+                    "peak_cost": 0.3,
+                    "offpeak_cost": 0.2,
+                    "peak_start": "07:00:00",
+                    "peak_end": "22:00:00",
+                    "sell_price": 0.1,
+                },
+            }
+        },
+    )
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_PROFILE: "price/fixed",
+            "buy_mode": "linear",
+            "buy_multiplier": 1.0,
+            "buy_adder": 0.0,
+            "sell_mode": "linear",
+            "sell_multiplier": 1.0,
+            "sell_adder": 0.0,
+            "advanced": {},
+        },
+    )
+
+    assert result["step_id"] == "price_options"
+    assert result["last_step"] is False
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if getattr(key, "description", None)
+    }
+    assert suggested["peak_cost"] == 0.3
+    assert suggested["offpeak_cost"] == 0.2
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "peak_cost": 0.4,
+            "offpeak_cost": 0.2,
+            "peak_start": "07:00:00",
+            "peak_end": "22:00:00",
+            "sell_price": 0.1,
+        },
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_PRICE][CONF_PROFILE_OPTIONS]["peak_cost"] == 0.4
+
+
+async def test_current_custom_nord_pool_source_shows_its_saved_sensor(
+    hass: HomeAssistant,
+) -> None:
+    MockConfigEntry(domain="nordpool", title="Nord Pool").add_to_hass(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            CONF_PRICE: {
+                CONF_PROFILE: "price/nordpool_custom",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.nordpool_price"},
+            }
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_PROFILE: "price/nordpool_custom",
+            "buy_mode": "linear",
+            "buy_multiplier": 1.0,
+            "buy_adder": 0.0,
+            "sell_mode": "linear",
+            "sell_multiplier": 1.0,
+            "sell_adder": 0.0,
+            "advanced": {},
+        },
+    )
+
+    assert result["step_id"] == "price_options"
+    entity_key = next(key for key in result["data_schema"].schema if str(key) == "entity")
+    assert entity_key.description["suggested_value"] == "sensor.nordpool_price"
 
 
 async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) -> None:
