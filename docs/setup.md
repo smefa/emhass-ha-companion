@@ -141,6 +141,18 @@ Export: a fixed feed-in price whatever the spot price does:
 {{ 0.60 }}
 ```
 
+Export: a fixed feed-in price, but nothing when the spot price is zero or
+negative (common for newer home solar installations):
+
+```jinja
+{{ 0.07 if spot > 0 else 0 }}
+```
+
+Import: a fixed price all day, whatever the spot price does. No template needed:
+set the method to **Linear**, the multiplier to `0` and the addition to your
+all-in price (energy plus network fee). Combined with the export template above,
+this is a fixed import price with a spot-dependent export price.
+
 A template can also read other entities, for example a price your supplier
 publishes as a sensor:
 

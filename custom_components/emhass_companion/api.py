@@ -9,7 +9,7 @@ import json
 import logging
 from math import isfinite
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
@@ -21,8 +21,11 @@ from .const import (
     ENDPOINT_PLAN,
     ENDPOINT_SET_CONFIG,
 )
+from .fleet_plan import FleetPlanError, parse_fleet_plan
 from .models import LastRun, Plan
 
+if TYPE_CHECKING:
+    from .fleet import RequestSnapshot
 _LOGGER = logging.getLogger(__name__)
 
 # EMHASS solves a MIP; a day-ahead run on a slow host with several deferrable
@@ -70,6 +73,10 @@ class EmhassError(Exception):
 
 class EmhassConnectionError(EmhassError):
     """EMHASS could not be reached."""
+
+
+class EmhassPlanError(EmhassError):
+    """EMHASS answered with a multi-inverter plan this integration refuses to publish."""
 
 
 class EmhassApiError(EmhassError):
@@ -362,7 +369,10 @@ class EmhassClient:
     # -- convenience ----------------------------------------------------------
 
     async def async_optimize(
-        self, action: str, runtime_params: dict[str, Any]
+        self,
+        action: str,
+        runtime_params: dict[str, Any],
+        snapshot: RequestSnapshot | None = None,
     ) -> tuple[LastRun, Plan | None]:
         """Run an action and collect its outcome.
 
@@ -371,6 +381,11 @@ class EmhassClient:
         an infeasible solve returns a perfectly successful HTTP 200. From
         EMHASS 0.18 it returns 400 instead, which is turned back into the same
         infeasible last-run here, so the caller keeps one path for both.
+
+        ``snapshot`` is the id and index maps a multi-inverter request carried.
+        A feasible plan is then bound to it, or refused with
+        :class:`EmhassPlanError` if its columns do not match. Without one the
+        plan is parsed exactly as for a single-inverter site.
         """
         try:
             await self.async_run_action(action, runtime_params)
@@ -390,5 +405,26 @@ class EmhassClient:
                 ),
                 None,
             )
-        last_run, plan = await asyncio.gather(self.async_get_last_run(), self.async_get_plan())
+        if snapshot is None:
+            last_run, plan = await asyncio.gather(self.async_get_last_run(), self.async_get_plan())
+            return last_run, plan
+        last_run, payload = await asyncio.gather(
+            self.async_get_last_run(), self._request("GET", ENDPOINT_PLAN)
+        )
+        plan = Plan.from_response(payload)
+        # Only a feasible, completed solve has columns worth checking; the
+        # caller discards the plan of any other run.
+        if plan is not None and last_run.ok and not last_run.infeasible:
+            try:
+                plan = parse_fleet_plan(
+                    plan,
+                    payload["plan"],
+                    snapshot,
+                    capacities_wh=runtime_params.get("battery_nominal_energy_capacity"),
+                )
+            except FleetPlanError as err:
+                raise EmhassPlanError(
+                    f"EMHASS returned a plan that does not match the request, so it was not "
+                    f"published: {err}"
+                ) from err
         return last_run, plan
