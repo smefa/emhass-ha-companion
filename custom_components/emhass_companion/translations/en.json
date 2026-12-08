@@ -58,7 +58,7 @@
       },
       "tariff": {
         "title": "Buy and sell prices",
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
         "data": {
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
@@ -235,10 +235,12 @@
         "data": {
           "hybrid_inverter": "Shared inverter (hybrid)",
           "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-          "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+          "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+          "inverter_phase": "Fuse phase"
         },
         "data_description": {
-          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit."
+          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit.",
+          "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
         },
         "sections": {
           "advanced": {
@@ -324,7 +326,12 @@
           "power_number": "Charge/discharge power",
           "feed_in_limitation_select": "Feed-in limitation",
           "feed_in_limitation_number": "Feed-in limitation power",
-          "ems_mode_select": "EMS mode"
+          "ems_mode_select": "EMS mode",
+          "priority_select": "Priority mode",
+          "charge_rate_number": "Charge power rate",
+          "discharge_rate_number": "Discharge power rate",
+          "period_enable_select": "Battery First period enable",
+          "ac_charge_select": "AC charge enable"
         },
         "sections": {
           "advanced": {
@@ -355,6 +362,8 @@
               "direction_off": "Battery control override: off option name",
               "direction_charge": "Direction: forced charge option name",
               "direction_discharge": "Direction: forced discharge option name",
+              "export_limit_enabled": "Export limit: enabled option name",
+              "export_limit_disabled": "Export limit: disabled option name",
               "self_consume_mode": "Energy storage mode: normal (no grid charging) option name",
               "grid_charge_allowed_mode": "Energy storage mode: grid charging allowed option name",
               "mode_force_charge": "Battery mode: force charge option name",
@@ -364,7 +373,17 @@
               "feed_in_limitation_disable": "Feed-in limitation: disable option name",
               "ems_mode_self_consume": "EMS mode: self-consumption option name",
               "ems_mode_forced": "EMS mode: forced option name",
-              "direction_stop": "Direction: stop option name"
+              "direction_stop": "Direction: stop option name",
+              "load_first_option": "Load First: option name",
+              "battery_first_option": "Battery First: option name",
+              "grid_first_option": "Grid First: option name",
+              "period_enabled_option": "Period enabled: option name",
+              "period_disabled_option": "Period disabled: option name",
+              "leave_priority_on_restore": "Leave inverter mode on restore",
+              "min_write_interval_s": "Minimum seconds between writes",
+              "deadband_w": "Deadband (W)",
+              "round_to": "Rate step (%)",
+              "ac_charge_enabled_option": "AC charge enabled: option name"
             }
           }
         }
@@ -498,7 +517,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "load_create_options": {
         "title": "Configure {profile}",
@@ -508,7 +528,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "pv": {
         "title": "Solar forecast",
@@ -537,7 +558,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "battery": {
         "title": "Battery",
@@ -614,10 +636,12 @@
         "data": {
           "hybrid_inverter": "Shared inverter (hybrid)",
           "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
-          "inverter_ac_input_max_w": "Maximum AC input (charge/import)"
+          "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+          "inverter_phase": "Fuse phase"
         },
         "data_description": {
-          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit."
+          "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit.",
+          "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
         },
         "sections": {
           "advanced": {
@@ -680,6 +704,7 @@
       "tariff": {
         "title": "Buy and sell prices",
         "data": {
+          "profile": "Price source",
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
           "buy_adder": "Import addition per kWh",
@@ -687,7 +712,7 @@
           "sell_multiplier": "Export multiplier",
           "sell_adder": "Export addition per kWh"
         },
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -775,7 +800,12 @@
           "power_number": "Charge/discharge power",
           "feed_in_limitation_select": "Feed-in limitation",
           "feed_in_limitation_number": "Feed-in limitation power",
-          "ems_mode_select": "EMS mode"
+          "ems_mode_select": "EMS mode",
+          "priority_select": "Priority mode",
+          "charge_rate_number": "Charge power rate",
+          "discharge_rate_number": "Discharge power rate",
+          "period_enable_select": "Battery First period enable",
+          "ac_charge_select": "AC charge enable"
         },
         "sections": {
           "advanced": {
@@ -806,6 +836,8 @@
               "direction_off": "Battery control override: off option name",
               "direction_charge": "Direction: forced charge option name",
               "direction_discharge": "Direction: forced discharge option name",
+              "export_limit_enabled": "Export limit: enabled option name",
+              "export_limit_disabled": "Export limit: disabled option name",
               "self_consume_mode": "Energy storage mode: normal (no grid charging) option name",
               "grid_charge_allowed_mode": "Energy storage mode: grid charging allowed option name",
               "mode_force_charge": "Battery mode: force charge option name",
@@ -815,7 +847,17 @@
               "feed_in_limitation_disable": "Feed-in limitation: disable option name",
               "ems_mode_self_consume": "EMS mode: self-consumption option name",
               "ems_mode_forced": "EMS mode: forced option name",
-              "direction_stop": "Direction: stop option name"
+              "direction_stop": "Direction: stop option name",
+              "load_first_option": "Load First: option name",
+              "battery_first_option": "Battery First: option name",
+              "grid_first_option": "Grid First: option name",
+              "period_enabled_option": "Period enabled: option name",
+              "period_disabled_option": "Period disabled: option name",
+              "leave_priority_on_restore": "Leave inverter mode on restore",
+              "min_write_interval_s": "Minimum seconds between writes",
+              "deadband_w": "Deadband (W)",
+              "round_to": "Rate step (%)",
+              "ac_charge_enabled_option": "AC charge enabled: option name"
             }
           }
         }
@@ -847,7 +889,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "network": {
         "title": "Network tariff",
@@ -864,6 +907,41 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {}
+      },
+      "network_modul3_options": {
+        "title": "Configure German §14a Module 3",
+        "description": "{notes}\n\nNot sure which tariff applies to you? Enter your postal code at {atlas_url} to see your grid operator, its tariff and its time periods.\n\nAt all times and in all quarters not covered by the time periods you enter on the next pages, the Standardlasttarifstufe is used.",
+        "data": {
+          "low_price_ct": "Niederlasttarifstufe (ct/kWh)",
+          "standard_price_ct": "Standardlasttarifstufe (ct/kWh)",
+          "high_price_ct": "Hochlasttarifstufe (ct/kWh)",
+          "quarters": "Quarters with time-dependent prices"
+        },
+        "data_description": {
+          "low_price_ct": "Niederlasttarifstufe rate from your grid operator's current price sheet.",
+          "standard_price_ct": "Standardlasttarifstufe rate; used at all times outside the periods you enter.",
+          "high_price_ct": "Hochlasttarifstufe rate from your grid operator's current price sheet.",
+          "quarters": "The quarters your grid operator applies the time-dependent tariff. In the other quarters the Standardlasttarifstufe is used all day."
+        }
+      },
+      "network_modul3_period": {
+        "title": "Module 3 time period {period}",
+        "description": "Enter one Niederlasttarifstufe or Hochlasttarifstufe time window. Tick \"Add another time period\" to enter more. Times outside all periods use the Standardlasttarifstufe.",
+        "data": {
+          "level": "Tariff level",
+          "start": "From",
+          "end": "Until",
+          "remove": "Remove this time period",
+          "add_another": "Add another time period"
+        },
+        "data_description": {
+          "level": "Niederlasttarifstufe (low) or Hochlasttarifstufe (high). The Standardlasttarifstufe applies outside all configured windows.",
+          "start": "Local start time. The end may be earlier to describe a period crossing midnight.",
+          "end": "Local end time; this boundary is exclusive.",
+          "remove": "Discard this saved period instead of keeping it.",
+          "add_another": "Submit this period and show a form for the next one."
         }
       },
       "compatibility": {
@@ -911,11 +989,13 @@
         "description": "Limits for the optimiser's solver, sent with every run and overriding what is stored in EMHASS. The defaults suit most setups; raise the time limit if runs sometimes end without a feasible plan.",
         "data": {
           "lp_solver_timeout": "Solver time limit",
-          "lp_solver_mip_rel_gap": "Solver accepted gap"
+          "lp_solver_mip_rel_gap": "Solver accepted gap",
+          "fleet_enabled": "Several batteries or inverters (beta)"
         },
         "data_description": {
           "lp_solver_timeout": "Seconds the solver may search before it must stop (lp_solver_timeout). Default 45, maximum 240 (the request to EMHASS gives up after 300). Long horizons or many deferrable loads and thermal tanks can need more.",
-          "lp_solver_mip_rel_gap": "Relative gap at which the solver accepts a plan as good enough (lp_solver_mip_rel_gap). Default 0.01 = within 1% of the best possible cost. Lower finds a better plan but can take longer; higher finishes sooner."
+          "lp_solver_mip_rel_gap": "Relative gap at which the solver accepts a plan as good enough (lp_solver_mip_rel_gap). Default 0.01 = within 1% of the best possible cost. Lower finds a better plan but can take longer; higher finishes sooner.",
+          "fleet_enabled": "Shows Add inverter under this integration's Add menu. Switching this off again keeps inverters you already added."
         }
       }
     },
@@ -923,9 +1003,12 @@
       "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
+      "price_profile_required": "Choose a price source.",
       "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
-      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating."
+      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
+      "invalid_modul3_period": "Enter a valid, non-empty time window with different start and end times.",
+      "invalid_modul3_quarters": "Select at least one quarter."
     }
   },
   "selector": {
@@ -967,6 +1050,14 @@
         "room": "Room",
         "water_tank": "Water tank",
         "heat_pump_room": "Room, advanced heat pump"
+      }
+    },
+    "inverter_phase": {
+      "options": {
+        "l1": "L1",
+        "l2": "L2",
+        "l3": "L3",
+        "all": "All (three-phase)"
       }
     }
   },
@@ -1017,7 +1108,8 @@
           "self_consume": "Self-consumption",
           "force_charge": "Charging",
           "force_discharge": "Discharging",
-          "idle": "Idle"
+          "idle": "Idle",
+          "mixed": "Mixed"
         }
       },
       "deferrable_number": {
@@ -1106,6 +1198,24 @@
       },
       "phase_headroom": {
         "name": "Phase headroom"
+      },
+      "fleet_battery_power": {
+        "name": "Planned power of {battery}"
+      },
+      "fleet_battery_charged_today": {
+        "name": "Energy charged into {battery} today"
+      },
+      "fleet_battery_discharged_today": {
+        "name": "Energy discharged from {battery} today"
+      },
+      "fleet_battery_soc": {
+        "name": "Planned level of {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Planned AC power of {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Opposing battery flow"
       }
     },
     "binary_sensor": {
@@ -1158,6 +1268,12 @@
       },
       "hot_water_period_enabled": {
         "name": "Hot-water period {period}"
+      },
+      "fleet_armed": {
+        "name": "Fleet control armed"
+      },
+      "fleet_battery_control": {
+        "name": "{battery} control enabled"
       }
     },
     "select": {
@@ -1398,6 +1514,10 @@
     "ml_forecaster_not_ready": {
       "title": "Machine-learning load forecaster is not trained yet",
       "description": "The load profile is set to \"Machine-learning forecaster\", but it has not been confirmed trained for the currently configured sensor. Optimisation runs are using the sensor's own real recent readings meanwhile (its actual last day once there is one, its live reading repeated until then) so they keep succeeding and stay close to your household's actual consumption.\n\nIf the sensor has at least {days} days of history, a training run is triggered automatically -- no action needed. A brand new sensor (for example one just built by \"Create a house load sensor\") needs {days} days of real history to accumulate first. You can also press \"Train load forecaster\" yourself once it does. This resolves automatically once a fit succeeds."
+    },
+    "ml_history_gap": {
+      "title": "ML load forecast paused by a gap in {sensor}",
+      "description": "EMHASS refused to run its machine-learning load forecast because {sensor} was unavailable or unknown for at least one time step in the history the model reads. EMHASS will not fill such a gap with invented readings.\n\nOptimisation runs keep succeeding meanwhile: the integration forecasts the load by repeating the recent days of {sensor} itself, and tries EMHASS's forecast again every hour. EMHASS looks {hours} hours back, so this resolves automatically within {hours} hours of {sensor} reporting steadily again. Nothing needs to be done. If it keeps coming back, find out why {sensor} goes unavailable, for example during restarts or when one of its source sensors drops out."
     },
     "script_control_entity": {
       "title": "{count} load(s) use a script as their control entity",
@@ -1977,6 +2097,158 @@
       "error": {
         "too_few_loads": "Choose at least two loads for the group.",
         "max_power_required": "Set a shared power budget, or turn on \"Only one may run at a time\"."
+      }
+    },
+    "inverter": {
+      "entry_type": "Inverter",
+      "initiate_flow": {
+        "user": "Add inverter (beta)",
+        "reconfigure": "Edit inverter"
+      },
+      "step": {
+        "user": {
+          "title": "Add an inverter",
+          "description": "One more inverter on the site, with the battery and/or solar behind it. Set up the first inverter under Configure. This is a beta for sites with several batteries or inverters; EMHASS {min_version} or newer is required.",
+          "data": {
+            "name": "Name",
+            "has_battery": "There is a battery on this inverter",
+            "has_solar": "There is solar on this inverter",
+            "use_primary_pv": "Move the existing solar array to this inverter"
+          },
+          "data_description": {
+            "has_solar": "Add a new solar array that feeds this inverter. You pick its forecast source next.",
+            "use_primary_pv": "On for a solar-only inverter that carries the solar array you already configured, instead of the first inverter."
+          }
+        },
+        "battery": {
+          "title": "Battery on this inverter",
+          "description": "Tuning below starts from the first battery's values. Settings EMHASS applies to every battery at once (grid charging, export rules, dynamic limits) stay on the main Battery form.",
+          "data": {
+            "capacity_wh": "Usable capacity",
+            "charge_power_max_w": "Maximum charge power",
+            "discharge_power_max_w": "Maximum discharge power",
+            "soc_entity": "Battery SOC sensor",
+            "battery_power_entity": "Battery power sensor",
+            "battery_power_invert": "That sensor is positive when charging"
+          },
+          "data_description": {
+            "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
+            "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Charge levels, efficiencies, cycle and SOC costs for this battery. They start from the first battery's values.",
+              "data": {
+                "soc_min": "Minimum charge level",
+                "soc_max": "Maximum charge level",
+                "soc_target": "Target charge level",
+                "charge_efficiency": "Battery charge efficiency",
+                "discharge_efficiency": "Battery discharge efficiency",
+                "weight_battery_discharge": "Discharge cycle cost",
+                "weight_battery_charge": "Charge cycle cost",
+                "battery_soc_surplus_threshold": "High charge comfort level",
+                "battery_soc_surplus_cost": "Cost of sitting above it",
+                "battery_soc_deficit_threshold": "Low charge comfort level",
+                "battery_soc_deficit_cost": "Cost of sitting below it",
+                "battery_soc_final_reward_factor": "Value of leftover energy",
+                "battery_stress_cost": "High-power stress cost"
+              },
+              "data_description": {
+                "soc_target": "Where the optimiser aims to leave the battery at the end of the horizon. With End SOC set to \"Optimized\" this is instead the reserve floor the computed target never plans below; with \"Fixed % slider\" this is the exact level it aims for.",
+                "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
+                "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
+                "battery_soc_surplus_threshold": "The level above which the battery is charged a holding cost, if one is set below. Sitting at full charge ages a lithium battery faster, so this discourages parking there for hours.",
+                "battery_soc_surplus_cost": "Charged per kWh above the comfort level, per hour spent there. Use it to make the plan fill the battery late rather than early when both cost the same. 0 turns this off, which is the default.",
+                "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
+                "battery_soc_deficit_cost": "Charged per kWh below the comfort level, per hour spent there, in your price currency. Nudges the plan to keep a reserve rather than sitting near empty. 0 turns this off, which is the default.",
+                "battery_soc_final_reward_factor": "How much a kWh left in the battery at the end of the plan is worth, as a share of the import price at that moment. 0 keeps the default: the plan aims for the End SOC target and sells anything above it. Raise it to let the plan keep spare energy instead; the End SOC target then becomes a minimum. Needs EMHASS 0.18.5 or newer.",
+                "battery_stress_cost": "Discourages fast charging and discharging. The cost grows with the square of the power, so running at half power costs a quarter as much, and the plan spreads a charge over several hours instead of forcing it into the single cheapest one. Priced per kW at full power, per hour. 0 turns this off, which is the default."
+              }
+            }
+          }
+        },
+        "solar": {
+          "title": "Solar forecast for this inverter",
+          "description": "Where this inverter's PV forecast comes from.\n\n{profiles}",
+          "data": {
+            "profile": "Solar forecast source"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Other solar forecast sources.",
+              "data": {
+                "profile": "Other solar forecast source"
+              },
+              "data_description": {
+                "profile": "1. EMHASS makes the forecast from weather data and your array. No API key.\n2. Reads a list-valued attribute on any entity.\n3. You have no PV array."
+              }
+            }
+          }
+        },
+        "solar_options": {
+          "title": "Configure {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Parsing details and fixed option names. The defaults suit most setups."
+            }
+          }
+        },
+        "limits": {
+          "title": "Inverter limits",
+          "description": "This inverter's own AC limits and losses. Its role (hybrid, battery-only or solar-only) follows from what is connected to it.",
+          "data": {
+            "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
+            "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+            "inverter_phase": "Fuse phase"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Conversion efficiencies between DC and AC. A battery-only inverter starts at 95% each way; lossless conversion lets EMHASS cycle energy for free between units.",
+              "data": {
+                "inverter_efficiency_dc_ac": "DC to AC efficiency",
+                "inverter_efficiency_ac_dc": "AC to DC efficiency"
+              }
+            }
+          },
+          "data_description": {
+            "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
+          }
+        },
+        "control": {
+          "title": "Control this battery",
+          "description": "Choose how Companion commands this inverter's battery. Leave blank to keep it advisory only: the plan is shown, nothing is written. Control also needs the master control switch, this battery's own switch and fleet arming. Problems? {issues}",
+          "data": {
+            "profile": "Inverter profile"
+          }
+        },
+        "control_options": {
+          "title": "Configure {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Parsing details and fixed option names. The defaults suit most setups."
+            }
+          }
+        }
+      },
+      "error": {
+        "nothing_attached": "An inverter needs a battery or solar behind it.",
+        "capacity_required": "Enter the battery's usable capacity.",
+        "battery_power_required": "Enter both the maximum charge and discharge power.",
+        "soc_range_invalid": "Minimum charge level must not exceed the maximum, and the target must lie between them.",
+        "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
+        "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices."
+      },
+      "abort": {
+        "emhass_too_old": "Several batteries and inverters need EMHASS {min_version} or newer.",
+        "primary_pv_native": "The first inverter uses EMHASS's own solar forecast, which several inverters cannot use. Under Configure → Solar forecast, pick another source first.",
+        "no_profiles": "No solar forecast profiles are available."
       }
     }
   }

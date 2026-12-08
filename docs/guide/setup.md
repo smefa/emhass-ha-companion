@@ -122,6 +122,11 @@ actually pay or get paid, for import and export separately:
   opens the section for you.
 
 
+More template examples, such as a fixed import price combined with an export
+price that drops to zero when the spot price is zero or negative, are in the
+[Setup reference](../setup.md#template-examples).
+
+
 ### Price forecast (optional)
 
 Most price sources only publish up to the end of the day they have announced
@@ -441,18 +446,29 @@ Services → EMHASS Companion → Configure**:
 
 ![The Configure menu](../assets/setup-configure-menu.png)
 
-The menu holds **House consumption**, **Solar forecast**, **Battery**, **Grid
-and schedule**, **Buy and sell prices**, **Inverter**, **Inverter profile** and **Outdoor
-temperature** — the same screens as above, plus one more:
+The menu holds **House consumption**, **Solar forecast**, **Battery**,
+**Inverter**, **Grid and schedule**, **Buy and sell prices**, **Inverter
+profile**, **Outdoor temperature**, **Network tariff**, **Cost and savings**,
+**EMHASS entity names** and **Advanced settings**. The first eight are the
+screens above; the rest:
 
-**Outdoor temperature** is only worth visiting once you have a thermal load —
-see **[Thermal loads](thermal_loads.md)**. **Inverter profile** is the same
-step you saw during setup, so this is where you go to add a profile you
-skipped, or to swap one.
+- **Outdoor temperature** is only worth visiting once you have a thermal load
+  — see **[Thermal loads](thermal_loads.md)**.
+- **Inverter profile** is the same step you saw during setup, so this is
+  where you go to add a profile you skipped, or to swap one.
+- **Network tariff** — time-of-day network fees and demand charges, see
+  **[Network tariffs](network_tariffs.md)**.
+- **Cost and savings** — how today's cost and savings are measured.
+- **EMHASS entity names** — renames the plan sensors to the ids EMHASS
+  publishes under, for dashboards written against a bare EMHASS install.
+- **Advanced settings** — the solver time limit and accepted gap, and
+  **Several batteries or inverters (beta)**, which adds an **Add inverter**
+  entry to the Add menu. See
+  **[Several batteries or inverters](multiple_inverters.md)**.
 
-The electricity price source is the one exception — changing which *source*
-you use means removing and re-adding the integration, since it decides which
-other questions even apply.
+Change the electricity price source later from **Configure → Buy and sell
+prices**. Choosing a different source opens its required settings before
+saving; the import and export price adjustments stay on the same form.
 
 To move EMHASS itself to a different address, use **Reconfigure** instead —
 everything else you've set up is left untouched:

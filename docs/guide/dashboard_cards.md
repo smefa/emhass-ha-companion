@@ -1,9 +1,9 @@
 # Dashboard cards
 
-Two cards ship with the integration and add themselves to Home Assistant —
+Several cards ship with the integration and add themselves to Home Assistant —
 no separate install, and nothing that can end up on a different version
-than the integration itself. A third, the tank temperature card, is described
-below.
+than the integration itself. The tank temperature, batteries and inverters, and battery reserve
+cards are described below.
 
 ## Plan card
 
@@ -67,6 +67,24 @@ planned temperature as a stepped line between the minimum and maximum it was
 told to stay inside. A tank heated in a burst while power is cheap and then
 coasting down towards its floor is the plan working. A tank that has a
 temperature sensor also gets its recorded reading drawn before *now*.
+
+## Batteries and inverters card
+
+```yaml
+type: custom:emhass-fleet-card
+```
+
+For a site with two or more batteries or inverters. It shows a summary of the
+combined battery, a row per battery (level, planned power, energy charged and
+discharged today, and whether its plan is sent to the battery), a row per
+inverter, any warnings such as batteries working against each other, and
+charts of planned level and power with one line per battery. The dashboard
+adds it as a **Batteries** view when it finds per-battery entities.
+
+Every section can be switched off in the card editor, and you can drag the
+sections into the order you want. Options are in the
+[technical reference](../dashboard_cards.md#batteries-and-inverters-card).
+See **[Several batteries or inverters](multiple_inverters.md)**.
 
 ## Battery reserve card
 
