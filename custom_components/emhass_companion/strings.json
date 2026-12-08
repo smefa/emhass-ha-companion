@@ -904,6 +904,38 @@
           }
         }
       },
+      "network_modul3_options": {
+        "title": "Configure German §14a Module 3",
+        "description": "{notes}",
+        "data": {
+          "low_price_ct": "Low grid fee (ct/kWh)",
+          "standard_price_ct": "Standard grid fee (ct/kWh)",
+          "high_price_ct": "High grid fee (ct/kWh)",
+          "period_count": "Number of low/high periods"
+        },
+        "data_description": {
+          "low_price_ct": "Niedertarif rate from your grid operator's current price sheet.",
+          "standard_price_ct": "Standardtarif rate; used at all times outside the periods you enter.",
+          "high_price_ct": "Hochtarif rate from your grid operator's current price sheet.",
+          "period_count": "Configure each distinct time window on the following pages. Up to 12 periods are supported."
+        }
+      },
+      "network_modul3_period": {
+        "title": "Module 3 period {period} of {count}",
+        "description": "Enter one low- or high-fee time window and select the quarters when it applies. Use another period for each separate window.",
+        "data": {
+          "level": "Grid-fee level",
+          "start": "From",
+          "end": "Until",
+          "quarters": "Active quarters"
+        },
+        "data_description": {
+          "level": "Choose Niedertarif (low) or Hochtarif (high). The standard rate applies outside configured windows.",
+          "start": "Local start time. The end may be earlier to describe a period crossing midnight.",
+          "end": "Local end time; this boundary is exclusive.",
+          "quarters": "Select every quarter in which this time window applies."
+        }
+      },
       "compatibility": {
         "title": "EMHASS entity names",
         "description": "Publish the plan sensors under the entity ids EMHASS itself uses, so dashboards, templates and other integrations written for EMHASS keep working. Off by default; turning it back off restores the names the sensors had before.{conflicts}",
@@ -965,7 +997,8 @@
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
       "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
-      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating."
+      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
+      "invalid_modul3_period": "Choose a valid, non-empty time window and at least one quarter."
     }
   },
   "selector": {

@@ -105,7 +105,7 @@ Every source is a **YAML profile** — so adding support for another integration
 | Solar | Solcast, Forecast.Solar (HA 2026.12+), EMHASS built-in (Open-Meteo), Any entity attribute, No solar |
 | Load | House load sensor, Any entity attribute, Typical household (no sensor needed) |
 | Inverter | Deye, Ferroamp, Growatt, Sungrow, Sigenergy, Solax, Solis, Generic |
-| Tariffs | Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
+| Tariffs | Germany §14a Module 3 (manual), Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
 
 
 See **[docs/data_sources.md](docs/data_sources.md)** for more detail, and **[docs/profiles.md](docs/profiles.md)** to write or contribute your own profile.

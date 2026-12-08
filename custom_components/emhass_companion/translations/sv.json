@@ -904,6 +904,38 @@
           }
         }
       },
+      "network_modul3_options": {
+        "title": "Konfigurera tysk §14a Modul 3",
+        "description": "{notes}",
+        "data": {
+          "low_price_ct": "Låg nätavgift (ct/kWh)",
+          "standard_price_ct": "Standardnätavgift (ct/kWh)",
+          "high_price_ct": "Hög nätavgift (ct/kWh)",
+          "period_count": "Antal perioder med låg/hög avgift"
+        },
+        "data_description": {
+          "low_price_ct": "Niedertarif från nätägarens aktuella prislista.",
+          "standard_price_ct": "Standardtarif; används utanför perioderna du anger.",
+          "high_price_ct": "Hochtarif från nätägarens aktuella prislista.",
+          "period_count": "Konfigurera varje separat tidsfönster på följande sidor. Upp till 12 perioder stöds."
+        }
+      },
+      "network_modul3_period": {
+        "title": "Modul 3-period {period} av {count}",
+        "description": "Ange ett tidsfönster med låg eller hög avgift och välj kvartalen då det gäller. Använd en period per separat tidsfönster.",
+        "data": {
+          "level": "Nättariffnivå",
+          "start": "Från",
+          "end": "Till",
+          "quarters": "Aktiva kvartal"
+        },
+        "data_description": {
+          "level": "Välj Niedertarif (låg) eller Hochtarif (hög). Standardavgiften gäller utanför konfigurerade fönster.",
+          "start": "Lokal starttid. Sluttiden kan vara tidigare för att beskriva en period över midnatt.",
+          "end": "Lokal sluttid; denna gräns är exkluderad.",
+          "quarters": "Välj alla kvartal då detta tidsfönster gäller."
+        }
+      },
       "compatibility": {
         "title": "EMHASS entitetsnamn",
         "description": "Publicera plansensorerna under de entitets-id som EMHASS själv använder, så att paneler, mallar och andra integrationer skrivna för EMHASS fortsätter fungera. Av som standard; slår du av det igen återställs de namn sensorerna hade innan.{conflicts}",
@@ -965,7 +997,8 @@
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
       "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
-      "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström."
+      "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
+      "invalid_modul3_period": "Välj ett giltigt, icke-tomt tidsfönster och minst ett kvartal."
     }
   },
   "selector": {
