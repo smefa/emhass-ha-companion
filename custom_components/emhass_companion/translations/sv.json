@@ -29,7 +29,7 @@
       },
       "price": {
         "title": "Elpriser",
-        "description": "Installerade källor kan väljas. Livepriser kräver en leverantörsintegration; installera en av integrationerna som listas som **Inte installerad** nedan, eller använd en entitet som redan tillhandahåller prisdata.\n\n{profiles}\n\n**Inte installerad**\n{uninstalled_profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
+        "description": "Installerade källor kan väljas. Livepriser kräver en leverantörsintegration; installera en av integrationerna som listas som **Inte installerad (om någon)** nedan, eller använd en entitet som redan tillhandahåller prisdata.\n\n{profiles}\n\n**Inte installerade (om några)**\n{uninstalled_profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
         "data": {
           "profile": "Priskälla"
         },
@@ -714,7 +714,7 @@
             }
           }
         },
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel."
+        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.\n\n**Kompatibla leverantörer som inte är installerade (om några)**\n{uninstalled_profiles}\n\nInstallera en leverantörsintegration för livepriser, eller använd **Priser från ett entitetsattribut** om du redan har en kompatibel prisentitet."
       },
       "inverter": {
         "title": "Växelriktarprofil",

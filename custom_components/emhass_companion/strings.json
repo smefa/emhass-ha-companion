@@ -29,7 +29,7 @@
       },
       "price": {
         "title": "Electricity prices",
-        "description": "Installed sources are selectable. Live price data requires a provider integration; install one of the integrations listed as **Not installed** below, or use an entity that already provides price data.\n\n{profiles}\n\n**Not installed**\n{uninstalled_profiles}\n\nA flat tariff, Amber, or prices from another entity? Open **Advanced settings**.",
+        "description": "Installed sources are selectable. Live price data requires a provider integration; install one of the integrations listed as **Not installed (if any)** below, or use an entity that already provides price data.\n\n{profiles}\n\n**Not installed (if any)**\n{uninstalled_profiles}\n\nA flat tariff, Amber, or prices from another entity? Open **Advanced settings**.",
         "data": {
           "profile": "Price source"
         },
@@ -693,7 +693,7 @@
           "sell_multiplier": "Export multiplier",
           "sell_adder": "Export addition (source currency/kWh)"
         },
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.\n\n**Supported providers not installed (if any)**\n{uninstalled_profiles}\n\nInstall a provider integration for live prices, or use **Prices from an entity attribute** if you already have a compatible price entity.",
         "data_description": {
           "buy_adder": "Added after the multiplier. Use the same currency as the selected price source (€/kWh for a euro-denominated source).",
           "sell_adder": "Added after the multiplier. Use the same currency as the selected price source."

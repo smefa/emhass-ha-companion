@@ -4409,7 +4409,11 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 },
             ): _profile_selector(choices, order=PRICE_PROFILE_ORDER)
         }
+        uninstalled = _rank_profiles(
+            unavailable_profiles(self.hass, profiles, PROFILE_KIND_PRICE), PRICE_PROFILE_ORDER
+        )
         return self.async_show_form(
+            last_step=False,
             step_id="tariff",
             data_schema=vol.Schema(
                 {
@@ -4422,7 +4426,12 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 }
             ),
             errors=errors,
-            description_placeholders={"docs": PRICE_DOCS_URL},
+            description_placeholders={
+                "docs": PRICE_DOCS_URL,
+                "uninstalled_profiles": "\n".join(
+                    f"- **{profile.name}**" for profile in uninstalled
+                ),
+            },
         )
 
     async def async_step_price_options(
@@ -4448,7 +4457,7 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             else {}
         )
         return self.async_show_form(
-            last_step=False,
+            last_step=True,
             step_id="price_options",
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(profile.selector_schema(hass=self.hass)),

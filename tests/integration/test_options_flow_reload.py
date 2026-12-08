@@ -79,6 +79,7 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "tariff"}
     )
+    assert "**ENTSO-E**" in result["description_placeholders"]["uninstalled_profiles"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -116,6 +117,7 @@ async def test_tariff_options_can_change_the_price_source(hass: HomeAssistant) -
         result["flow_id"], {"next_step_id": "tariff"}
     )
     assert result["step_id"] == "tariff"
+    assert result["last_step"] is False
     assert str(next(iter(result["data_schema"].schema))) == "profile"
 
     result = await hass.config_entries.options.async_configure(
@@ -194,7 +196,7 @@ async def test_tariff_options_can_reconfigure_the_current_price_source(
     )
 
     assert result["step_id"] == "price_options"
-    assert result["last_step"] is False
+    assert result["last_step"] is True
     suggested = {
         str(key): key.description["suggested_value"]
         for key in result["data_schema"].schema
