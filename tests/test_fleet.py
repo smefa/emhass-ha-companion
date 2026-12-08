@@ -585,3 +585,93 @@ def test_topology_warnings_flags_lossless_cross_inverter_cycle():
         ),
     )
     assert topology_warnings(realistic) == ()
+
+
+def _inverter_subentry(**data) -> dict:
+    return {
+        "name": "Growatt 2",
+        "has_battery": True,
+        "has_solar": False,
+        "use_primary_pv": False,
+        "battery": {
+            "capacity_wh": 10000,
+            "charge_power_max_w": 3000,
+            "discharge_power_max_w": 3000,
+            "soc_entity": "sensor.growatt2_soc",
+        },
+        "limits": {"inverter_ac_output_max_w": 3000, "inverter_ac_input_max_w": 3000},
+        **data,
+    }
+
+
+def test_inverter_subentries_reproduce_the_issue_33_topology():
+    """Two AC-coupled battery inverters plus a solar-only one carrying PV array 0."""
+    legacy_opts = _legacy_single_site_options()
+    legacy_opts["battery"].update({"hybrid_inverter": False, "charge_efficiency": 0.9})
+    topology = build_topology(
+        legacy_opts,
+        inverter_subentries=(
+            ("b1", "Growatt 2", _inverter_subentry()),
+            (
+                "pv1",
+                "Solis",
+                {
+                    "name": "Solis",
+                    "has_battery": False,
+                    "has_solar": True,
+                    "use_primary_pv": True,
+                    "limits": {"inverter_ac_output_max_w": 5000},
+                },
+            ),
+        ),
+    )
+
+    derived = derive_emhass_topology(topology)
+    assert derived.number_of_inverters == 3
+    assert derived.battery_inverter_index == (0, 1)
+    assert derived.pv_plant_inverter_index == (2,)
+    assert derived.inverter_types == (
+        InverterType.AC_COUPLED,
+        InverterType.AC_COUPLED,
+        InverterType.PV_ONLY,
+    )
+    assert derived.inverter_ids[1:] == ("inverter_b1", "inverter_pv1")
+    assert topology.pv_arrays[0].id == PRIMARY_PV_ARRAY_ID
+    assert topology.pv_arrays[0].inverter_id == "inverter_pv1"
+
+
+def test_subentry_battery_inherits_tuning_and_ac_coupled_efficiency_is_lossy():
+    legacy_opts = _legacy_single_site_options()
+    legacy_opts["battery"]["weight_battery_discharge"] = 0.07
+    topology = build_topology(
+        legacy_opts,
+        inverter_subentries=(
+            ("b1", "Growatt 2", _inverter_subentry()),
+            (
+                "b2",
+                "Hybrid",
+                _inverter_subentry(has_solar=True, name="Hybrid", pv={"profile": "pv/solcast"}),
+            ),
+        ),
+    )
+
+    second = topology.batteries[1]
+    assert second.weight_battery_discharge == 0.07
+    assert second.soc_entity == "sensor.growatt2_soc"
+    ac_coupled, hybrid = topology.inverters[1:]
+    assert ac_coupled.efficiency_dc_ac == ac_coupled.efficiency_ac_dc == 0.95
+    assert hybrid.efficiency_dc_ac != 0.95
+    assert topology.inverter_type("inverter_b2") is InverterType.HYBRID
+    assert [pv.id for pv in topology.pv_arrays] == [PRIMARY_PV_ARRAY_ID, "pv_array_b2"]
+
+
+def test_only_the_first_subentry_can_take_over_pv_array_0():
+    claim = {"has_battery": False, "has_solar": True, "use_primary_pv": True}
+    topology = build_topology(
+        _legacy_single_site_options(),
+        inverter_subentries=(("a", "A", claim), ("b", "B", claim)),
+    )
+
+    assert topology.pv_arrays[0].inverter_id == "inverter_a"
+    assert topology.pv_arrays_for_inverter("inverter_b") == ()
+    assert validate_topology(topology)  # B has nothing attached
