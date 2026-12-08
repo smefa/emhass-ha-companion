@@ -66,7 +66,12 @@ the same way.
 ### Germany §14a EnWG Module 3
 
 Select **Germany §14a EnWG Module 3 (manual)** and enter the three rates in
-ct/kWh: Niederlasttarifstufe, Standardlasttarifstufe and Hochlasttarifstufe.
+€/kWh: Niederlasttarifstufe, Standardlasttarifstufe and Hochlasttarifstufe.
+If the operator's price sheet gives ct/kWh, divide by 100 (for example,
+0.95 ct/kWh is 0.0095 €/kWh).
+If you previously configured this profile in ct/kWh, re-enter all three rates
+in €/kWh after upgrading and before running optimization; old rates are not
+converted automatically.
 Then select the quarters in which your grid operator applies time-dependent
 prices; this applies to the whole profile. In other quarters the
 Standardlasttarifstufe is used all day. The next form is one time period: choose

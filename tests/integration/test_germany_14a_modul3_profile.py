@@ -23,9 +23,9 @@ from custom_components.emhass_companion.profiles.engine import resolve_network
 
 PROFILE_KEY = "network/germany_14a_modul_3"
 OPTIONS = {
-    "low_price_ct": 0.95,
-    "standard_price_ct": 9.53,
-    "high_price_ct": 15.65,
+    "low_price_eur": 0.0095,
+    "standard_price_eur": 0.0953,
+    "high_price_eur": 0.1565,
     "periods": [
         {
             "level": "low",
@@ -113,9 +113,9 @@ async def test_network_setup_collects_multiple_periods_and_maps_quarters(
 
     result = await flow.async_step_network_modul3_options(
         {
-            "low_price_ct": 0.95,
-            "standard_price_ct": 9.53,
-            "high_price_ct": 15.65,
+            "low_price_eur": 0.0095,
+            "standard_price_eur": 0.0953,
+            "high_price_eur": 0.1565,
             "quarters": ["4", "1"],
         }
     )
@@ -134,7 +134,34 @@ async def test_network_setup_collects_multiple_periods_and_maps_quarters(
     options = saved[CONF_PROFILE_OPTIONS]
     assert options["quarters"] == ["1", "4"]
     assert [period["months"] for period in options["periods"]] == [[1, 2, 3, 10, 11, 12]] * 2
-    assert options["high_price_ct"] == 15.65
+    assert options["low_price_eur"] == pytest.approx(0.0095)
+    assert options["standard_price_eur"] == pytest.approx(0.0953)
+    assert options["high_price_eur"] == pytest.approx(0.1565)
+
+
+async def test_network_options_show_saved_euro_rates(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={CONF_NETWORK: {CONF_PROFILE: PROFILE_KEY, CONF_PROFILE_OPTIONS: OPTIONS}},
+    )
+    entry.add_to_hass(hass)
+    flow = EmhassCompanionOptionsFlow()
+    flow.hass = hass
+    flow.handler = entry.entry_id
+    flow._network_key = PROFILE_KEY
+    flow._network_profiles = (await async_load_profiles(hass)).profiles
+
+    result = await flow.async_step_network_modul3_options()
+
+    suggestions = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if getattr(key, "description", None)
+    }
+    assert suggestions["low_price_eur"] == pytest.approx(0.0095)
+    assert suggestions["standard_price_eur"] == pytest.approx(0.0953)
+    assert suggestions["high_price_eur"] == pytest.approx(0.1565)
 
 
 async def test_network_setup_can_remove_a_saved_period(hass: HomeAssistant) -> None:
@@ -151,7 +178,12 @@ async def test_network_setup_can_remove_a_saved_period(hass: HomeAssistant) -> N
     flow._network_profiles = (await async_load_profiles(hass)).profiles
 
     result = await flow.async_step_network_modul3_options(
-        {"low_price_ct": 1, "standard_price_ct": 2, "high_price_ct": 3, "quarters": ["1", "2"]}
+        {
+            "low_price_eur": 0.01,
+            "standard_price_eur": 0.02,
+            "high_price_eur": 0.03,
+            "quarters": ["1", "2"],
+        }
     )
     assert result["step_id"] == "network_modul3_period"
     result = await flow.async_step_network_modul3_period({"level": "low", "remove": True})

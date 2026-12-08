@@ -6,58 +6,59 @@ description: >-
   grid fees, choose the quarters where your operator applies time-dependent
   prices, then add as many daily time periods as your operator uses.
 notes: >-
-  Enter rates in ct/kWh using the same tax basis as your price forecast. For
-  example, if the forecast includes VAT, use the gross grid-fee rates. Times
-  are local wall-clock time; the optimisation time step determines how
-  precisely a boundary can be represented. Check the operator's current price
-  sheet when rates or schedules change. Overlapping periods use the first
-  configured period.
+  Enter rates in €/kWh using the same tax basis as your price forecast. If the
+  operator's price sheet gives ct/kWh, divide by 100 (for example,
+  0.95 ct/kWh = 0.0095 €/kWh). If the forecast includes VAT, use gross
+  grid-fee rates. Times are local wall-clock time; the optimisation time step
+  determines how precisely a boundary can be represented. Check the operator's
+  current price sheet when rates or schedules change. Overlapping periods use
+  the first configured period.
 
 detect:
   always: true
 
 options:
-  low_price_ct:
-    name: Niederlasttarifstufe (ct/kWh)
+  low_price_eur:
+    name: Niederlasttarifstufe (€/kWh)
     description: Module 3 low-load tariff level.
-    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
-  standard_price_ct:
-    name: Standardlasttarifstufe (ct/kWh)
+    selector: { number: { min: 0, max: 10, step: any, mode: box } }
+  standard_price_eur:
+    name: Standardlasttarifstufe (€/kWh)
     description: Module 3 standard-load tariff level; applies outside the configured periods and in quarters without time-dependent prices.
-    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
-  high_price_ct:
-    name: Hochlasttarifstufe (ct/kWh)
+    selector: { number: { min: 0, max: 10, step: any, mode: box } }
+  high_price_eur:
+    name: Hochlasttarifstufe (€/kWh)
     description: Module 3 high-load tariff level.
-    selector: { number: { min: 0, max: 1000, step: any, mode: box } }
+    selector: { number: { min: 0, max: 10, step: any, mode: box } }
 
 energy_bands:
   - name: standard
     buy:
-      adder: "{{ options.standard_price_ct / 100 }}"
+      adder: "{{ options.standard_price_eur }}"
 
 energy_bands_template: >-
   {% set bands = namespace(value=[]) %}
   {% for period in options.get('periods', []) %}
-    {% set price = options.low_price_ct if period.level == 'low' else options.high_price_ct %}
+    {% set price = options.low_price_eur if period.level == 'low' else options.high_price_eur %}
     {% if period.start > period.end %}
       {% set bands.value = bands.value + [{
         'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
         'months': period.months,
         'hours': period.start ~ '-00:00:00',
-        'buy': {'adder': (price | float) / 100}
+        'buy': {'adder': price | float}
       }, {
         'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
         'months': period.months,
         'previous_months': period.months,
         'hours': '00:00:00-' ~ period.end,
-        'buy': {'adder': (price | float) / 100}
+        'buy': {'adder': price | float}
       }] %}
     {% else %}
       {% set bands.value = bands.value + [{
         'name': 'Module 3 ' ~ period.level ~ ' period ' ~ loop.index,
         'months': period.months,
         'hours': period.start ~ '-' ~ period.end,
-        'buy': {'adder': (price | float) / 100}
+        'buy': {'adder': price | float}
       }] %}
     {% endif %}
   {% endfor %}

@@ -93,6 +93,9 @@ export:
   `datetime`) available, for tiered or time-of-day structures. The template
   itself is entered in the collapsed *Advanced settings* section.
 
+Enter additions in the same currency per kWh as the selected price source.
+For a euro-denominated source, use €/kWh rather than ct/kWh.
+
 With the **Fixed tariff** price source there is no spot price. Its peak and
 off-peak prices take the place of `spot` on the import side, and its export
 price takes the place of `spot` on the export side. With *Linear* at multiplier
