@@ -704,6 +704,7 @@ class SavingsTracker:
         *,
         soc_entity: str | None,
         capacity_kwh: float | None,
+        storage_batteries: Sequence[tuple[str | None, float | None]] | None = None,
         prices: Callable[[datetime], Prices | None],
         plan_forecast: Callable[[datetime, timedelta], Forecast | None],
         add_price_listener: Callable[[CALLBACK_TYPE], CALLBACK_TYPE],
@@ -714,6 +715,12 @@ class SavingsTracker:
         self.meters = meters
         self._soc_entity = soc_entity
         self._capacity_kwh = capacity_kwh
+        self._storage_batteries = (
+            tuple(storage_batteries)
+            if storage_batteries is not None
+            else ((soc_entity, capacity_kwh),)
+        )
+        self._storage_scope_changed = False
         self._prices = prices
         self._plan_forecast = plan_forecast
         self._add_price_listener = add_price_listener
@@ -744,6 +751,12 @@ class SavingsTracker:
             return
 
         ledger = Ledger.from_dict(stored.get("ledger"))
+        if stored.get("storage_scope_migration_pending") or self._storage_scope_changed_in(
+            stored.get("storage_scope")
+        ):
+            ledger.stored_start_kwh = None
+            ledger.stored_now_kwh = None
+            self._storage_scope_changed = True
         if ledger.day != _local_day(now):
             # Home Assistant was down over midnight. The old day is closed as
             # it stood -- it is already in Home Assistant's own statistics --
@@ -820,17 +833,58 @@ class SavingsTracker:
         stored = self._stored_kwh()
         if stored is None:
             return
+        if not self._reconcile_storage_scope(stored, now):
+            return
         if self.ledger.stored_start_kwh is None:
             self.ledger.stored_start_kwh = stored
         self.ledger.stored_now_kwh = stored
+
+    def _storage_scope_changed_in(self, previous: Any) -> bool:
+        """Whether the persisted ledger used a different set of batteries."""
+        if previous is None:
+            return len(self._storage_batteries) > 1
+        if not isinstance(previous, list) or any(
+            not isinstance(item, list) or len(item) != 2 for item in previous
+        ):
+            return True
+        return tuple(tuple(item) for item in previous) != self._storage_batteries
+
+    def _reconcile_storage_scope(self, stored_kwh: float, now: datetime) -> bool:
+        """Rebase an old single-battery inventory without booking a false gain."""
+        if not self._storage_scope_changed:
+            return True
+        ledger = self.ledger
+        carry = ledger.battery_book_value - ledger.battery_book_value_start
+        if ledger.battery_book_kwh is not None and ledger.battery_book_kwh > 0:
+            unit_value = ledger.battery_book_value / ledger.battery_book_kwh
+            book_value = stored_kwh * unit_value
+        elif stored_kwh > 0:
+            prices = self._prices(now) or self._span_prices
+            if prices is None:
+                return False
+            book_value = stored_kwh * prices.buy
+        else:
+            book_value = 0.0
+        ledger.battery_book_kwh = stored_kwh
+        ledger.battery_book_value = book_value
+        ledger.battery_book_value_start = book_value - carry
+        ledger.stored_start_kwh = stored_kwh
+        ledger.stored_now_kwh = stored_kwh
+        self._storage_scope_changed = False
+        return True
 
     @callback
     def async_start(self) -> None:
         """Subscribe to the meters and to midnight."""
         self.async_stop()
         entities = self.meters.entities()
-        if self._battery_enabled and self._soc_entity:
-            entities = sorted({*entities, self._soc_entity})
+        if self._battery_enabled:
+            entities = sorted(
+                {
+                    *entities,
+                    *(entity for entity, _ in self._storage_batteries if entity),
+                }
+            )
         if entities:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, entities, self._async_source_changed)
@@ -957,7 +1011,9 @@ class SavingsTracker:
         # the first priced interval and values whatever is already in the
         # battery at that moment, so it has to know how full the battery is
         # before that interval is folded in.
-        if (stored := self._stored_kwh()) is not None:
+        if (stored := self._stored_kwh()) is not None and self._reconcile_storage_scope(
+            stored, now
+        ):
             self.ledger.stored_now_kwh = stored
             if self.ledger.stored_start_kwh is None:
                 self.ledger.stored_start_kwh = stored
@@ -1017,13 +1073,11 @@ class SavingsTracker:
         )
 
     def _stored_kwh(self) -> float | None:
-        """Energy sitting in the battery right now, from SOC and capacity."""
-        if not self._battery_enabled or not self._soc_entity or not self._capacity_kwh:
+        """Energy sitting in the configured batteries, from SOC and capacity."""
+        if not self._battery_enabled:
             return None
-        soc = _as_float(self.hass.states.get(self._soc_entity))
-        if soc is None:
-            return None
-        return max(min(soc, 100.0), 0.0) / 100.0 * self._capacity_kwh
+        stored_kwh, _ = _storage_inventory(self._storage_batteries, self.hass.states.get)
+        return stored_kwh
 
     # -- publication ----------------------------------------------------------
 
@@ -1090,7 +1144,31 @@ class SavingsTracker:
         return {
             "ledger": self.ledger.as_dict(),
             "meters": {name: meter.as_dict() for name, meter in self._named_meters()},
+            "storage_scope": [list(battery) for battery in self._storage_batteries],
+            "storage_scope_migration_pending": self._storage_scope_changed,
         }
+
+
+def _storage_inventory(
+    storage_batteries: Sequence[tuple[str | None, float | None]],
+    state_of: Callable[[str], State | None],
+) -> tuple[float | None, float | None]:
+    """Return measured stored energy and total capacity for all configured batteries."""
+    if not storage_batteries:
+        return None, None
+    if any(capacity is None or capacity <= 0 for _, capacity in storage_batteries):
+        return None, None
+
+    capacity_kwh = sum(capacity for _, capacity in storage_batteries if capacity is not None)
+    stored_kwh = 0.0
+    for entity_id, capacity in storage_batteries:
+        if not entity_id or capacity is None:
+            return None, capacity_kwh
+        soc = _as_float(state_of(entity_id))
+        if soc is None:
+            return None, capacity_kwh
+        stored_kwh += max(min(soc, 100.0), 0.0) / 100.0 * capacity
+    return stored_kwh, capacity_kwh
 
 
 def _local_day(when: datetime) -> str:
@@ -1104,7 +1182,11 @@ def _local_day(when: datetime) -> str:
     return dt_util.as_local(when).date().isoformat()
 
 
-def build_forecast_callable(coordinator: Any) -> Callable[[datetime, timedelta], Forecast | None]:
+def build_forecast_callable(
+    coordinator: Any,
+    *,
+    storage_batteries: Sequence[tuple[str | None, float | None]] | None = None,
+) -> Callable[[datetime, timedelta], Forecast | None]:
     """Bind :func:`savings.forecast_costs` to a coordinator's current data.
 
     A closure rather than a coordinator reference on the tracker, so the
@@ -1116,9 +1198,16 @@ def build_forecast_callable(coordinator: Any) -> Callable[[datetime, timedelta],
         if data is None:
             return None
         battery = coordinator.config.battery
-        capacity_kwh = (battery.capacity_wh or 0.0) / 1000.0 if battery.enabled else None
-        soc = coordinator.soc_percent
-        stored = None if soc is None or not capacity_kwh else soc / 100.0 * capacity_kwh
+        if storage_batteries is None:
+            capacity_kwh = (battery.capacity_wh or 0.0) / 1000.0 if battery.enabled else None
+            soc = coordinator.soc_percent
+            stored = None if soc is None or not capacity_kwh else soc / 100.0 * capacity_kwh
+            battery_enabled = battery.enabled
+        else:
+            stored, capacity_kwh = _storage_inventory(
+                storage_batteries, coordinator.hass.states.get
+            )
+            battery_enabled = bool(storage_batteries)
         return forecast_costs(
             data.plan,
             start=now,
@@ -1127,7 +1216,7 @@ def build_forecast_callable(coordinator: Any) -> Callable[[datetime, timedelta],
             sell=data.sell_price,
             stored_now_kwh=stored,
             capacity_kwh=capacity_kwh,
-            battery_enabled=battery.enabled,
+            battery_enabled=battery_enabled,
         )
 
     return _forecast

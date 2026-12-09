@@ -57,6 +57,42 @@ def test_forecast_callable_applies_battery_configuration(battery_enabled):
     assert forecast.battery_savings == (-0.5 if battery_enabled else 0.0)
 
 
+def test_forecast_callable_uses_fleet_storage_inventory():
+    plan = Plan(
+        generated_at=T0,
+        schema_version="1.0",
+        rows=[
+            PlanRow(
+                timestamp=T0,
+                p_load=1000,
+                p_pv=3000,
+                p_grid=0,
+                unit_load_cost=2,
+                unit_prod_price=0.5,
+                soc=0.5,
+            )
+        ],
+    )
+    states = {
+        "sensor.primary_soc": State("sensor.primary_soc", "50"),
+        "sensor.extra_soc": State("sensor.extra_soc", "25"),
+    }
+    coordinator = SimpleNamespace(
+        data=SimpleNamespace(plan=plan, buy_price=Series.empty(), sell_price=Series.empty()),
+        config=SimpleNamespace(battery=SimpleNamespace(enabled=True, capacity_wh=10_000)),
+        soc_percent=50,
+        hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+    )
+
+    forecast = build_forecast_callable(
+        coordinator,
+        storage_batteries=(("sensor.primary_soc", 10.0), ("sensor.extra_soc", 20.0)),
+    )(T0, timedelta(hours=1))
+
+    assert forecast is not None
+    assert forecast.storage_carry == pytest.approx(10.0)
+
+
 def _energy_state(value: float, unit: str | None = "kWh") -> State:
     attrs = {"unit_of_measurement": unit} if unit else {}
     return State("sensor.meter", str(value), attrs)

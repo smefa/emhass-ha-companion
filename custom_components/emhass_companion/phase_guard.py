@@ -940,6 +940,10 @@ class PhaseGuard:
                 result.refused[request.key] = "its inverter's phase placement is unknown"
             elif measured is None:
                 result.refused[request.key] = "its power reading is unavailable or stale"
+            elif self._unsigned_phases and request.planned_w < 0:
+                result.refused[request.key] = (
+                    "phase readings do not report current direction; discharge refused"
+                )
             else:
                 batteries.append(FleetBattery(request.key, placement, request.planned_w, measured))
         if not batteries:
