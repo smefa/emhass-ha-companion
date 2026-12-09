@@ -10,7 +10,10 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.emhass_companion.api import EmhassClient
-from custom_components.emhass_companion.config_flow import EmhassCompanionConfigFlow
+from custom_components.emhass_companion.config_flow import (
+    EmhassCompanionConfigFlow,
+    async_primary_inverter_title,
+)
 from custom_components.emhass_companion.const import (
     CONF_FLEET_ENABLED,
     DOMAIN,
@@ -166,3 +169,8 @@ async def test_the_row_edits_the_same_options_as_the_configure_menu(hass: HomeAs
     assert entry.runtime_data is not runtime
     assert [s.subentry_type for s in entry.subentries.values()] == [SUBENTRY_TYPE_PRIMARY_INVERTER]
     assert SUBENTRY_TYPE_INVERTER not in {s.subentry_type for s in entry.subentries.values()}
+
+
+async def test_the_default_title_drops_the_connection_part(hass: HomeAssistant) -> None:
+    options = {"inverter": {"profile": "inverter/growatt_spa_modbus"}}
+    assert await async_primary_inverter_title(hass, options) == "Growatt SPA 3000-6000TL-BL"

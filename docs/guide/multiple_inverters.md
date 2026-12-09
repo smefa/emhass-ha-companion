@@ -14,7 +14,7 @@ settings → Several batteries or inverters (beta)**.
 
 This adds an **Add inverter (beta)** entry to the integration's **Add**
 menu, and gives your existing inverter a row of its own on the integration
-page (named after its inverter profile, or "Inverter 1"). Turning it off
+page (named after its inverter profile without the connection part, or "Inverter 1"). Turning it off
 again keeps the inverters you already added.
 
 ## The first inverter
@@ -24,7 +24,9 @@ integration page opens the same **Battery**, **Inverter limits** and
 **Inverter profile** questions as **Configure**, plus **Name**, which only
 changes the label. They are the same settings either way, so use whichever you
 like. **Solar forecast** stays under **Configure**. Deleting the row loses
-nothing; **Add → Restore primary inverter** brings it back.
+nothing: it comes back the next time Home Assistant starts or the
+integration reloads, and **Add → Restore primary inverter** brings it back
+right away.
 
 ## Add another inverter
 

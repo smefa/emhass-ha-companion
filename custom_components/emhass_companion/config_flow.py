@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from itertools import pairwise
 import logging
 import math
+import re
 from typing import Any, Final
 
 from homeassistant.config_entries import (
@@ -4003,7 +4004,8 @@ async def async_primary_inverter_title(hass: HomeAssistant, options: Mapping[str
     if key and key != PROFILE_NONE:
         profile = (await async_load_profiles(hass)).profiles.get(key)
         if profile is not None and profile.name:
-            return profile.name
+            # Drop the trailing "(Growatt Modbus TCP)" connection part.
+            return re.sub(r"\s*\([^()]*\)\s*$", "", profile.name) or profile.name
     return DEFAULT_PRIMARY_INVERTER_TITLE
 
 
