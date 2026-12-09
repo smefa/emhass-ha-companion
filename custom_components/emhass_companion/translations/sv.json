@@ -2254,6 +2254,274 @@
         "primary_pv_native": "Den första växelriktaren använder EMHASS egen solprognos, som flera växelriktare inte kan använda. Välj en annan källa under Konfigurera → Solprognos först.",
         "no_profiles": "Inga profiler för solprognos är tillgängliga."
       }
+    },
+    "primary_inverter": {
+      "entry_type": "Primär växelriktare",
+      "initiate_flow": {
+        "user": "Återställ primär växelriktare",
+        "reconfigure": "Konfigurera primär växelriktare"
+      },
+      "step": {
+        "reconfigure": {
+          "title": "Primär växelriktare",
+          "menu_options": {
+            "name": "Namn",
+            "battery": "Batteri",
+            "inverter_settings": "Växelriktarens gränser",
+            "inverter": "Växelriktarprofil"
+          }
+        },
+        "name": {
+          "title": "Namn",
+          "description": "Vad växelriktaren heter på integrationssidan. Bara etiketten ändras; entiteter och enheter behåller sina namn.",
+          "data": {
+            "name": "Namn"
+          }
+        },
+        "battery": {
+          "title": "Batteri",
+          "description": "{round_trip}",
+          "data": {
+            "use_battery": "Jag har ett batteri",
+            "capacity_wh": "Användbar kapacitet",
+            "charge_power_max_w": "Maximal laddeffekt",
+            "discharge_power_max_w": "Maximal urladdningseffekt",
+            "no_discharge_to_grid": "Blockera export till elnätet",
+            "soc_min": "Lägsta laddningsnivå",
+            "soc_max": "Högsta laddningsnivå",
+            "soc_entity": "Sensor för batteriets laddningsnivå",
+            "battery_power_entity": "Sensor för batteriets effekt",
+            "battery_power_invert": "Sensorn är positiv vid laddning"
+          },
+          "data_description": {
+            "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+            "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
+            "battery_power_invert": "Lämna av om sensorn är positiv vid urladdning, vilket är planens egen konvention. Fel håll gör att ett batteri som laddas visas som att det laddas ur."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Avancerade inställningar",
+              "description": "Laddningstrappa, verkningsgrader, cykel- och SOC-kostnader, SOC vid horisontens slut, tröskel för egenanvändning och dynamiska gränser. Standardvärdena passar de flesta batterier.",
+              "data": {
+                "charge_power_derating": "Ladda långsammare när batteriet fylls",
+                "charge_efficiency": "Batteriets laddningsverkningsgrad",
+                "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
+                "weight_battery_discharge": "Cykelkostnad urladdning",
+                "weight_battery_charge": "Cykelkostnad laddning",
+                "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
+                "battery_soc_deficit_cost": "Kostnad för att ligga under den",
+                "battery_soc_surplus_threshold": "Bekväm högsta laddningsnivå",
+                "battery_soc_surplus_cost": "Kostnad för att ligga över den",
+                "battery_soc_final_reward_factor": "Värde på överbliven energi",
+                "battery_stress_segments": "Detaljnivå för effektkostnaden",
+                "battery_stress_cost": "Kostnad för hög effekt",
+                "end_soc_mode": "Slutladdningsnivå",
+                "self_consume_threshold_w": "Tröskel för övergång till egenanvändning",
+                "battery_first_priority": "Töm batteriet före nätimport",
+                "battery_dynamic": "Begränsa (ur)laddningens ramptakt",
+                "battery_dynamic_max": "Max urladdningsramp",
+                "battery_dynamic_min": "Max laddningsramp",
+                "soc_target": "Önskad laddningsnivå",
+                "no_charge_from_grid": "Blockera laddning från elnätet"
+              },
+              "data_description": {
+                "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
+                "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
+                "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
+                "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
+                "battery_soc_deficit_cost": "Debiteras per kWh under den bekväma nivån, per timme där, i din prisvaluta. Får planen att hålla en reserv i stället för att ligga nära tomt. 0 stänger av detta, vilket är standard.",
+                "battery_soc_surplus_threshold": "Nivån över vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Att stå fulladdat åldrar ett litiumbatteri snabbare, så detta motverkar att det parkeras där i timmar.",
+                "battery_soc_surplus_cost": "Debiteras per kWh över den bekväma nivån, per timme där. Använd det för att få planen att fylla batteriet sent i stället för tidigt när båda kostar lika mycket. 0 stänger av detta, vilket är standard.",
+                "battery_soc_final_reward_factor": "Hur mycket en kWh som finns kvar i batteriet när planen slutar är värd, som en andel av importpriset vid den tidpunkten. 0 behåller standardbeteendet: planen siktar på slutnivån för laddning och säljer allt över den. Höj värdet för att låta planen spara överskottsenergi i stället; slutnivån blir då ett minimum. Kräver EMHASS 0.18.5 eller nyare.",
+                "battery_stress_segments": "Hur fint den kvadratiska kostnadskurvan nedan approximeras. Högre följer den verkliga kostnaden närmare men gör varje optimering något långsammare; 10 är en bra avvägning och spelar bara roll när en effektkostnad är satt nedan.",
+                "battery_stress_cost": "Motverkar snabb laddning och urladdning. Kostnaden växer med effekten i kvadrat, så halv effekt kostar en fjärdedel, och planen sprider en laddning över flera timmar i stället för att pressa in den i den billigaste. Prissatt per kW vid full effekt, per timme. 0 stänger av detta, vilket är standard.",
+                "end_soc_mode": "Hur batterinivån som planen siktar på vid horisontens slut väljs. \"Optimerad\" beräknas varje körning ur sol-, pris- och lastprognoserna bortom horisonten; \"Samma som start\" planerar alltid tillbaka till nuvarande nivå; \"Fast %-reglage\" siktar alltid på önskad laddningsnivå ovan. Kräver EMHASS 0.18 eller nyare.",
+                "self_consume_threshold_w": "När planens näteffekt ligger inom detta antal watt från noll lämnas batteriet till växelriktarens egen egenanvändningsläge istället för planens tvingade laddning/urladdning -- även en stor planerad laddning eller urladdning åsidosätts, eftersom egenanvändning följer verklig sol- och lastdata bättre än en prognos vid små obalanser. När läget väl har lämnats över måste näteffekten överstiga dubbla detta värde innan planen kan tvinga batteriet igen, så att läget inte växlar fram och tillbaka vid varje omräkning. Håll värdet under nattens baslast: en planerad import som är mindre än detta täcks från batteriet, även under timmar då planen ville spara laddningen. 0 lämnar bara över när planen inte vill ha något nätutbyte alls. Inte samma sak som laddningsnivåerna ovan, som bara begränsar vad optimeringen får planera mellan.",
+                "battery_first_priority": "På föredrar att tömma batteriet före nätimport, så att det används upp innan någon import sker medan det fortfarande är över sin minsta laddningsnivå. Mest användbart vid ett fast (icke tidsdifferentierat) elpris. Detta är en mjuk preferens, inte en hård gräns -- import medan batteriet är laddat straffas hårt så att uttömning vinner vid fast pris, men optimeraren kan ändå importera när det är den enda genomförbara lösningen, så det gör aldrig en plan olöslig.",
+                "battery_dynamic": "På begränsar hur mycket (ur)laddningseffekten får ändras mellan tidssteg, med hjälp av de två rampgränserna nedan. Av lämnar batteriet fritt att svänga mellan full laddnings- och urladdningseffekt inom ett enda steg.",
+                "battery_dynamic_max": "Hur mycket urladdningseffekten som mest får öka under ett tidssteg, som andel av batteriets maxeffekt. Gäller bara när rampgränsen ovan är på.",
+                "battery_dynamic_min": "Hur mycket laddningseffekten som mest får öka under ett tidssteg, som andel av batteriets maxeffekt. Gäller bara när rampgränsen ovan är på.",
+                "soc_target": "Där optimeringen siktar på att lämna batteriet vid horisontens slut. Med slutladdningsnivå \"Optimerad\" är detta i stället reservgolvet som det beräknade målet aldrig planerar under; med \"Fast %-reglage\" är detta exakt den nivå den siktar på.",
+                "no_charge_from_grid": "På begränsar batteriet till att endast laddas av solöverskott -- det köper aldrig nätström för att ladda. Husets el och export påverkas inte."
+              }
+            }
+          }
+        },
+        "inverter_settings": {
+          "title": "Växelriktare",
+          "description": "Växelriktarens egna gränser och förluster. De gäller oavsett om du har batteri eller inte; utan batteri är det bara maximal AC-uteffekt som spelar roll.",
+          "data": {
+            "hybrid_inverter": "Delad växelriktare (hybrid)",
+            "inverter_ac_output_max_w": "Maximal AC-uteffekt (urladdning/export)",
+            "inverter_ac_input_max_w": "Maximal AC-ineffekt (laddning/import)",
+            "inverter_phase": "Fas på huvudsäkringen"
+          },
+          "data_description": {
+            "hybrid_inverter": "På om solpanelerna och batteriet delar en och samma växelriktares AC-effektgräns, vilket gäller de flesta hembatterisystem. Av om det är två separata växelriktare med varsin gräns.",
+            "inverter_phase": "Vilken fas på huvudsäkringen växelriktaren sitter på (alla = trefas, jämnt fördelad). Utan svar lämnar fasskyddet tillbaka batteriet till växelriktarens egen styrning."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Avancerade inställningar",
+              "description": "Verkningsgrader mellan DC och AC samt en valfri sensor för aktuell solelproduktion. Standardvärdena passar de flesta växelriktare.",
+              "data": {
+                "inverter_efficiency_dc_ac": "Verkningsgrad DC till AC",
+                "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC",
+                "pv_entity": "Sensor för aktuell soleffekt"
+              },
+              "data_description": {
+                "pv_entity": "Valfritt. Blandas in i det första steget av varje MPC-prognos, viktat av reglaget \"Live-värdets vikt\". Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last -- ingen separat sensor behövs där."
+              }
+            }
+          }
+        },
+        "inverter": {
+          "title": "Växelriktarprofil",
+          "description": "Hur batteriet faktiskt styrs. Lämnar du detta tomt läser integrationen bara.\n\nSer du inte din växelriktare? **Skript** fungerar med vilken växelriktare som helst som du redan kan styra från Home Assistant, och avancerade användare kan skriva en egen YAML-profil för en dedikerad post - se profilguiden i dokumentationen.\n\nRapportera gärna om du får en otestad profil att fungera på [GitHub]({issues}).\n\nInget skrivs till din utrustning förrän du dessutom slår på reglaget Styrning aktiverad.",
+          "data": {
+            "profile": "Växelriktarprofil"
+          }
+        },
+        "inverter_options": {
+          "title": "Konfigurera {profile}",
+          "description": "{notes}",
+          "data": {
+            "export_limit_switch": "Exportgränsbrytare",
+            "export_limit_number": "Exportgränseffekt",
+            "time_of_use_select": "Val för Time of Use",
+            "energy_pattern_select": "Energimönster",
+            "work_mode_select": "Arbetsläge",
+            "grid_charge_switch": "Brytare för nätladdning",
+            "charge_current_number": "Max laddström för batteriet",
+            "discharge_current_number": "Max urladdningsström för batteriet",
+            "battery_nominal_voltage": "Batteriets nominella spänning",
+            "max_current_a": "Obegränsad ström",
+            "export_limit_max_w": "Obegränsad exporteffekt",
+            "mode_select": "Styrläge",
+            "battery_power_mode_select": "Batteriets effektläge",
+            "charge_reference_number": "Laddreferens",
+            "discharge_reference_number": "Urladdningsreferens",
+            "charge_threshold_number": "Laddtröskel",
+            "discharge_threshold_number": "Urladdningströskel",
+            "lower_reference_number": "Nedre referens (SoC)",
+            "upper_reference_number": "Övre referens (SoC)",
+            "update_button": "Uppdateringsknapp",
+            "limit_export_switch": "Brytare för exportbegränsning",
+            "soc_min": "Nedre SoC-gräns",
+            "soc_max": "Övre SoC-gräns",
+            "self_consume_script": "Skript för egenanvändning",
+            "force_charge_script": "Laddningsskript",
+            "force_discharge_script": "Urladdningsskript",
+            "idle_script": "Viloskript",
+            "rated_power_w": "Nominell AC-effekt",
+            "tou_mode_select": "Prioritetsläge för TOU-tidslucka",
+            "tou_enabled_select": "TOU-tidslucka aktiv",
+            "tou_begin_time": "Starttid för TOU-tidslucka",
+            "tou_end_time": "Sluttid för TOU-tidslucka",
+            "tou_update_button": "Uppdatering av TOU-tidslucka",
+            "grid_charge_select": "Tillåt nätladdning",
+            "charging_rate_number": "EMS-laddningshastighet",
+            "discharging_rate_number": "EMS-urladdningshastighet",
+            "battery_device": "Batterienhet",
+            "inverter_device": "Växelriktarenhet",
+            "remote_ems_switch": "Brytare för fjärr-EMS",
+            "control_mode_select": "Styrläge för fjärr-EMS",
+            "charge_limit_number": "Max laddgräns (ESS)",
+            "discharge_limit_number": "Max urladdningsgräns (ESS)",
+            "max_charge_kw": "Normalt laddtak",
+            "max_discharge_kw": "Normalt urladdningstak",
+            "export_limit_max_kw": "Obegränsad exporteffekt",
+            "power_control_select": "Fjärrstyrningsläge",
+            "active_power_number": "Aktiv effekt vid fjärrstyrning",
+            "autorepeat_duration_number": "Upprepningstid vid fjärrstyrning",
+            "trigger_button": "Utlösarknapp för fjärrstyrning",
+            "import_limit_number": "Importgräns vid fjärrstyrning",
+            "import_limit_w": "Nätimporttak",
+            "direction_select": "Riktning för batteristyrning",
+            "charge_power_number": "Laddeffekt vid överstyrning",
+            "discharge_power_number": "Urladdningseffekt vid överstyrning",
+            "battery_mode_select": "Batteriläge",
+            "power_number": "Laddnings-/urladdningseffekt",
+            "feed_in_limitation_select": "Begränsning av inmatning",
+            "feed_in_limitation_number": "Effekt för inmatningsbegränsning",
+            "ems_mode_select": "EMS-läge",
+            "priority_select": "Prioritetsläge",
+            "charge_rate_number": "Laddeffekt (%)",
+            "discharge_rate_number": "Urladdningseffekt (%)",
+            "period_enable_select": "Battery First-period på",
+            "ac_charge_select": "Nätladdning på"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Avancerade inställningar",
+              "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer.",
+              "data": {
+                "energy_pattern_battery_first": "Energimönster: namn på alternativet batteri först",
+                "energy_pattern_load_first": "Energimönster: namn på alternativet last först",
+                "work_mode_export": "Arbetsläge: namn på alternativet export först",
+                "work_mode_zero_export": "Arbetsläge: namn på alternativet noll export",
+                "get_data_button": "Knapp för att hämta data (valfri)",
+                "self_consume_charge_threshold_w": "Laddtröskel vid egenanvändning",
+                "self_consume_discharge_threshold_w": "Urladdningströskel vid egenanvändning",
+                "self_consume_power_w": "Effekttak vid egenanvändning",
+                "mode_battery_first": "Läge: namn på alternativet batteri först",
+                "mode_grid_first": "Läge: namn på alternativet nät först",
+                "mode_load_first": "Läge: namn på alternativet last först",
+                "slot_enabled": "Aktiv tidslucka: namn på alternativet aktiverad",
+                "slot_disabled": "Aktiv tidslucka: namn på alternativet avaktiverad",
+                "grid_charge_enabled": "Tillåt nätladdning: namn på alternativet aktiverad",
+                "grid_charge_disabled": "Tillåt nätladdning: namn på alternativet avaktiverad",
+                "mode_charge": "Läge: namn på alternativet tvingad laddning",
+                "mode_discharge": "Läge: namn på alternativet tvingad urladdning",
+                "mode_standby": "Läge: namn på alternativet standby",
+                "mode_self_consume": "Läge: namn på alternativet egenanvändning",
+                "mode_battery_control": "Läge: namn på alternativet batteristyrning",
+                "mode_disabled": "Läge: namn på alternativet avaktiverad",
+                "direction_off": "Riktning: namn på alternativet av",
+                "direction_charge": "Riktning: namn på alternativet tvingad laddning",
+                "direction_discharge": "Riktning: namn på alternativet tvingad urladdning",
+                "export_limit_enabled": "Exportgräns: namn på alternativet aktiverad",
+                "export_limit_disabled": "Exportgräns: namn på alternativet avaktiverad",
+                "self_consume_mode": "Lagringsläge: namn på alternativet normalt (ingen nätladdning)",
+                "grid_charge_allowed_mode": "Lagringsläge: namn på alternativet nätladdning tillåten",
+                "mode_force_charge": "Batteriläge: namn på alternativet tvingad laddning",
+                "mode_force_discharge": "Batteriläge: namn på alternativet tvingad urladdning",
+                "mode_stop": "Batteriläge: namn på alternativet stopp",
+                "feed_in_limitation_enable": "Inmatningsbegränsning: namn på alternativet aktivera",
+                "feed_in_limitation_disable": "Inmatningsbegränsning: namn på alternativet avaktivera",
+                "ems_mode_self_consume": "EMS-läge: namn på alternativet egenanvändning",
+                "ems_mode_forced": "EMS-läge: namn på alternativet tvingad",
+                "direction_stop": "Riktning: namn på alternativet stopp",
+                "load_first_option": "Load First: alternativnamn",
+                "battery_first_option": "Battery First: alternativnamn",
+                "grid_first_option": "Grid First: alternativnamn",
+                "period_enabled_option": "Period på: alternativnamn",
+                "period_disabled_option": "Period av: alternativnamn",
+                "leave_priority_on_restore": "Lämna växelriktarläge vid återställning",
+                "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
+                "deadband_w": "Dödband (W)",
+                "round_to": "Stegstorlek för effekt (%)",
+                "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
+        "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
+        "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
+        "price_profile_required": "Välj en priskälla.",
+        "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
+        "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
+        "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
+        "invalid_modul3_period": "Ange ett giltigt, icke-tomt tidsfönster med olika start- och sluttid.",
+        "invalid_modul3_quarters": "Välj minst ett kvartal."
+      },
+      "abort": {
+        "already_configured": "Den primära växelriktaren har redan sin rad.",
+        "reconfigure_successful": "Sparat. Integrationen laddas om för att tillämpa det."
+      }
     }
   }
 }

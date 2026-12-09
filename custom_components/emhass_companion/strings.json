@@ -2254,6 +2254,274 @@
         "primary_pv_native": "The first inverter uses EMHASS's own solar forecast, which several inverters cannot use. Under Configure → Solar forecast, pick another source first.",
         "no_profiles": "No solar forecast profiles are available."
       }
+    },
+    "primary_inverter": {
+      "entry_type": "Primary inverter",
+      "initiate_flow": {
+        "user": "Restore primary inverter",
+        "reconfigure": "Configure primary inverter"
+      },
+      "step": {
+        "reconfigure": {
+          "title": "Primary inverter",
+          "menu_options": {
+            "name": "Name",
+            "battery": "Battery",
+            "inverter_settings": "Inverter limits",
+            "inverter": "Inverter profile"
+          }
+        },
+        "name": {
+          "title": "Name",
+          "description": "What this inverter is called on the integrations page. It only changes the label; entities and devices keep their names.",
+          "data": {
+            "name": "Name"
+          }
+        },
+        "battery": {
+          "title": "Battery",
+          "description": "{round_trip}",
+          "data": {
+            "use_battery": "I have a battery",
+            "capacity_wh": "Usable capacity",
+            "charge_power_max_w": "Maximum charge power",
+            "discharge_power_max_w": "Maximum discharge power",
+            "no_discharge_to_grid": "Block export to grid",
+            "soc_min": "Minimum charge level",
+            "soc_max": "Maximum charge level",
+            "soc_entity": "Battery SOC sensor",
+            "battery_power_entity": "Battery power sensor",
+            "battery_power_invert": "That sensor is positive when charging"
+          },
+          "data_description": {
+            "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+            "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
+            "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Charge taper, efficiencies, cycle and SOC costs, end-of-horizon SOC, self-consumption threshold and dynamic limits. The defaults suit most batteries.",
+              "data": {
+                "charge_power_derating": "Charge slower as the battery fills",
+                "charge_efficiency": "Battery charge efficiency",
+                "discharge_efficiency": "Battery discharge efficiency",
+                "weight_battery_discharge": "Discharge cycle cost",
+                "weight_battery_charge": "Charge cycle cost",
+                "battery_soc_deficit_threshold": "Low charge comfort level",
+                "battery_soc_deficit_cost": "Cost of sitting below it",
+                "battery_soc_surplus_threshold": "High charge comfort level",
+                "battery_soc_surplus_cost": "Cost of sitting above it",
+                "battery_soc_final_reward_factor": "Value of leftover energy",
+                "battery_stress_segments": "Stress cost detail",
+                "battery_stress_cost": "High-power stress cost",
+                "end_soc_mode": "End SOC",
+                "self_consume_threshold_w": "Self-consumption handoff threshold",
+                "battery_first_priority": "Drain battery before grid import",
+                "battery_dynamic": "Limit (dis)charge ramp rate",
+                "battery_dynamic_max": "Max discharge ramp",
+                "battery_dynamic_min": "Max charge ramp",
+                "soc_target": "Target charge level",
+                "no_charge_from_grid": "Block charging from grid"
+              },
+              "data_description": {
+                "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
+                "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
+                "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
+                "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
+                "battery_soc_deficit_cost": "Charged per kWh below the comfort level, per hour spent there, in your price currency. Nudges the plan to keep a reserve rather than sitting near empty. 0 turns this off, which is the default.",
+                "battery_soc_surplus_threshold": "The level above which the battery is charged a holding cost, if one is set below. Sitting at full charge ages a lithium battery faster, so this discourages parking there for hours.",
+                "battery_soc_surplus_cost": "Charged per kWh above the comfort level, per hour spent there. Use it to make the plan fill the battery late rather than early when both cost the same. 0 turns this off, which is the default.",
+                "battery_soc_final_reward_factor": "How much a kWh left in the battery at the end of the plan is worth, as a share of the import price at that moment. 0 keeps the default: the plan aims for the End SOC target and sells anything above it. Raise it to let the plan keep spare energy instead; the End SOC target then becomes a minimum. Needs EMHASS 0.18.5 or newer.",
+                "battery_stress_segments": "How finely the squared cost curve below is approximated. Higher tracks the true cost more closely but makes every optimisation a little slower; 10 is a good balance and only matters when a stress cost is set below.",
+                "battery_stress_cost": "Discourages fast charging and discharging. The cost grows with the square of the power, so running at half power costs a quarter as much, and the plan spreads a charge over several hours instead of forcing it into the single cheapest one. Priced per kW at full power, per hour. 0 turns this off, which is the default.",
+                "end_soc_mode": "How the battery level the plan aims for at the end of the horizon is chosen. \"Optimized\" computes it each run from the solar, price and load forecasts beyond the horizon; \"Same as start\" always plans back to the current level; \"Fixed % slider\" always aims for the Target charge level above. Requires EMHASS 0.18 or newer.",
+                "self_consume_threshold_w": "When the plan's grid power is within this many watts of zero, the battery is handed to the inverter's own self-consumption mode instead of the plan's forced charge/discharge -- even a large planned charge or discharge is overridden, because self-consumption tracks real-time PV and load better than a forecast can at small imbalances. Once handed over, grid power must exceed twice this value before the plan can force the battery again, so it doesn't flip modes every recalculation. Keep it below your night base load: a planned import smaller than this is covered from the battery, even in hours the plan wanted to save the charge for. 0 hands over only when the plan wants no grid exchange at all. Not the same as the charge-level limits above, which only bound what the optimiser may plan between.",
+                "battery_first_priority": "On prefers draining the battery before importing from the grid, so it is used up before any import while still above its minimum charge level. Mainly useful on a flat (non time-of-use) tariff. A soft preference, not a hard limit -- importing while the battery is charged is heavily penalised so drain-first wins on a flat tariff, but the optimiser can still import when that is the only feasible option, so it never makes a plan infeasible.",
+                "battery_dynamic": "On caps how much the (dis)charge power may change between timesteps, using the two ramp limits below. Off leaves the battery free to swing between full charge and discharge power in a single step.",
+                "battery_dynamic_max": "The most the discharge power may increase in one timestep, as a percentage of the battery's maximum power. Only takes effect once the ramp limit above is on.",
+                "battery_dynamic_min": "The most the charge power may increase in one timestep, as a percentage of the battery's maximum power. Only takes effect once the ramp limit above is on.",
+                "soc_target": "Where the optimiser aims to leave the battery at the end of the horizon. With End SOC set to \"Optimized\" this is instead the reserve floor the computed target never plans below; with \"Fixed % slider\" this is the exact level it aims for.",
+                "no_charge_from_grid": "On restricts the battery to charging from excess PV only -- it will never buy grid power to charge. House power and export are unaffected."
+              }
+            }
+          }
+        },
+        "inverter_settings": {
+          "title": "Inverter",
+          "description": "The inverter's own limits and losses. These apply whether or not you have a battery; without one only the maximum AC output matters.",
+          "data": {
+            "hybrid_inverter": "Shared inverter (hybrid)",
+            "inverter_ac_output_max_w": "Maximum AC output (discharge/export)",
+            "inverter_ac_input_max_w": "Maximum AC input (charge/import)",
+            "inverter_phase": "Fuse phase"
+          },
+          "data_description": {
+            "hybrid_inverter": "On if PV and the battery share one inverter's AC-side power limit, which is most home battery systems. Off if they are two independent inverters, each with its own limit.",
+            "inverter_phase": "Which phase of the main fuse this inverter is wired to (all = three-phase, split evenly). Left blank, the phase guard hands this battery back to the inverter's own logic."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Conversion efficiencies between DC and AC, and an optional live PV power sensor. The defaults suit most inverters.",
+              "data": {
+                "inverter_efficiency_dc_ac": "DC to AC efficiency",
+                "inverter_efficiency_ac_dc": "AC to DC efficiency",
+                "pv_entity": "Live PV power sensor"
+              },
+              "data_description": {
+                "pv_entity": "Optional. Blended into the first step of every MPC forecast, weighted by the \"Live value weight\" number entity. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor -- no separate entity needed there."
+              }
+            }
+          }
+        },
+        "inverter": {
+          "title": "Inverter profile",
+          "description": "How the battery is actually controlled. Leave this unset and the integration only ever reads.\n\nDon't see your inverter? **Scripts** works with any inverter you can already control from Home Assistant, and advanced users can write their own YAML profile for a dedicated entry - see the profiles guide in the documentation.\n\nPlease report if you get an untested profile running on [GitHub]({issues}).\n\nNothing is written to your hardware until you also turn on the Control enabled switch.",
+          "data": {
+            "profile": "Inverter profile"
+          }
+        },
+        "inverter_options": {
+          "title": "Configure {profile}",
+          "description": "{notes}",
+          "data": {
+            "export_limit_switch": "Export limit switch",
+            "export_limit_number": "Export limit power",
+            "time_of_use_select": "Time of Use select",
+            "energy_pattern_select": "Energy pattern",
+            "work_mode_select": "Work mode",
+            "grid_charge_switch": "Grid charging switch",
+            "charge_current_number": "Battery max charging current",
+            "discharge_current_number": "Battery max discharging current",
+            "battery_nominal_voltage": "Battery nominal voltage",
+            "max_current_a": "Unrestricted current",
+            "export_limit_max_w": "Unrestricted export power",
+            "mode_select": "Control mode",
+            "battery_power_mode_select": "Battery power mode",
+            "charge_reference_number": "Charge reference",
+            "discharge_reference_number": "Discharge reference",
+            "charge_threshold_number": "Charge threshold",
+            "discharge_threshold_number": "Discharge threshold",
+            "lower_reference_number": "Lower reference (SoC)",
+            "upper_reference_number": "Upper reference (SoC)",
+            "update_button": "Update button",
+            "limit_export_switch": "Limit export switch",
+            "soc_min": "Lower SoC limit",
+            "soc_max": "Upper SoC limit",
+            "self_consume_script": "Self-consumption script",
+            "force_charge_script": "Charge script",
+            "force_discharge_script": "Discharge script",
+            "idle_script": "Idle script",
+            "rated_power_w": "Rated AC power",
+            "tou_mode_select": "Time-of-use slot priority mode",
+            "tou_enabled_select": "Time-of-use slot active",
+            "tou_begin_time": "Time-of-use slot start",
+            "tou_end_time": "Time-of-use slot end",
+            "tou_update_button": "Time-of-use slot update",
+            "grid_charge_select": "Allow grid charge",
+            "charging_rate_number": "EMS charging rate",
+            "discharging_rate_number": "EMS discharging rate",
+            "battery_device": "Battery device",
+            "inverter_device": "Inverter device",
+            "remote_ems_switch": "Remote EMS switch",
+            "control_mode_select": "Remote EMS control mode",
+            "charge_limit_number": "ESS max charging limit",
+            "discharge_limit_number": "ESS max discharging limit",
+            "max_charge_kw": "Everyday charging ceiling",
+            "max_discharge_kw": "Everyday discharging ceiling",
+            "export_limit_max_kw": "Unrestricted export power",
+            "power_control_select": "Remote control mode",
+            "active_power_number": "Remote control active power",
+            "autorepeat_duration_number": "Remote control autorepeat duration",
+            "trigger_button": "Remote control trigger",
+            "import_limit_number": "Remote control import limit",
+            "import_limit_w": "Grid import ceiling",
+            "direction_select": "Battery charge/discharge control",
+            "charge_power_number": "Battery control override charge power",
+            "discharge_power_number": "Battery control override discharge power",
+            "battery_mode_select": "Battery mode",
+            "power_number": "Charge/discharge power",
+            "feed_in_limitation_select": "Feed-in limitation",
+            "feed_in_limitation_number": "Feed-in limitation power",
+            "ems_mode_select": "EMS mode",
+            "priority_select": "Priority mode",
+            "charge_rate_number": "Charge power rate",
+            "discharge_rate_number": "Discharge power rate",
+            "period_enable_select": "Battery First period enable",
+            "ac_charge_select": "AC charge enable"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced settings",
+              "description": "Parsing details and fixed option names. The defaults suit most setups.",
+              "data": {
+                "energy_pattern_battery_first": "Energy pattern: battery first option name",
+                "energy_pattern_load_first": "Energy pattern: load first option name",
+                "work_mode_export": "Work mode: export first option name",
+                "work_mode_zero_export": "Work mode: zero export option name",
+                "get_data_button": "Get data button (optional)",
+                "self_consume_charge_threshold_w": "Self-consumption charge threshold",
+                "self_consume_discharge_threshold_w": "Self-consumption discharge threshold",
+                "self_consume_power_w": "Self-consumption power ceiling",
+                "mode_battery_first": "Mode: battery first option name",
+                "mode_grid_first": "Mode: grid first option name",
+                "mode_load_first": "Mode: load first option name",
+                "slot_enabled": "Slot active: enabled option name",
+                "slot_disabled": "Slot active: disabled option name",
+                "grid_charge_enabled": "Allow grid charge: enabled option name",
+                "grid_charge_disabled": "Allow grid charge: disabled option name",
+                "mode_charge": "Mode: forced charge option name",
+                "mode_discharge": "Mode: forced discharge option name",
+                "mode_standby": "Mode: standby option name",
+                "mode_self_consume": "Mode: self-consumption option name",
+                "mode_battery_control": "Mode: battery control option name",
+                "mode_disabled": "Mode: disabled option name",
+                "direction_off": "Battery control override: off option name",
+                "direction_charge": "Direction: forced charge option name",
+                "direction_discharge": "Direction: forced discharge option name",
+                "export_limit_enabled": "Export limit: enabled option name",
+                "export_limit_disabled": "Export limit: disabled option name",
+                "self_consume_mode": "Energy storage mode: normal (no grid charging) option name",
+                "grid_charge_allowed_mode": "Energy storage mode: grid charging allowed option name",
+                "mode_force_charge": "Battery mode: force charge option name",
+                "mode_force_discharge": "Battery mode: force discharge option name",
+                "mode_stop": "Battery mode: stop option name",
+                "feed_in_limitation_enable": "Feed-in limitation: enable option name",
+                "feed_in_limitation_disable": "Feed-in limitation: disable option name",
+                "ems_mode_self_consume": "EMS mode: self-consumption option name",
+                "ems_mode_forced": "EMS mode: forced option name",
+                "direction_stop": "Direction: stop option name",
+                "load_first_option": "Load First: option name",
+                "battery_first_option": "Battery First: option name",
+                "grid_first_option": "Grid First: option name",
+                "period_enabled_option": "Period enabled: option name",
+                "period_disabled_option": "Period disabled: option name",
+                "leave_priority_on_restore": "Leave inverter mode on restore",
+                "min_write_interval_s": "Minimum seconds between writes",
+                "deadband_w": "Deadband (W)",
+                "round_to": "Rate step (%)",
+                "ac_charge_enabled_option": "AC charge enabled: option name"
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
+        "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
+        "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
+        "price_profile_required": "Choose a price source.",
+        "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
+        "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
+        "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
+        "invalid_modul3_period": "Enter a valid, non-empty time window with different start and end times.",
+        "invalid_modul3_quarters": "Select at least one quarter."
+      },
+      "abort": {
+        "already_configured": "The primary inverter already has its row.",
+        "reconfigure_successful": "Saved. The integration reloads to apply it."
+      }
     }
   }
 }

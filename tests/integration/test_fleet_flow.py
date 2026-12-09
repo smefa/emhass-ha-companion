@@ -152,7 +152,11 @@ async def test_adding_an_inverter_builds_the_topology_and_reloads(hass: HomeAssi
 
         # Editing in place reloads too: the topology feeds every request.
         reloaded = entry.runtime_data
-        subentry_id = next(iter(entry.subentries))
+        subentry_id = next(
+            sid
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_TYPE_INVERTER
+        )
         flow = await hass.config_entries.subentries.async_init(
             (entry.entry_id, SUBENTRY_TYPE_INVERTER),
             context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},

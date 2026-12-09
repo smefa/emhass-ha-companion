@@ -14,6 +14,7 @@ from __future__ import annotations
 from contextlib import suppress
 import copy
 import logging
+from types import MappingProxyType
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -64,11 +65,17 @@ from .const import (
     MIN_EMHASS_VERSION,
     NET_HOUSE_LOAD_KEY,
     SUBENTRY_TYPE_INVERTER,
+    SUBENTRY_TYPE_PRIMARY_INVERTER,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRegistry, parse_power, supported_control_entity
 from .executor import Executor
-from .fleet import PRIMARY_BATTERY_ID, build_topology_from_entry
+from .fleet import (
+    PRIMARY_BATTERY_ID,
+    build_topology_from_entry,
+    primary_inverter_row_wanted,
+    primary_inverter_subentry_id,
+)
 from .frontend import async_setup_frontend
 from .log_ring import LogRingHandler
 from .metering import (
@@ -115,6 +122,29 @@ def _inverter_subentry_data(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
         for subentry_id, subentry in entry.subentries.items()
         if subentry.subentry_type == SUBENTRY_TYPE_INVERTER
     }
+
+
+async def _async_ensure_primary_inverter_row(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Give a multi-inverter install the first inverter's row on the integration page.
+
+    Added once, and before the change signal below is connected, so it never
+    triggers a reload of its own. It carries only a name: the inverter's
+    settings stay in the entry options, which is why a single-inverter install
+    (and anything downgraded afterwards) is untouched.
+    """
+    if primary_inverter_subentry_id(entry) is not None or not primary_inverter_row_wanted(entry):
+        return
+    from .config_flow import async_primary_inverter_title
+
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType({}),
+            subentry_type=SUBENTRY_TYPE_PRIMARY_INVERTER,
+            title=await async_primary_inverter_title(hass, entry.options),
+            unique_id=None,
+        ),
+    )
 
 
 class EmhassRuntimeData:
@@ -213,6 +243,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         raise ConfigEntryNotReady(f"Cannot reach EMHASS: {err}") from err
 
     _check_version(hass, version)
+    await _async_ensure_primary_inverter_row(hass, entry)
     await _async_setup_cards(hass, entry)
 
     loads = DeferrableRegistry(hass, entry)

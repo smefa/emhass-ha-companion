@@ -10,7 +10,10 @@ The first inverter, battery and solar array are the ones in the normal
 options flow, stored where they always were. Every further inverter is a
 config subentry of type *Inverter*, listing what is behind it (a battery,
 solar, or both). Nothing is copied: the topology is rebuilt from the entry
-and its subentries whenever it is needed.
+and its subentries whenever it is needed. On a multi-inverter install the first
+inverter also gets a *Primary inverter* subentry. It stores only a display
+name and is a second front door to the same options, so nothing moves and a
+single-inverter install is untouched.
 
 EMHASS is sent `number_of_inverters`, `battery_inverter_index` and
 `pv_plant_inverter_index` derived from the order and attachments, never typed

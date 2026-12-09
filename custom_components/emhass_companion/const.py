@@ -980,6 +980,12 @@ MIN_EMHASS_VERSION_SOC_FINAL_REWARD: Final = "0.18.5"
 # subentries stay in effect when the toggle is switched off again, which only
 # hides the "Add" button.
 SUBENTRY_TYPE_INVERTER: Final = "inverter"
+# The first inverter's row on a multi-inverter install. A facade only: it holds
+# a display name, and its settings stay in the entry options where they always
+# were. A type of its own so nothing that walks "inverter" subentries (the
+# fleet topology) can mistake it for an extra inverter.
+SUBENTRY_TYPE_PRIMARY_INVERTER: Final = "primary_inverter"
+DEFAULT_PRIMARY_INVERTER_TITLE: Final = "Inverter 1"
 CONF_FLEET_ENABLED: Final = "fleet_enabled"
 CONF_HAS_BATTERY: Final = "has_battery"
 CONF_HAS_SOLAR: Final = "has_solar"

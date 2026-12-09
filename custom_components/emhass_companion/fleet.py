@@ -37,6 +37,7 @@ from .const import (
     CONF_CHARGE_POWER_DERATING,
     CONF_FLEET_BATTERY,
     CONF_FLEET_CONTROL,
+    CONF_FLEET_ENABLED,
     CONF_FLEET_LIMITS,
     CONF_FLEET_PV,
     CONF_HAS_BATTERY,
@@ -72,6 +73,7 @@ from .const import (
     DEFAULT_WEIGHT_BATTERY_CHARGE,
     DEFAULT_WEIGHT_BATTERY_DISCHARGE,
     SUBENTRY_TYPE_INVERTER,
+    SUBENTRY_TYPE_PRIMARY_INVERTER,
 )
 from .models import (
     BatteryConfig,
@@ -735,6 +737,39 @@ def inverter_subentries_of(entry: ConfigEntry) -> tuple[tuple[str, str, Mapping[
         (subentry_id, subentry.title, subentry.data)
         for subentry_id, subentry in getattr(entry, "subentries", {}).items()
         if subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+    )
+
+
+def primary_inverter_subentry_id(entry: ConfigEntry) -> str | None:
+    """The id of the first inverter's row, if it exists."""
+    return next(
+        (
+            subentry_id
+            for subentry_id, subentry in getattr(entry, "subentries", {}).items()
+            if subentry.subentry_type == SUBENTRY_TYPE_PRIMARY_INVERTER
+        ),
+        None,
+    )
+
+
+def primary_inverter_row_wanted(entry: ConfigEntry) -> bool:
+    """Whether the first inverter gets a row of its own on the integration page.
+
+    Only on a multi-inverter install -- the toggle is on or an extra inverter
+    exists -- and only when there is a battery or an inverter profile to
+    configure there. Single-inverter installs never get one.
+    """
+    options = entry.options
+    if not options.get(CONF_FLEET_ENABLED) and not inverter_subentries_of(entry):
+        return False
+    battery = options.get(CONF_BATTERY)
+    inverter = options.get(CONF_INVERTER)
+    return BatteryConfig.from_dict(
+        dict(battery) if isinstance(battery, Mapping) else None
+    ).enabled or bool(
+        isinstance(inverter, Mapping)
+        and inverter.get(CONF_PROFILE)
+        and inverter.get(CONF_PROFILE) != _INVERTER_PROFILE_NONE
     )
 
 

@@ -196,6 +196,7 @@ from .const import (
     DEFAULT_PHASE_LIMIT_WINDOW_MIN,
     DEFAULT_PHASE_MARGIN_A,
     DEFAULT_PHASE_VOLTAGE_V,
+    DEFAULT_PRIMARY_INVERTER_TITLE,
     DEFAULT_SELF_CONSUME_THRESHOLD_W,
     DEFAULT_SOC_MAX,
     DEFAULT_SOC_MIN,
@@ -239,6 +240,7 @@ from .const import (
     SUBENTRY_TYPE_DEFERRABLE,
     SUBENTRY_TYPE_INVERTER,
     SUBENTRY_TYPE_LOAD_GROUP,
+    SUBENTRY_TYPE_PRIMARY_INVERTER,
     SUBENTRY_TYPE_THERMAL,
     TEMPERATURE_ADVANCED_PROFILES,
     TEMPERATURE_PROFILE_ORDER,
@@ -246,7 +248,12 @@ from .const import (
     THERMAL_MODEL_ROOM,
     THERMAL_MODEL_WATER_TANK,
 )
-from .fleet import PV_PROFILE_EMHASS_NATIVE, PV_PROFILE_NONE
+from .fleet import (
+    PV_PROFILE_EMHASS_NATIVE,
+    PV_PROFILE_NONE,
+    primary_inverter_row_wanted,
+    primary_inverter_subentry_id,
+)
 from .forms import (
     flatten_picker as _flatten_picker,
 )
@@ -1452,6 +1459,10 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
             for subentry in config_entry.subentries.values()
         ):
             types[SUBENTRY_TYPE_INVERTER] = InverterSubentryFlow
+        # The first inverter's row, offered while it exists (so it can be
+        # edited) or should exist (so a deleted one can be brought back).
+        if primary_inverter_subentry_id(config_entry) or primary_inverter_row_wanted(config_entry):
+            types[SUBENTRY_TYPE_PRIMARY_INVERTER] = PrimaryInverterSubentryFlow
         return types
 
 
@@ -3985,12 +3996,245 @@ def grid_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dic
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
 
 
-class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
+async def async_primary_inverter_title(hass: HomeAssistant, options: Mapping[str, Any]) -> str:
+    """What the first inverter's row is called until the user renames it."""
+    inverter = options.get(CONF_INVERTER)
+    key = inverter.get(CONF_PROFILE) if isinstance(inverter, Mapping) else None
+    if key and key != PROFILE_NONE:
+        profile = (await async_load_profiles(hass)).profiles.get(key)
+        if profile is not None and profile.name:
+            return profile.name
+    return DEFAULT_PRIMARY_INVERTER_TITLE
+
+
+class _PrimaryInverterStepsMixin:
+    """The first inverter's questions, shared by the options flow and its own row.
+
+    Its settings live in the entry options, so both the Configure menu and the
+    row on the integration page edit the same stored values through the same
+    forms. Whoever hosts the steps says where the entry comes from and what
+    saving means.
+    """
+
+    _inverter_key: str
+    _inverter_profiles: dict[str, Profile]
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        raise NotImplementedError
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> Any:
+        raise NotImplementedError
+
+    async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose how the battery is actually commanded.
+
+        Optional. Without a profile the integration only ever reads, and the
+        plan is yours to act on however you like. Advanced users can add a
+        YAML profile of their own for an inverter that has no built-in
+        profile, rather than being limited to the shipped choices.
+        """
+        options = dict(self._primary_entry.options)
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
+
+        if user_input is not None:
+            key = user_input.get(CONF_PROFILE)
+            if not key or key == PROFILE_NONE:
+                options[CONF_INVERTER] = {}
+                return await self._async_save_primary(options)
+            self._inverter_key = key
+            self._inverter_profiles = profiles
+            return await self.async_step_inverter_options()
+
+        current = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE) or PROFILE_NONE
+        return self.async_show_form(
+            last_step=False,
+            step_id="inverter",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_PROFILE, description={"suggested_value": current}
+                    ): _inverter_profile_selector(choices)
+                }
+            ),
+            description_placeholders={"issues": ISSUES_URL},
+        )
+
+    async def async_step_inverter_options(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        profile = self._inverter_profiles[self._inverter_key]
+
+        user_input = _flatten_sections(user_input) if user_input is not None else None
+        if user_input is not None or not profile.options:
+            options[CONF_INVERTER] = {
+                CONF_PROFILE: self._inverter_key,
+                CONF_PROFILE_OPTIONS: user_input or {},
+            }
+            return await self._async_save_primary(options)
+
+        # What the user already answered wins; the profile's own suggestions
+        # fill the rest. Having named their inverter, they should be reading a
+        # filled-in form rather than typing entity ids.
+        stored = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE_OPTIONS) or {}
+        prefill = {**_suggested_entities(self.hass, profile), **stored}
+        return self.async_show_form(
+            step_id="inverter_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(prefill, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+            },
+        )
+
+    async def async_step_battery(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _flatten_sections(user_input)
+            errors = _battery_errors(user_input)
+            if not errors:
+                options["battery"] = _battery_blob_after_battery_form(
+                    options.get("battery"), _battery_storage_from_input(user_input)
+                )
+                options[CONF_SOC_ENTITY] = user_input.get(CONF_SOC_ENTITY) or None
+                options[CONF_BATTERY_POWER_ENTITY] = (
+                    user_input.get(CONF_BATTERY_POWER_ENTITY) or None
+                )
+                options[CONF_BATTERY_POWER_INVERT] = bool(user_input.get(CONF_BATTERY_POWER_INVERT))
+                return await self._async_save_primary(options)
+            defaults = _battery_form_defaults(user_input)
+        else:
+            defaults = {
+                **options.get("battery", {}),
+                CONF_SOC_ENTITY: options.get(CONF_SOC_ENTITY) or "",
+                CONF_BATTERY_POWER_ENTITY: options.get(CONF_BATTERY_POWER_ENTITY) or "",
+                CONF_BATTERY_POWER_INVERT: bool(options.get(CONF_BATTERY_POWER_INVERT)),
+            }
+            # Only blanks are filled from the Energy dashboard: a stored
+            # answer, even one that differs from the dashboard, always wins.
+            for key, value in (await async_energy_battery_defaults(self.hass)).items():
+                if not defaults.get(key):
+                    defaults[key] = value
+                    if key == CONF_BATTERY_POWER_ENTITY:
+                        # The dashboard's sensor is EMHASS's way round.
+                        defaults[CONF_BATTERY_POWER_INVERT] = False
+        return self.async_show_form(
+            step_id="battery",
+            data_schema=vol.Schema(battery_schema(defaults, advanced_open="base" in errors)),
+            description_placeholders={
+                "round_trip": _battery_efficiency_note({**options.get("battery", {}), **defaults})
+            },
+            errors=errors,
+        )
+
+    async def async_step_inverter_settings(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        hide_hybrid = fleet_hybrid_hidden(self._primary_entry)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _flatten_sections(user_input)
+            if hide_hybrid:
+                # Not asked, but kept as stored for the day the extra inverters go.
+                user_input[CONF_HYBRID_INVERTER] = (options.get("battery") or {}).get(
+                    CONF_HYBRID_INVERTER, True
+                )
+            errors = _inverter_errors(user_input)
+            if not errors:
+                options["battery"] = _battery_blob_after_inverter_form(
+                    options.get("battery"), _inverter_storage_from_input(user_input)
+                )
+                options[CONF_PV_ENTITY] = user_input.get(CONF_PV_ENTITY) or None
+                return await self._async_save_primary(options)
+
+        defaults = (
+            user_input
+            if user_input is not None
+            else {
+                **options.get("battery", {}),
+                CONF_PV_ENTITY: options.get(CONF_PV_ENTITY) or "",
+            }
+        )
+        return self.async_show_form(
+            step_id="inverter_settings",
+            data_schema=vol.Schema(inverter_schema(defaults, hide_hybrid=hide_hybrid)),
+            errors=errors,
+        )
+
+
+class PrimaryInverterSubentryFlow(_PrimaryInverterStepsMixin, ConfigSubentryFlow):
+    """The first inverter's row on the integration page of a multi-inverter install.
+
+    Nothing about the inverter moves: the row is a front door to the settings
+    the Configure menu already edits, so the inverter's entities, devices and
+    stored options are exactly what they were. Rows are made at setup; adding
+    one by hand only brings back a row that was deleted.
+    """
+
+    def __init__(self) -> None:
+        self._inverter_key = ""
+        self._inverter_profiles = {}
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        return self._get_entry()
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> SubentryFlowResult:
+        entry = self._get_entry()
+        self.hass.config_entries.async_update_entry(entry, options=options)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="reconfigure_successful")
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        entry = self._get_entry()
+        if primary_inverter_subentry_id(entry) is not None:
+            return self.async_abort(reason="already_configured")
+        return self.async_create_entry(
+            title=await async_primary_inverter_title(self.hass, entry.options), data={}
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=["name", "battery", "inverter_settings", "inverter"],
+        )
+
+    async def async_step_name(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        if user_input is not None:
+            return self.async_update_and_abort(
+                self._get_entry(), subentry, title=user_input[CONF_NAME].strip() or subentry.title
+            )
+        return self.async_show_form(
+            step_id="name",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NAME, default=subentry.title): vol.All(
+                        selector.TextSelector(), vol.Length(min=1)
+                    )
+                }
+            ),
+        )
+
+
+class EmhassCompanionOptionsFlow(_PrimaryInverterStepsMixin, OptionsFlowWithReload):
     """Retune an existing entry.
 
     A menu rather than a re-run of the whole wizard: changing the grid export
     limit should not mean re-answering every question about price sources.
     """
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        return self.config_entry
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(data=options)
 
     def __init__(self) -> None:
         self._inverter_key: str = ""
@@ -4674,152 +4918,6 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             errors=errors,
             description_placeholders={"period": str(cursor + 1)},
             last_step=False,
-        )
-
-    async def async_step_inverter(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Choose how the battery is actually commanded.
-
-        Optional. Without a profile the integration only ever reads, and the
-        plan is yours to act on however you like. Advanced users can add a
-        YAML profile of their own for an inverter that has no built-in
-        profile, rather than being limited to the shipped choices.
-        """
-        options = dict(self.config_entry.options)
-        profiles = (await async_load_profiles(self.hass)).profiles
-        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
-
-        if user_input is not None:
-            key = user_input.get(CONF_PROFILE)
-            if not key or key == PROFILE_NONE:
-                options[CONF_INVERTER] = {}
-                return self.async_create_entry(data=options)
-            self._inverter_key = key
-            self._inverter_profiles = profiles
-            return await self.async_step_inverter_options()
-
-        current = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE) or PROFILE_NONE
-        return self.async_show_form(
-            last_step=False,
-            step_id="inverter",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_PROFILE, description={"suggested_value": current}
-                    ): _inverter_profile_selector(choices)
-                }
-            ),
-            description_placeholders={"issues": ISSUES_URL},
-        )
-
-    async def async_step_inverter_options(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        profile = self._inverter_profiles[self._inverter_key]
-
-        user_input = _flatten_sections(user_input) if user_input is not None else None
-        if user_input is not None or not profile.options:
-            options[CONF_INVERTER] = {
-                CONF_PROFILE: self._inverter_key,
-                CONF_PROFILE_OPTIONS: user_input or {},
-            }
-            return self.async_create_entry(data=options)
-
-        # What the user already answered wins; the profile's own suggestions
-        # fill the rest. Having named their inverter, they should be reading a
-        # filled-in form rather than typing entity ids.
-        stored = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE_OPTIONS) or {}
-        prefill = {**_suggested_entities(self.hass, profile), **stored}
-        return self.async_show_form(
-            step_id="inverter_options",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass)),
-                _nest_suggested(prefill, profile.advanced_keys),
-            ),
-            description_placeholders={
-                "profile": profile.name,
-                "notes": _profile_notes(profile),
-            },
-        )
-
-    async def async_step_battery(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            errors = _battery_errors(user_input)
-            if not errors:
-                options["battery"] = _battery_blob_after_battery_form(
-                    options.get("battery"), _battery_storage_from_input(user_input)
-                )
-                options[CONF_SOC_ENTITY] = user_input.get(CONF_SOC_ENTITY) or None
-                options[CONF_BATTERY_POWER_ENTITY] = (
-                    user_input.get(CONF_BATTERY_POWER_ENTITY) or None
-                )
-                options[CONF_BATTERY_POWER_INVERT] = bool(user_input.get(CONF_BATTERY_POWER_INVERT))
-                return self.async_create_entry(data=options)
-            defaults = _battery_form_defaults(user_input)
-        else:
-            defaults = {
-                **options.get("battery", {}),
-                CONF_SOC_ENTITY: options.get(CONF_SOC_ENTITY) or "",
-                CONF_BATTERY_POWER_ENTITY: options.get(CONF_BATTERY_POWER_ENTITY) or "",
-                CONF_BATTERY_POWER_INVERT: bool(options.get(CONF_BATTERY_POWER_INVERT)),
-            }
-            # Only blanks are filled from the Energy dashboard: a stored
-            # answer, even one that differs from the dashboard, always wins.
-            for key, value in (await async_energy_battery_defaults(self.hass)).items():
-                if not defaults.get(key):
-                    defaults[key] = value
-                    if key == CONF_BATTERY_POWER_ENTITY:
-                        # The dashboard's sensor is EMHASS's way round.
-                        defaults[CONF_BATTERY_POWER_INVERT] = False
-        return self.async_show_form(
-            step_id="battery",
-            data_schema=vol.Schema(battery_schema(defaults, advanced_open="base" in errors)),
-            description_placeholders={
-                "round_trip": _battery_efficiency_note({**options.get("battery", {}), **defaults})
-            },
-            errors=errors,
-        )
-
-    async def async_step_inverter_settings(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        hide_hybrid = fleet_hybrid_hidden(self.config_entry)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            if hide_hybrid:
-                # Not asked, but kept as stored for the day the extra inverters go.
-                user_input[CONF_HYBRID_INVERTER] = (options.get("battery") or {}).get(
-                    CONF_HYBRID_INVERTER, True
-                )
-            errors = _inverter_errors(user_input)
-            if not errors:
-                options["battery"] = _battery_blob_after_inverter_form(
-                    options.get("battery"), _inverter_storage_from_input(user_input)
-                )
-                options[CONF_PV_ENTITY] = user_input.get(CONF_PV_ENTITY) or None
-                return self.async_create_entry(data=options)
-
-        defaults = (
-            user_input
-            if user_input is not None
-            else {
-                **options.get("battery", {}),
-                CONF_PV_ENTITY: options.get(CONF_PV_ENTITY) or "",
-            }
-        )
-        return self.async_show_form(
-            step_id="inverter_settings",
-            data_schema=vol.Schema(inverter_schema(defaults, hide_hybrid=hide_hybrid)),
-            errors=errors,
         )
 
     async def async_step_grid(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
