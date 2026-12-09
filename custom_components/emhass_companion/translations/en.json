@@ -2131,7 +2131,7 @@
         },
         "battery": {
           "title": "Battery on this inverter",
-          "description": "Tuning below starts from the first battery's values. Settings EMHASS applies to every battery at once (grid charging, export rules, dynamic limits) stay on the main Battery form.",
+          "description": "Enter this battery's capacity, power and sensors. The tuning options below start from the first battery's values. Settings EMHASS applies to every battery at once (grid charging, export rules, dynamic limits) stay on the main Battery form.",
           "data": {
             "capacity_wh": "Usable capacity",
             "charge_power_max_w": "Maximum charge power",
