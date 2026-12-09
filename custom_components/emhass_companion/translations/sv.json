@@ -29,7 +29,7 @@
       },
       "price": {
         "title": "Elpriser",
-        "description": "Bara källor du har installerat visas.\n\n{profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
+        "description": "Installerade källor kan väljas. Livepriser kräver en leverantörsintegration; installera en av integrationerna som listas som **Inte installerad (om någon)** nedan, eller använd en entitet som redan tillhandahåller prisdata.\n\n{profiles}\n\n**Inte installerade (om några)**\n{uninstalled_profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
         "data": {
           "profile": "Priskälla"
         },
@@ -58,19 +58,19 @@
       },
       "tariff": {
         "title": "Köp- och säljpriser",
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**.",
+        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.",
         "data": {
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg per kWh vid inköp",
+          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
           "sell_mode": "Metod för säljpris",
           "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg per kWh vid försäljning"
+          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
         },
         "data_description": {
           "buy_multiplier": "Multipliceras med spotpriset. Använd 1,25 för 25 % moms.",
-          "buy_adder": "Läggs på efter multiplikatorn. Nätavgift, energiskatt och påslag.",
-          "sell_adder": "Läggs på efter multiplikatorn. Eventuell ersättning per kWh för såld el."
+          "buy_adder": "Läggs på efter multiplikatorn. Nätavgift, energiskatt och påslag. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
+          "sell_adder": "Läggs på efter multiplikatorn. Eventuell ersättning per kWh för såld el, i samma valuta som den valda priskällan."
         },
         "sections": {
           "advanced": {
@@ -517,7 +517,8 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
-        }
+        },
+        "data": {}
       },
       "load_create_options": {
         "title": "Konfigurera {profile}",
@@ -527,7 +528,8 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
-        }
+        },
+        "data": {}
       },
       "pv": {
         "title": "Solprognos",
@@ -556,7 +558,8 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
-        }
+        },
+        "data": {}
       },
       "battery": {
         "title": "Batteri",
@@ -701,12 +704,17 @@
       "tariff": {
         "title": "Köp- och säljpriser",
         "data": {
+          "profile": "Priskälla",
           "buy_mode": "Metod för inköpspris",
           "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg per kWh vid inköp",
+          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
           "sell_mode": "Metod för säljpris",
           "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg per kWh vid försäljning"
+          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
+        },
+        "data_description": {
+          "buy_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
+          "sell_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan."
         },
         "sections": {
           "advanced": {
@@ -725,7 +733,7 @@
             }
           }
         },
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**."
+        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.\n\n**Kompatibla leverantörer som inte är installerade (om några)**\n{uninstalled_profiles}\n\nInstallera en leverantörsintegration för livepriser, eller använd **Priser från ett entitetsattribut** om du redan har en kompatibel prisentitet."
       },
       "inverter": {
         "title": "Växelriktarprofil",
@@ -885,7 +893,8 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
-        }
+        },
+        "data": {}
       },
       "network": {
         "title": "Nättariff",
@@ -902,6 +911,41 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {}
+      },
+      "network_modul3_options": {
+        "title": "Konfigurera tysk §14a Modul 3",
+        "description": "{notes}\n\nOsäker på vilken tariff som gäller dig? Ange ditt postnummer på {atlas_url} för att se din nätägare, dess tariff och tidsperioder.\n\nVid alla tider och i alla kvartal som inte täcks av tidsperioderna du anger på nästa sidor används Standardlasttarifstufe.",
+        "data": {
+          "low_price_eur": "Niederlasttarifstufe (€/kWh)",
+          "standard_price_eur": "Standardlasttarifstufe (€/kWh)",
+          "high_price_eur": "Hochlasttarifstufe (€/kWh)",
+          "quarters": "Kvartal med tidsberoende priser"
+        },
+        "data_description": {
+          "low_price_eur": "Niederlasttarifstufe i €/kWh från nätägarens aktuella prislista. Om prislistan anger ct/kWh delar du med 100.",
+          "standard_price_eur": "Standardlasttarifstufe i €/kWh; används utanför perioderna du anger. Om prislistan anger ct/kWh delar du med 100.",
+          "high_price_eur": "Hochlasttarifstufe i €/kWh från nätägarens aktuella prislista. Om prislistan anger ct/kWh delar du med 100.",
+          "quarters": "Kvartalen då nätägaren tillämpar den tidsberoende tariffen. Övriga kvartal används Standardlasttarifstufe hela dygnet."
+        }
+      },
+      "network_modul3_period": {
+        "title": "Modul 3-tidsperiod {period}",
+        "description": "Ange ett tidsfönster för Niederlasttarifstufe eller Hochlasttarifstufe. Bocka i \"Lägg till ytterligare en tidsperiod\" för att ange fler. Tider utanför alla perioder använder Standardlasttarifstufe.",
+        "data": {
+          "level": "Tariffnivå",
+          "start": "Från",
+          "end": "Till",
+          "remove": "Ta bort denna tidsperiod",
+          "add_another": "Lägg till ytterligare en tidsperiod"
+        },
+        "data_description": {
+          "level": "Niederlasttarifstufe (låg) eller Hochlasttarifstufe (hög). Standardlasttarifstufe gäller utanför alla konfigurerade fönster.",
+          "start": "Lokal starttid. Sluttiden kan vara tidigare för att beskriva en period över midnatt.",
+          "end": "Lokal sluttid; denna gräns är exkluderad.",
+          "remove": "Släng den sparade perioden i stället för att behålla den.",
+          "add_another": "Skicka in denna period och visa formuläret för nästa."
         }
       },
       "compatibility": {
@@ -963,9 +1007,12 @@
       "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
+      "price_profile_required": "Välj en priskälla.",
       "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
-      "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström."
+      "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
+      "invalid_modul3_period": "Ange ett giltigt, icke-tomt tidsfönster med olika start- och sluttid.",
+      "invalid_modul3_quarters": "Välj minst ett kvartal."
     }
   },
   "selector": {

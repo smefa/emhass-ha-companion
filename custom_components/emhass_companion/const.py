@@ -18,6 +18,10 @@ NETWORK_TARIFF_DOCS_URL: Final = (
     "https://smefa.github.io/emhass-ha-companion/guide/network_tariffs/"
 )
 
+PRICE_DOCS_URL: Final = (
+    "https://smefa.github.io/emhass-ha-companion/guide/setup/#3-buy-and-sell-prices"
+)
+
 # --- EMHASS backend contract -------------------------------------------------
 
 # 0.18.9 fixes degree-day heating demand when reusing a cached problem (EMHASS #1321).

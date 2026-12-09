@@ -20,7 +20,12 @@ from custom_components.emhass_companion.config_flow import (
     _tariff_side_schema,
 )
 from custom_components.emhass_companion.const import CONF_PROFILE
-from custom_components.emhass_companion.profiles import BUILTIN_ROOT, Profile
+from custom_components.emhass_companion.profiles import (
+    BUILTIN_ROOT,
+    Profile,
+    async_load_profiles,
+    unavailable_profiles,
+)
 from custom_components.emhass_companion.profiles.schema import validate_document
 
 
@@ -102,3 +107,22 @@ async def test_price_profile_uses_standard_config_entry_dropdown(
         {"value": entry.entry_id, "label": title}
     ]
     assert field(entry.entry_id) == entry.entry_id
+
+
+async def test_price_setup_lists_uninstalled_provider_integrations(
+    hass: HomeAssistant,
+) -> None:
+    flow = EmhassCompanionConfigFlow()
+    flow.hass = hass
+    flow._profiles = (await async_load_profiles(hass)).profiles
+
+    form = await flow.async_step_price()
+    uninstalled_names = form["description_placeholders"]["uninstalled_profiles"]
+
+    assert "**Nord Pool (Home Assistant core)**" in uninstalled_names
+    assert "**ENTSO-E**" in uninstalled_names
+
+    MockConfigEntry(domain="entsoe", title="ENTSO-E").add_to_hass(hass)
+    remaining = unavailable_profiles(hass, flow._profiles, "price")
+    assert "price/entsoe" not in {profile.key for profile in remaining}
+    assert "price/fixed" not in {profile.key for profile in remaining}

@@ -29,7 +29,7 @@
       },
       "price": {
         "title": "Electricity prices",
-        "description": "Only sources you have installed are listed.\n\n{profiles}\n\nA flat tariff, Amber, or prices from another entity? Open **Advanced settings**.",
+        "description": "Installed sources are selectable. Live price data requires a provider integration; install one of the integrations listed as **Not installed (if any)** below, or use an entity that already provides price data.\n\n{profiles}\n\n**Not installed (if any)**\n{uninstalled_profiles}\n\nA flat tariff, Amber, or prices from another entity? Open **Advanced settings**.",
         "data": {
           "profile": "Price source"
         },
@@ -58,19 +58,19 @@
       },
       "tariff": {
         "title": "Buy and sell prices",
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
         "data": {
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
-          "buy_adder": "Import addition per kWh",
+          "buy_adder": "Import addition (source currency/kWh)",
           "sell_mode": "Export price method",
           "sell_multiplier": "Export multiplier",
-          "sell_adder": "Export addition per kWh"
+          "sell_adder": "Export addition (source currency/kWh)"
         },
         "data_description": {
           "buy_multiplier": "Multiplied with the spot price. Use 1.25 for 25% VAT.",
-          "buy_adder": "Added after the multiplier. Grid fees, energy tax, supplier markup.",
-          "sell_adder": "Added after the multiplier. Any per-kWh export compensation."
+          "buy_adder": "Added after the multiplier. Grid fees, energy tax, supplier markup. Use the same currency as the selected price source (€/kWh for a euro-denominated source).",
+          "sell_adder": "Added after the multiplier. Any per-kWh export compensation, in the same currency as the selected price source."
         },
         "sections": {
           "advanced": {
@@ -517,7 +517,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "load_create_options": {
         "title": "Configure {profile}",
@@ -527,7 +528,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "pv": {
         "title": "Solar forecast",
@@ -556,7 +558,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "battery": {
         "title": "Battery",
@@ -701,14 +704,19 @@
       "tariff": {
         "title": "Buy and sell prices",
         "data": {
+          "profile": "Price source",
           "buy_mode": "Import price method",
           "buy_multiplier": "Import multiplier",
-          "buy_adder": "Import addition per kWh",
+          "buy_adder": "Import addition (source currency/kWh)",
           "sell_mode": "Export price method",
           "sell_multiplier": "Export multiplier",
-          "sell_adder": "Export addition per kWh"
+          "sell_adder": "Export addition (source currency/kWh)"
         },
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports.\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**.",
+        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.\n\n**Supported providers not installed (if any)**\n{uninstalled_profiles}\n\nInstall a provider integration for live prices, or use **Prices from an entity attribute** if you already have a compatible price entity.",
+        "data_description": {
+          "buy_adder": "Added after the multiplier. Use the same currency as the selected price source (€/kWh for a euro-denominated source).",
+          "sell_adder": "Added after the multiplier. Use the same currency as the selected price source."
+        },
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -885,7 +893,8 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        }
+        },
+        "data": {}
       },
       "network": {
         "title": "Network tariff",
@@ -902,6 +911,41 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {}
+      },
+      "network_modul3_options": {
+        "title": "Configure German §14a Module 3",
+        "description": "{notes}\n\nNot sure which tariff applies to you? Enter your postal code at {atlas_url} to see your grid operator, its tariff and its time periods.\n\nAt all times and in all quarters not covered by the time periods you enter on the next pages, the Standardlasttarifstufe is used.",
+        "data": {
+          "low_price_eur": "Niederlasttarifstufe (€/kWh)",
+          "standard_price_eur": "Standardlasttarifstufe (€/kWh)",
+          "high_price_eur": "Hochlasttarifstufe (€/kWh)",
+          "quarters": "Quarters with time-dependent prices"
+        },
+        "data_description": {
+          "low_price_eur": "Niederlasttarifstufe rate in €/kWh from your grid operator's current price sheet. Convert ct/kWh to €/kWh by dividing by 100.",
+          "standard_price_eur": "Standardlasttarifstufe rate in €/kWh; used at all times outside the periods you enter. Convert ct/kWh to €/kWh by dividing by 100.",
+          "high_price_eur": "Hochlasttarifstufe rate in €/kWh from your grid operator's current price sheet. Convert ct/kWh to €/kWh by dividing by 100.",
+          "quarters": "The quarters your grid operator applies the time-dependent tariff. In the other quarters the Standardlasttarifstufe is used all day."
+        }
+      },
+      "network_modul3_period": {
+        "title": "Module 3 time period {period}",
+        "description": "Enter one Niederlasttarifstufe or Hochlasttarifstufe time window. Tick \"Add another time period\" to enter more. Times outside all periods use the Standardlasttarifstufe.",
+        "data": {
+          "level": "Tariff level",
+          "start": "From",
+          "end": "Until",
+          "remove": "Remove this time period",
+          "add_another": "Add another time period"
+        },
+        "data_description": {
+          "level": "Niederlasttarifstufe (low) or Hochlasttarifstufe (high). The Standardlasttarifstufe applies outside all configured windows.",
+          "start": "Local start time. The end may be earlier to describe a period crossing midnight.",
+          "end": "Local end time; this boundary is exclusive.",
+          "remove": "Discard this saved period instead of keeping it.",
+          "add_another": "Submit this period and show a form for the next one."
         }
       },
       "compatibility": {
@@ -963,9 +1007,12 @@
       "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
+      "price_profile_required": "Choose a price source.",
       "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
-      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating."
+      "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
+      "invalid_modul3_period": "Enter a valid, non-empty time window with different start and end times.",
+      "invalid_modul3_quarters": "Select at least one quarter."
     }
   },
   "selector": {

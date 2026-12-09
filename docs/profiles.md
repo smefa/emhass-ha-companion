@@ -330,6 +330,12 @@ demand_charge:
   period: month
 ```
 
+For profiles whose bands are entered as a variable-length list, use
+`energy_bands_template:` to render a Jinja template to a list of band mappings.
+The rendered list is placed before static `energy_bands`, which makes a static
+unconditional band a convenient fallback. It has access to the same `options`
+and `profile` variables as the other profile templates.
+
 See [Network tariffs](network_tariffs.md) for what each block does once
 resolved — the calendar semantics, how a sheet rate is converted to what
 EMHASS is actually sent, and the built-in Göteborg Energi and Amber Electric

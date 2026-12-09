@@ -139,6 +139,27 @@ def available_profiles(
     ]
 
 
+def unavailable_profiles(
+    hass: HomeAssistant, profiles: dict[str, Profile], kind: str
+) -> list[Profile]:
+    """Profiles hidden because none of their required integrations is installed."""
+    unavailable = []
+    for profile in profiles.values():
+        if profile.kind != kind or not profile.detect or profile.detect.get("always"):
+            continue
+        integrations = [
+            domain
+            for domain in (
+                profile.detect.get("integration"),
+                *(profile.detect.get("any_integration") or ()),
+            )
+            if domain
+        ]
+        if integrations and not any(_integration_loaded(hass, domain) for domain in integrations):
+            unavailable.append(profile)
+    return unavailable
+
+
 def _is_detected(hass: HomeAssistant, profile: Profile) -> bool:
     detect: dict[str, Any] = profile.detect
     if not detect or detect.get("always"):

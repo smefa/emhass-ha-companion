@@ -222,6 +222,7 @@ from .const import (
     MIN_EMHASS_VERSION_FLEET,
     NETWORK_TARIFF_DOCS_URL,
     PRICE_ADVANCED_PROFILES,
+    PRICE_DOCS_URL,
     PRICE_PROFILE_ORDER,
     PROFILE_KEY_LOAD_SENSOR,
     PROFILE_KIND_INVERTER,
@@ -283,6 +284,7 @@ from .profiles import (
     async_load_profiles,
     async_resolve_series,
     available_profiles,
+    unavailable_profiles,
 )
 from .tariff import MODE_LINEAR, MODE_PASSTHROUGH, MODE_TEMPLATE
 from .thermal import (
@@ -1035,6 +1037,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             ),
             errors=errors,
+            description_placeholders={"docs": PRICE_DOCS_URL},
         )
 
     # -- solar ----------------------------------------------------------------
@@ -1368,6 +1371,18 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
 
         order = _PROFILE_ORDER_BY_KIND.get(kind, ())
         ranked = _rank_profiles(_profiles_shown_first(kind, choices), order)
+        description_placeholders = {
+            "profiles": "\n".join(
+                f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
+            )
+        }
+        if kind == PROFILE_KIND_PRICE:
+            uninstalled = _rank_profiles(
+                unavailable_profiles(self.hass, self._profiles, kind), order
+            )
+            description_placeholders["uninstalled_profiles"] = (
+                "\n".join(f"- **{profile.name}**" for profile in uninstalled) if uninstalled else ""
+            )
         return self.async_show_form(
             last_step=False,
             step_id=step_id,
@@ -1375,11 +1390,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                 _profile_picker_schema(kind, choices, advanced_open=bool(errors))
             ),
             errors=errors,
-            description_placeholders={
-                "profiles": "\n".join(
-                    f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
-                )
-            },
+            description_placeholders=description_placeholders,
         )
 
     async def _async_profile_options_step(
@@ -3283,7 +3294,7 @@ def _battery_efficiency_note(defaults: dict[str, Any]) -> str:
     round_trip = charge * discharge * inverter_ac_dc * inverter_dc_ac
     return (
         f"Round trip, grid to battery and back: "
-        f"{charge:.2f} x {discharge:.2f} x {inverter_ac_dc:.2f} x {inverter_dc_ac:.2f} "
+        f"{charge:.3f} x {discharge:.3f} x {inverter_ac_dc:.3f} x {inverter_dc_ac:.3f} "
         f"~= {round_trip:.0%}."
     )
 
@@ -3413,13 +3424,13 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_CHARGE_EFFICIENCY,
             default=defaults.get(CONF_CHARGE_EFFICIENCY, DEFAULT_CHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_DISCHARGE_EFFICIENCY,
             default=defaults.get(CONF_DISCHARGE_EFFICIENCY, DEFAULT_DISCHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # Cycle cost per kWh of throughput, in the tariff's own currency.
         # Both default to 0.0 (EMHASS's default): no wear cost, so the plan
@@ -3690,13 +3701,13 @@ def _inverter_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_INVERTER_EFFICIENCY_DC_AC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_DC_AC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_INVERTER_EFFICIENCY_AC_DC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_AC_DC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # The live PV reading, not an inverter setting as such -- but it is what
         # the inverter reports, and no PV step has room for a non-profile field.
@@ -3993,6 +4004,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         self._pv_key: str = ""
         self._pv_profiles: dict[str, Profile] = {}
         self._house_load_total_entity: str = ""
+        self._price_key: str = ""
+        self._price_profiles: dict[str, Profile] = {}
+        self._pending_tariff_input: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
@@ -4484,6 +4498,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         options = dict(self.config_entry.options)
         profile = self._network_profiles[self._network_key]
 
+        if self._network_key == "network/germany_14a_modul_3":
+            return await self.async_step_network_modul3_options()
+
         user_input = _flatten_sections(user_input) if user_input is not None else None
         if user_input is not None or not profile.options:
             options[CONF_NETWORK] = {
@@ -4505,6 +4522,158 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                 "profile": profile.name,
                 "notes": _network_notes(profile, options),
             },
+        )
+
+    async def async_step_network_modul3_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect the three rates and the quarters the time-dependent tariff applies."""
+        network = self.config_entry.options.get(CONF_NETWORK) or {}
+        stored = network.get(CONF_PROFILE_OPTIONS) or {}
+        if network.get(CONF_PROFILE) != self._network_key:
+            stored = {}
+        self._network_modul3_existing_periods = stored.get("periods") or []
+
+        # Older entries kept the quarters on each period; use their union.
+        quarters_default = stored.get("quarters") or sorted(
+            {
+                str(quarter)
+                for period in self._network_modul3_existing_periods
+                for quarter in period.get("quarters", [])
+            }
+        )
+        profile = self._network_profiles[self._network_key]
+        schema = profile.selector_schema(hass=self.hass)
+        schema[vol.Required("quarters", default=quarters_default or ["1", "2", "3", "4"])] = (
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value=str(quarter), label=f"Q{quarter} ({months})"
+                        )
+                        for quarter, months in (
+                            (1, "Jan-Mar"),
+                            (2, "Apr-Jun"),
+                            (3, "Jul-Sep"),
+                            (4, "Oct-Dec"),
+                        )
+                    ],
+                    multiple=True,
+                    mode="list",
+                )
+            )
+        )
+        data_schema = self.add_suggested_values_to_schema(vol.Schema(schema), stored)
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _flatten_sections(user_input)
+            if not data.get("quarters"):
+                errors["base"] = "invalid_modul3_quarters"
+            else:
+                data["quarters"] = sorted(str(quarter) for quarter in data["quarters"])
+                self._network_modul3_options = data
+                self._network_modul3_periods: list[dict[str, Any]] = []
+                self._network_modul3_cursor = 0
+                return await self.async_step_network_modul3_period()
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
+
+        return self.async_show_form(
+            step_id="network_modul3_options",
+            data_schema=data_schema,
+            errors=errors,
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _network_notes(profile, self.config_entry.options),
+                "atlas_url": "https://www.14a-atlas.de/",
+            },
+        )
+
+    async def async_step_network_modul3_period(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect one low/high time window; a checkbox adds another or removes this one."""
+        cursor = self._network_modul3_cursor
+        existing = self._network_modul3_existing_periods
+        defaults = existing[cursor] if cursor < len(existing) else {}
+        remaining = cursor + 1 < len(existing)
+
+        def _time_key(name: str) -> vol.Optional:
+            return (
+                vol.Optional(name, default=defaults[name])
+                if name in defaults
+                else vol.Optional(name)
+            )
+
+        schema: dict[Any, Any] = {
+            vol.Required("level", default=defaults.get("level", "low")): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="low", label="Niederlasttarifstufe"),
+                        selector.SelectOptionDict(value="high", label="Hochlasttarifstufe"),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            _time_key("start"): selector.TimeSelector(),
+            _time_key("end"): selector.TimeSelector(),
+        }
+        if defaults:
+            schema[vol.Optional("remove", default=False)] = selector.BooleanSelector()
+        schema[vol.Optional("add_another", default=remaining)] = selector.BooleanSelector()
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get("remove"):
+                valid = True
+            else:
+                start = dt_util.parse_time(str(user_input.get("start", "")))
+                end = dt_util.parse_time(str(user_input.get("end", "")))
+                valid = start is not None and end is not None and start != end
+                if valid:
+                    months_by_quarter = {
+                        "1": [1, 2, 3],
+                        "2": [4, 5, 6],
+                        "3": [7, 8, 9],
+                        "4": [10, 11, 12],
+                    }
+                    self._network_modul3_periods.append(
+                        {
+                            "level": user_input["level"],
+                            "start": start.isoformat(),
+                            "end": end.isoformat(),
+                            "months": sorted(
+                                month
+                                for quarter in self._network_modul3_options["quarters"]
+                                for month in months_by_quarter[quarter]
+                            ),
+                        }
+                    )
+            if not valid:
+                errors["base"] = "invalid_modul3_period"
+            else:
+                self._network_modul3_cursor += 1
+                if user_input.get("add_another") or remaining:
+                    return await self.async_step_network_modul3_period()
+                options = dict(self.config_entry.options)
+                options[CONF_NETWORK] = {
+                    CONF_PROFILE: self._network_key,
+                    CONF_PROFILE_OPTIONS: {
+                        **self._network_modul3_options,
+                        "periods": self._network_modul3_periods,
+                    },
+                }
+                return self.async_create_entry(data=options)
+
+        data_schema = vol.Schema(schema)
+        if user_input is not None:
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
+        return self.async_show_form(
+            step_id="network_modul3_period",
+            data_schema=data_schema,
+            errors=errors,
+            description_placeholders={"period": str(cursor + 1)},
+            last_step=False,
         )
 
     async def async_step_inverter(
@@ -4686,23 +4855,94 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_tariff(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         options = dict(self.config_entry.options)
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_PRICE)
+        if not choices:
+            return self.async_abort(reason="no_profiles")
+
+        available_keys = {profile.key for profile in choices}
+        current_price = options.get(CONF_PRICE) or {}
+        current_key = current_price.get(CONF_PROFILE)
+        suggested_key = current_key
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = _flatten_sections(user_input)
-            errors = _tariff_errors(user_input)
+            selected_key = user_input.pop(CONF_PROFILE, None)
+            if selected_key not in available_keys:
+                errors["base"] = "price_profile_required"
+            else:
+                suggested_key = selected_key
+                errors = _tariff_errors(user_input)
             if not errors:
-                options["tariff"] = _collect_tariff(user_input)
-                options[CONF_PRICE_FORECAST] = _collect_price_forecast(user_input)
-                return self.async_create_entry(data=options)
+                self._price_profiles = profiles
+                self._price_key = selected_key
+                self._pending_tariff_input = user_input
+                return await self.async_step_price_options()
 
+        price_source = {
+            vol.Required(
+                CONF_PROFILE,
+                description={
+                    "suggested_value": (suggested_key if suggested_key in available_keys else None)
+                },
+            ): _profile_selector(choices, order=PRICE_PROFILE_ORDER)
+        }
+        uninstalled = _rank_profiles(
+            unavailable_profiles(self.hass, profiles, PROFILE_KIND_PRICE), PRICE_PROFILE_ORDER
+        )
         return self.async_show_form(
+            last_step=False,
             step_id="tariff",
             data_schema=vol.Schema(
-                tariff_schema(
-                    options.get("tariff", {}),
-                    advanced_open=bool(errors),
-                    forecast=options.get(CONF_PRICE_FORECAST),
-                )
+                {
+                    **price_source,
+                    **tariff_schema(
+                        options.get("tariff", {}),
+                        advanced_open=bool(errors),
+                        forecast=options.get(CONF_PRICE_FORECAST),
+                    ),
+                }
             ),
             errors=errors,
+            description_placeholders={
+                "docs": PRICE_DOCS_URL,
+                "uninstalled_profiles": "\n".join(
+                    f"- **{profile.name}**" for profile in uninstalled
+                ),
+            },
+        )
+
+    async def async_step_price_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        profile = self._price_profiles[self._price_key]
+        options = dict(self.config_entry.options)
+
+        if user_input is not None or not profile.options:
+            profile_options = _flatten_sections(user_input) if user_input is not None else {}
+            options[CONF_PRICE] = {
+                CONF_PROFILE: self._price_key,
+                CONF_PROFILE_OPTIONS: profile_options,
+            }
+            options["tariff"] = _collect_tariff(self._pending_tariff_input)
+            options[CONF_PRICE_FORECAST] = _collect_price_forecast(self._pending_tariff_input)
+            return self.async_create_entry(data=options)
+
+        stored_price = options.get(CONF_PRICE) or {}
+        stored_profile_options = (
+            stored_price.get(CONF_PROFILE_OPTIONS) or {}
+            if stored_price.get(CONF_PROFILE) == self._price_key
+            else {}
+        )
+        return self.async_show_form(
+            last_step=True,
+            step_id="price_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(stored_profile_options, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+            },
         )
