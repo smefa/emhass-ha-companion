@@ -2131,7 +2131,7 @@
         },
         "battery": {
           "title": "Batteri på den här växelriktaren",
-          "description": "Justeringarna nedan utgår från det första batteriets värden. Inställningar som EMHASS tillämpar på alla batterier samtidigt (nätladdning, exportregler, dynamiska gränser) finns kvar i det vanliga batteriformuläret.",
+          "description": "Ange det här batteriets kapacitet, effekt och sensorer. Justeringarna nedan utgår från det första batteriets värden. Inställningar som EMHASS tillämpar på alla batterier samtidigt (nätladdning, exportregler, dynamiska gränser) finns kvar i det vanliga batteriformuläret.",
           "data": {
             "capacity_wh": "Användbar kapacitet",
             "charge_power_max_w": "Maximal laddeffekt",
