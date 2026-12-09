@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
 import math
@@ -47,9 +48,13 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    INVERTER_PHASE_ALL,
     MODE_FORCE_CHARGE,
     MODE_FORCE_DISCHARGE,
     MODE_IDLE,
+    PHASE_GUARD_COMMAND_SETTLE_S,
+    PHASE_GUARD_COMMAND_TRUST_S,
+    PHASE_GUARD_FLEET_STALE_S,
     PHASE_GUARD_MAX_WRITE_INTERVAL_S,
     PHASE_GUARD_MIN_CHARGE_W,
     PHASE_GUARD_MIN_DISCHARGE_W,
@@ -185,6 +190,127 @@ def discharge_room_w(
     share_a = battery_w / (n * voltage_v)
     lowest_base_a = min(current - share_a for current in currents_a)
     return max(n * (limit_a + lowest_base_a) * voltage_v, 0.0)
+
+
+def placement_indices(phase: str | None, phase_count: int) -> tuple[int, ...] | None:
+    """The phases (0-based, L1 first) an inverter's AC side is wired to, or None.
+
+    ``all`` is a three-phase inverter sharing its power evenly; on a
+    single-phase connection it is simply the one phase. None for an unknown
+    placement or one the connection does not have (L2 on a single-phase fuse):
+    arbitration refuses rather than guesses where a battery's current goes.
+    """
+    if phase == INVERTER_PHASE_ALL:
+        return tuple(range(phase_count)) if phase_count in (1, 3) else None
+    if phase in ("l1", "l2", "l3"):
+        index = int(phase[1]) - 1
+        return (index,) if index < phase_count else None
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class FleetBattery:
+    """One battery's part in a fleet arbitration; watts, positive charging."""
+
+    key: str
+    phases: tuple[int, ...]
+    planned_w: float
+    measured_w: float
+
+
+def fleet_scales(
+    currents_a: Sequence[float],
+    limit_a: float,
+    voltage_v: float,
+    batteries: Sequence[FleetBattery],
+) -> tuple[float, float]:
+    """The fractions of the planned charging and discharging that fit the phases.
+
+    Each battery's measured power is taken back out of the phase it sits on,
+    its planned power added, and every phase must stay within +-``limit_a``:
+    the fuse does not care which way the current runs, and one inverter's
+    discharge lands on the same phase as another's charge. Charging is cut
+    first (``s_c``); discharging only as far as an exporting phase forces
+    (``s_d``). Linear in both, so each is a closed-form minimum over the
+    phases, settled by a few alternations since cutting one loosens the other.
+    A phase already over its limit with every charge at zero stays over: the
+    guard never invents a discharge on a fleet site.
+    """
+    count = len(currents_a)
+    base = list(currents_a)
+    charge = [0.0] * count
+    discharge = [0.0] * count
+    for battery in batteries:
+        share = 1.0 / (len(battery.phases) * voltage_v)
+        for phase in battery.phases:
+            base[phase] -= battery.measured_w * share
+            if battery.planned_w > 0:
+                charge[phase] += battery.planned_w * share
+            else:
+                discharge[phase] += battery.planned_w * share
+    s_c = s_d = 1.0
+    for _ in range(4):
+        s_c = min(
+            [1.0]
+            + [
+                (limit_a - (base[p] + s_d * discharge[p])) / charge[p]
+                for p in range(count)
+                if charge[p] > 0
+            ]
+        )
+        s_c = max(s_c, 0.0)
+        s_d = min(
+            [1.0]
+            + [
+                (base[p] + s_c * charge[p] + limit_a) / -discharge[p]
+                for p in range(count)
+                if discharge[p] < 0
+            ]
+        )
+        s_d = max(s_d, 0.0)
+    over = any(
+        base[p] + s_c * charge[p] + s_d * discharge[p] > limit_a + 1e-9 for p in range(count)
+    )
+    if over and s_c > 0:
+        # Cutting a discharge for an exporting phase can load another phase that
+        # carries a charge, and the alternation need not settle: the charge
+        # fraction that holds with no discharge always does.
+        s_d = 0.0
+        s_c = max(
+            min([1.0] + [(limit_a - base[p]) / charge[p] for p in range(count) if charge[p] > 0]),
+            0.0,
+        )
+    return s_c, s_d
+
+
+@dataclass(frozen=True, slots=True)
+class FleetSource:
+    """A battery's measured-power sensor on a multi-inverter site."""
+
+    key: str
+    entity: str | None
+    invert: bool = False
+
+
+@dataclass(slots=True)
+class FleetRequest:
+    """One battery asking the guard what it may be commanded to."""
+
+    key: str
+    phase: str | None
+    planned_w: float
+    """Positive charging, negative discharging, zero held."""
+
+
+@dataclass(slots=True)
+class FleetArbitration:
+    """What the phases let each requested battery do right now."""
+
+    allowed_w: dict[str, float] = field(default_factory=dict)
+    refused: dict[str, str] = field(default_factory=dict)
+    """Battery key -> why it cannot be arbitrated; it is not to be commanded."""
+
+    rules: list[str] = field(default_factory=list)
 
 
 def overload_level(worst_a: float, fuse_a: float) -> str:
@@ -348,12 +474,16 @@ class PhaseGuard:
         battery_enabled: bool = False,
         battery_power_entity: str | None = None,
         battery_power_invert: bool = False,
+        fleet_sources: Sequence[FleetSource] = (),
     ) -> None:
         self.hass = hass
         self.grid = grid
         self.battery_enabled = battery_enabled
         self.battery_power_entity = battery_power_entity
         self.battery_power_invert = battery_power_invert
+        # Per-battery sensors of a multi-inverter site; ``battery_w`` is then
+        # their sum, and a command is remembered per battery.
+        self.fleet_sources = {source.key: source for source in fleet_sources}
 
         self.currents_a: tuple[float, ...] | None = None
         self.headroom_w: float | None = None
@@ -363,6 +493,15 @@ class PhaseGuard:
         # Measured battery power, positive charging; None when there is a
         # battery but no usable reading of it.
         self.battery_w: float | None = None
+        # The executor's latest battery write (watts, positive charging) and
+        # when it went out; None when the inverter decides for itself. See
+        # note_command.
+        self._command_w: float | None = None
+        self._command_at: datetime | None = None
+        self._fleet_commands: dict[str, tuple[float, datetime]] = {}
+        # Fractions of a planned fleet charge / discharge that fitted, lowest
+        # over the release window, per battery (same release rule as _charge_window).
+        self._fleet_windows: dict[tuple[str, str], SlidingMin] = {}
         self.unreadable: list[str] = []
         self.overload = OVERLOAD_NONE
         # The voltage the latest reading was converted with, and whether it
@@ -407,6 +546,7 @@ class PhaseGuard:
         watched = [*self.grid.phase_entities]
         if self.battery_power_entity:
             watched.append(self.battery_power_entity)
+        watched.extend(source.entity for source in self.fleet_sources.values() if source.entity)
         self._unsubs.append(
             async_track_state_change_event(self.hass, watched, self._async_state_changed)
         )
@@ -432,6 +572,23 @@ class PhaseGuard:
                 self._listeners.remove(listener)
 
         return _remove
+
+    @callback
+    def note_command(self, power_w: float | None, at: datetime, key: str | None = None) -> None:
+        """Record a battery write: watts, positive charging, or None for no setpoint.
+
+        Only lets a reading taken before the battery could have followed count
+        as at least this much; see PHASE_GUARD_COMMAND_SETTLE_S. ``key`` names
+        the battery on a multi-inverter site.
+        """
+        if key is not None:
+            if power_w is None:
+                self._fleet_commands.pop(key, None)
+            else:
+                self._fleet_commands[key] = (power_w, at)
+            return
+        self._command_w = power_w
+        self._command_at = None if power_w is None else at
 
     @callback
     def _async_state_changed(self, _event: Event) -> None:
@@ -473,6 +630,7 @@ class PhaseGuard:
             self._room_skew.clear()
             self._room_since = None
             self._discharge_confirmed = False
+            self._fleet_windows.clear()
         else:
             if self._warned_unreadable:
                 _LOGGER.info("Phase readings are back; the phase guard is active again")
@@ -480,7 +638,7 @@ class PhaseGuard:
             limit_a = self.grid.phase_limit_a
             voltage = self.voltage_v
             self.currents_a = currents
-            self.battery_w = self._read_battery_w() if self.battery_enabled else 0.0
+            self.battery_w = self._read_total_battery_w(now) if self.battery_enabled else 0.0
             # Without a battery reading the headroom is only what fits on top
             # of whatever the battery is doing -- published, but never used to
             # clamp (charge_ready). The window is dropped rather than fed it.
@@ -566,14 +724,46 @@ class PhaseGuard:
         self.voltage_measured = volts is not None
         self.voltage_v = volts if volts is not None else self.grid.phase_voltage_v
 
-    def _read_battery_w(self) -> float | None:
+    def _read_total_battery_w(self, now: datetime) -> float | None:
+        if not self.fleet_sources:
+            return self._read_battery_w(now)
+        readings = [self._read_fleet_w(source, now) for source in self.fleet_sources.values()]
+        return None if any(value is None for value in readings) else sum(readings)
+
+    def _read_fleet_w(self, source: FleetSource, now: datetime) -> float | None:
+        """One fleet battery's measured power, positive charging; None when missing or stale."""
+        if not source.entity:
+            return None
+        state = self.hass.states.get(source.entity)
+        if (value := reading(state)) is None or state is None:
+            return None
+        if now - state.last_reported > timedelta(seconds=PHASE_GUARD_FLEET_STALE_S):
+            return None
+        unit = state.attributes.get("unit_of_measurement")
+        if unit not in _WATT_UNITS:
+            return None
+        watts = value * _WATT_UNITS[unit]
+        measured = watts if source.invert else -watts
+        command = self._fleet_commands.get(source.key)
+        if command is None:
+            return measured
+        command_w, command_at = command
+        if now - command_at > timedelta(seconds=PHASE_GUARD_COMMAND_TRUST_S):
+            return measured
+        if state.last_reported >= command_at + timedelta(seconds=PHASE_GUARD_COMMAND_SETTLE_S):
+            return measured
+        return max(measured, command_w)
+
+    def _read_battery_w(self, now: datetime) -> float | None:
         """The battery's measured power, positive charging, or None.
 
-        Measured only -- never the commanded setpoint, which the battery may
-        not be drawing (see clamp_blocker). Errs safe in both directions on a
-        DC-side sensor: a DC charge reads below its AC draw, and a DC
-        discharge above its AC output, so either way the house looks
-        slightly heavier than it is.
+        Measured, not the commanded setpoint, which the battery may not be
+        drawing (see clamp_blocker) -- with one exception: a reading the
+        battery sensor reported before it could reflect the latest write
+        counts as no lower than that write (see _with_command). Errs safe in
+        both directions on a DC-side sensor: a DC charge reads below its AC
+        draw, and a DC discharge above its AC output, so either way the house
+        looks slightly heavier than it is.
         """
         if not self.battery_power_entity:
             return None
@@ -586,7 +776,32 @@ class PhaseGuard:
         watts = value * _WATT_UNITS[unit]
         # EMHASS's convention is positive for discharge; the invert option is
         # for a sensor that is positive while charging.
-        return watts if self.battery_power_invert else -watts
+        measured = watts if self.battery_power_invert else -watts
+        return self._with_command(measured, state, now)
+
+    def _with_command(self, measured_w: float, state: State, now: datetime) -> float:
+        """Raise a stale battery reading to the command the battery was just given.
+
+        After a raise, the phase meter shows the new charge seconds before
+        the battery sensor's next poll does, and the gap reads as house load:
+        the guard would cut the raise it just made, release it a window
+        later, and cut it again. A reading reported before the write had
+        PHASE_GUARD_COMMAND_SETTLE_S to land is taken as no lower than the
+        command, for PHASE_GUARD_COMMAND_TRUST_S at most -- a battery that
+        does not follow (full, tapering) shows up on its next poll. Never
+        lower than measured: after a cut, a stale higher reading is what the
+        meter still carries until the battery has ramped down, and taking the
+        lower command early would make the house look heavier and cut again.
+        """
+        if self._command_w is None or self._command_at is None:
+            return measured_w
+        if now - self._command_at > timedelta(seconds=PHASE_GUARD_COMMAND_TRUST_S):
+            return measured_w
+        if state.last_reported >= self._command_at + timedelta(
+            seconds=PHASE_GUARD_COMMAND_SETTLE_S
+        ):
+            return measured_w
+        return max(measured_w, self._command_w)
 
     def _refresh_discharge_confirmation(self, now: datetime) -> None:
         settled = self._room_skew.value(now)
@@ -678,6 +893,89 @@ class PhaseGuard:
         value = self._limit_window.value(dt_util.utcnow())
         return None if value is None else round(value)
 
+    # -- fleet arbitration ----------------------------------------------------
+
+    def _phases_stale(self, now: datetime) -> bool:
+        limit = timedelta(seconds=PHASE_GUARD_FLEET_STALE_S)
+        for entity_id in self.grid.phase_entities:
+            state = self.hass.states.get(entity_id)
+            if state is None or now - state.last_reported > limit:
+                return True
+        return False
+
+    def arbitrate_fleet(
+        self, requests: Sequence[FleetRequest], now: datetime | None = None
+    ) -> FleetArbitration:
+        """What each requested battery may be commanded to without a phase passing its limit.
+
+        A battery that cannot be placed on the fuse or read right now is
+        refused, not passed through: a charge nobody can account for is
+        exactly what overloads a phase. The rest are arbitrated together, the
+        refused ones staying in the readings as the load they are. Charge and
+        discharge fractions are held at their lowest over the release window,
+        like the single-battery cap, so a heater cycling does not saw the
+        inverters up and down.
+        """
+        now = now or dt_util.utcnow()
+        result = FleetArbitration()
+        currents = self.currents_a
+        if currents is None:
+            reason = "phase readings unavailable"
+        elif self._phases_stale(now):
+            reason = "phase readings are stale"
+        else:
+            reason = None
+        if reason is not None:
+            self._fleet_windows.clear()
+            for request in requests:
+                result.refused[request.key] = reason
+            return result
+
+        batteries: list[FleetBattery] = []
+        for request in requests:
+            placement = placement_indices(request.phase, len(currents))
+            source = self.fleet_sources.get(request.key)
+            measured = self._read_fleet_w(source, now) if source else None
+            if placement is None:
+                result.refused[request.key] = "its inverter's phase placement is unknown"
+            elif measured is None:
+                result.refused[request.key] = "its power reading is unavailable or stale"
+            elif self._unsigned_phases and request.planned_w < 0:
+                result.refused[request.key] = (
+                    "phase readings do not report current direction; discharge refused"
+                )
+            else:
+                batteries.append(FleetBattery(request.key, placement, request.planned_w, measured))
+        if not batteries:
+            return result
+
+        s_c, s_d = fleet_scales(currents, self.grid.phase_limit_a, self.voltage_v, batteries)
+        for battery in batteries:
+            direction = "charge" if battery.planned_w > 0 else "discharge"
+            fraction = s_c if battery.planned_w > 0 else s_d
+            window = self._fleet_windows.setdefault(
+                (battery.key, direction), SlidingMin(timedelta(seconds=PHASE_GUARD_RELEASE_S))
+            )
+            window.add(now, fraction)
+            held = window.value(now)
+            fraction = fraction if held is None else min(fraction, held)
+            if battery.planned_w == 0:
+                result.allowed_w[battery.key] = 0.0
+                continue
+            allowed = battery.planned_w * fraction
+            floor = (
+                PHASE_GUARD_MIN_CHARGE_W if battery.planned_w > 0 else PHASE_GUARD_MIN_DISCHARGE_W
+            )
+            if fraction < 1.0 and abs(allowed) < floor:
+                allowed = 0.0
+            if abs(allowed - battery.planned_w) >= 1.0:
+                result.rules.append(
+                    f"phase guard: {battery.key} {direction} {abs(battery.planned_w):.0f}W"
+                    f"→{abs(allowed):.0f}W"
+                )
+            result.allowed_w[battery.key] = allowed
+        return result
+
     def as_attributes(self) -> dict[str, Any]:
         currents = self.currents_a
         cap = self.charge_cap_w
@@ -704,6 +1002,10 @@ __all__ = [
     "OVERLOAD_HEAVY",
     "OVERLOAD_LIGHT",
     "OVERLOAD_NONE",
+    "FleetArbitration",
+    "FleetBattery",
+    "FleetRequest",
+    "FleetSource",
     "PhaseGuard",
     "SlidingMax",
     "SlidingMin",
@@ -711,8 +1013,10 @@ __all__ = [
     "clamp_blocker",
     "clamp_charge",
     "discharge_room_w",
+    "fleet_scales",
     "overload_level",
     "phase_import_limit_w",
+    "placement_indices",
     "to_amps",
     "to_volts",
 ]

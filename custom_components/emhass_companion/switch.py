@@ -31,6 +31,12 @@ from .const import (
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime
 from .entity import EmhassEntity, EmhassLoadEntity
+from .fleet import (
+    PRIMARY_BATTERY_ID,
+    Battery,
+    build_topology_from_entry,
+    control_signature,
+)
 from .hot_water_plan import PeriodEnabled, async_setup_period_entities
 
 PARALLEL_UPDATES = 1
@@ -303,6 +309,18 @@ async def async_setup_entry(
     coordinator: EmhassCoordinator = entry.runtime_data.coordinator
     async_setup_period_entities(entry, async_add_entities, PeriodEnabled)
     async_add_entities([EmhassControlSwitch(coordinator)])
+    topology = build_topology_from_entry(entry)
+    if len(topology.inverters) > 1:
+        async_add_entities(
+            [
+                FleetArmedSwitch(coordinator),
+                *(
+                    FleetBatteryControlSwitch(coordinator, battery)
+                    for battery in topology.batteries
+                    if battery.id != PRIMARY_BATTERY_ID
+                ),
+            ]
+        )
 
     for load in entry.runtime_data.loads.all():
         async_add_entities(
@@ -379,6 +397,106 @@ class EmhassControlSwitch(EmhassEntity, SwitchEntity, RestoreEntity):
         # entity state, so the gate is never ambiguous while the entity is
         # still restoring.
         self.coordinator.control_enabled = self._is_on
+
+
+def _apply_soon(coordinator: EmhassCoordinator, name: str) -> None:
+    """Re-run the executor now, so a gate change acts at once rather than next tick."""
+    coordinator.config_entry.async_create_background_task(
+        coordinator.hass,
+        coordinator.config_entry.runtime_data.executor.async_apply(),
+        name,
+        eager_start=False,
+    )
+
+
+class FleetArmedSwitch(EmhassEntity, SwitchEntity, RestoreEntity):
+    """Explicit consent to command the batteries of a multi-inverter site.
+
+    The master control switch restores itself after a reload, which is right
+    for one inverter and wrong for a fleet whose batteries or actuators may have
+    changed in the meantime. Turning this on records a fingerprint of the
+    current topology and control profiles; fleet control is only allowed while
+    that fingerprint still matches, and the restored state is discarded when it
+    does not. Off by default.
+    """
+
+    _attr_translation_key = "fleet_armed"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: EmhassCoordinator) -> None:
+        super().__init__(coordinator, "fleet_armed")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if (
+            last is not None
+            and last.state == STATE_ON
+            and last.attributes.get("armed_signature") == self._current_signature()
+        ):
+            self.coordinator.fleet_armed_signature = self._current_signature()
+
+    def _current_signature(self) -> str:
+        return control_signature(build_topology_from_entry(self.coordinator.config_entry))
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.fleet_armed_signature == self._current_signature()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"armed_signature": self.coordinator.fleet_armed_signature}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.coordinator.fleet_armed_signature = self._current_signature()
+        self.async_write_ha_state()
+        _apply_soon(self.coordinator, "emhass_apply_fleet_arm")
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.coordinator.fleet_armed_signature = None
+        self.async_write_ha_state()
+        _apply_soon(self.coordinator, "emhass_apply_fleet_arm")
+
+
+class FleetBatteryControlSwitch(EmhassEntity, SwitchEntity, RestoreEntity):
+    """Whether one extra battery may be commanded. Off by default.
+
+    Battery 0 follows the master switch alone, as a single-battery site always
+    has; every battery added later needs its own consent, so growing a working
+    site never starts writing to the new inverter unseen.
+    """
+
+    _attr_translation_key = "fleet_battery_control"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: EmhassCoordinator, battery: Battery) -> None:
+        super().__init__(coordinator, f"{battery.id}_control")
+        self._battery_id = battery.id
+        self._attr_translation_placeholders = {"battery": battery.name or battery.id}
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self.coordinator.battery_control_enabled[self._battery_id] = last.state == STATE_ON
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.battery_control_enabled.get(self._battery_id, False)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"battery_id": self._battery_id}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._set(False)
+
+    def _set(self, value: bool) -> None:
+        self.coordinator.battery_control_enabled[self._battery_id] = value
+        self.async_write_ha_state()
+        _apply_soon(self.coordinator, "emhass_apply_battery_gate")
 
 
 class LoadSwitch(EmhassLoadEntity, SwitchEntity, RestoreEntity):
