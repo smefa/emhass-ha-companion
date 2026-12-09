@@ -281,18 +281,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     # resolved. Loaded (restoring yesterday's ledger and the meter baselines)
     # before it starts, so the first settle differences against the stored
     # readings rather than re-baselining and losing the restart's energy.
+    extra_batteries = _extra_batteries(entry)
+    storage_batteries = (
+        [
+            (
+                coordinator.config.soc_entity,
+                coordinator.config.battery.capacity_wh / 1000.0
+                if coordinator.config.battery.capacity_wh
+                else None,
+            )
+        ]
+        if coordinator.config.battery.enabled
+        else []
+    )
+    storage_batteries.extend(
+        (
+            battery.soc_entity,
+            battery.capacity_wh / 1000.0 if battery.capacity_wh > 0 else None,
+        )
+        for battery in extra_batteries
+    )
+    battery_enabled = coordinator.config.battery.enabled or bool(extra_batteries)
     tracker = SavingsTracker(
         hass,
         entry,
-        build_meters(coordinator.config, entry.options, _extra_batteries(entry)),
+        build_meters(coordinator.config, entry.options, extra_batteries),
         soc_entity=coordinator.config.soc_entity,
         capacity_kwh=(coordinator.config.battery.capacity_wh or 0.0) / 1000.0
         if coordinator.config.battery.enabled
         else None,
+        storage_batteries=storage_batteries,
         prices=build_prices_callable(coordinator),
-        plan_forecast=build_forecast_callable(coordinator),
+        plan_forecast=build_forecast_callable(coordinator, storage_batteries=storage_batteries),
         add_price_listener=coordinator.async_add_listener,
-        battery_enabled=coordinator.config.battery.enabled,
+        battery_enabled=battery_enabled,
     )
     await tracker.async_load()
 

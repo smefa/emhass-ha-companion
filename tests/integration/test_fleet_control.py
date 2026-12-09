@@ -1,6 +1,7 @@
 """Per-battery control of a multi-inverter site: gates, serial writes and restore."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -11,10 +12,12 @@ from custom_components.emhass_companion.api import EmhassClient
 from custom_components.emhass_companion.const import (
     DOMAIN,
     MODE_FORCE_CHARGE,
+    MODE_FORCE_DISCHARGE,
     MODE_IDLE,
     MODE_SELF_CONSUME,
 )
 from custom_components.emhass_companion.coordinator import EmhassData
+from custom_components.emhass_companion.executor import BatteryCommand, Decision
 from custom_components.emhass_companion.fleet import (
     Topology,
     control_signature,
@@ -332,6 +335,136 @@ async def test_lost_phase_readings_hand_every_battery_back(
     decision = await _apply(hass, entry, topology)
 
     assert {c.action for c in decision.batteries.values()} == {MODE_SELF_CONSUME}
+
+
+async def test_unsigned_phase_readings_refuse_fleet_discharge(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    topology = _phase_site(_controlled(_tester_topology()), phases=("l1", "l2"))
+    entry = await _setup(hass, monkeypatch, topology)
+    guard = _guard(hass, entry, topology, l1_w=300)
+    for entity_id in _PHASE_GRID.phase_entities:
+        hass.states.async_set(entity_id, "8", {"unit_of_measurement": "A"})
+    guard.async_update()
+
+    result = guard.arbitrate_fleet([FleetRequest("battery_0", "l1", -1000)])
+
+    assert "battery_0" in result.refused
+    assert "direction" in result.refused["battery_0"]
+
+
+async def test_small_fleet_discharge_cut_triggers_retarget(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    topology = _phase_site(_controlled(_tester_topology()), phases=("l1", "l2"))
+    entry = await _setup(hass, monkeypatch, topology)
+    guard = _guard(hass, entry, topology, l1_w=300)
+    entry.runtime_data.coordinator.control_enabled = True
+    monkeypatch.setattr(
+        guard,
+        "arbitrate_fleet",
+        lambda _requests: SimpleNamespace(refused={}, allowed_w={"battery_0": -295.0}),
+    )
+    executor = entry.runtime_data.executor
+    monkeypatch.setattr(executor, "_deadband_w", lambda: 100.0)
+    decision = Decision(
+        action=MODE_FORCE_DISCHARGE,
+        batteries={
+            "battery_0": BatteryCommand(
+                action=MODE_FORCE_DISCHARGE, power_w=300.0, planned_w=-300.0
+            ),
+            "battery_1": BatteryCommand(action=MODE_SELF_CONSUME),
+        },
+    )
+
+    assert executor._fleet_retarget_needed(decision, topology)
+
+
+async def test_refused_fleet_control_retries_handover_from_applied_discharge(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    topology = _phase_site(_controlled(_tester_topology()), phases=("l1", "l2"))
+    entry = await _setup(hass, monkeypatch, topology)
+    guard = _guard(hass, entry, topology, l1_w=300)
+    entry.runtime_data.coordinator.control_enabled = True
+    monkeypatch.setattr(
+        guard,
+        "arbitrate_fleet",
+        lambda _requests: SimpleNamespace(
+            rules=[], refused={"battery_0": "phase readings unavailable"}, allowed_w={}
+        ),
+    )
+    executor = entry.runtime_data.executor
+    inverter_id = topology.batteries[0].inverter_id
+    executor._last_applied[f"battery:{inverter_id}"] = SimpleNamespace(
+        action=MODE_FORCE_DISCHARGE, power_w=400.0
+    )
+    decision = Decision(
+        action=MODE_FORCE_DISCHARGE,
+        batteries={
+            "battery_0": BatteryCommand(
+                action=MODE_FORCE_DISCHARGE, power_w=300.0, planned_w=-300.0
+            ),
+            "battery_1": BatteryCommand(action=MODE_SELF_CONSUME),
+        },
+    )
+
+    executor._arbitrate_fleet_phases(decision, topology)
+
+    command = decision.batteries["battery_0"]
+    assert command.action == MODE_SELF_CONSUME
+    assert command.phase_cut_w >= 400.0
+    assert executor._fleet_retarget_needed(decision, topology)
+
+
+async def test_zero_watt_refusal_bypasses_interval_and_remains_retriable(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    topology = _phase_site(_controlled(_tester_topology()), phases=("l1", "l2"))
+    entry = await _setup(hass, monkeypatch, topology)
+    guard = _guard(hass, entry, topology, l1_w=300)
+    entry.runtime_data.coordinator.control_enabled = True
+    monkeypatch.setattr(
+        guard,
+        "arbitrate_fleet",
+        lambda _requests: SimpleNamespace(
+            rules=[], refused={"battery_0": "phase readings unavailable"}, allowed_w={}
+        ),
+    )
+    executor = entry.runtime_data.executor
+    inverter_id = topology.batteries[0].inverter_id
+    executor._last_applied[f"battery:{inverter_id}"] = SimpleNamespace(
+        action=MODE_IDLE, power_w=0.0
+    )
+    decision = Decision(
+        action=MODE_IDLE,
+        batteries={
+            "battery_0": BatteryCommand(action=MODE_IDLE),
+            "battery_1": BatteryCommand(action=MODE_SELF_CONSUME),
+        },
+    )
+    executor._arbitrate_fleet_phases(decision, topology)
+    command = decision.batteries["battery_0"]
+    assert command.safety_refusal
+    assert command.phase_cut_w == 0.0
+    assert executor._fleet_retarget_needed(decision, topology)
+
+    issued = {}
+    monkeypatch.setattr(executor, "_should_issue", lambda **kwargs: issued.update(kwargs) or False)
+    inverter = topology.inverter_by_id(inverter_id)
+    await executor._async_execute_fleet(
+        decision,
+        [
+            SimpleNamespace(
+                command=command,
+                inverter=inverter,
+                profile=None,
+                target=SimpleNamespace(options={}),
+            )
+        ],
+    )
+
+    assert issued["safety_cut"]
 
 
 async def test_a_stale_reading_between_serialized_writes_is_covered_by_the_command(

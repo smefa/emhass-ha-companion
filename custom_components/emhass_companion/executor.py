@@ -94,6 +94,8 @@ class BatteryCommand:
     phase_cut_w: float = 0.0
     """How much of ``planned_w`` the phase guard took away."""
 
+    safety_refusal: bool = False
+
     def as_attributes(self) -> dict[str, Any]:
         return {
             "action": self.action,
@@ -793,7 +795,7 @@ class Executor:
             for battery in topology.batteries
             if (command := decision.batteries.get(battery.id)) is not None
             and (inverter := topology.inverter_by_id(battery.inverter_id)) is not None
-            and (command.planned_w or command.phase_cut_w)
+            and (command.planned_w or command.phase_cut_w or command.safety_refusal)
         ]
         if not requests:
             return False
@@ -804,6 +806,15 @@ class Executor:
             if request.key in result.refused:
                 if command.action != MODE_SELF_CONSUME:
                     return True
+                battery = next(b for b in topology.batteries if b.id == request.key)
+                inverter = topology.inverter_by_id(battery.inverter_id)
+                last = (
+                    self._last_applied.get(FLEET_AXIS_PREFIX + inverter.id)
+                    if inverter is not None
+                    else None
+                )
+                if last is not None and last.action != MODE_SELF_CONSUME:
+                    return True
                 continue
             allowed = result.allowed_w.get(request.key, request.planned_w)
             current = {
@@ -811,7 +822,7 @@ class Executor:
                 MODE_FORCE_DISCHARGE: -command.power_w,
             }.get(command.action, 0.0)
             # A cut is never within the deadband: the phase is over its limit.
-            if abs(allowed - current) >= deadband or allowed < current - 1.0:
+            if abs(allowed - current) >= deadband or abs(allowed) < abs(current) - 1.0:
                 return True
         return False
 
@@ -1497,6 +1508,18 @@ class Executor:
                 decision.rules.append(
                     f"phase guard: {label}: {reason}; handed back to self-consumption"
                 )
+                inverter = topology.inverter_by_id(battery.inverter_id)
+                last = (
+                    self._last_applied.get(FLEET_AXIS_PREFIX + inverter.id)
+                    if inverter is not None
+                    else None
+                )
+                command.phase_cut_w = max(
+                    command.phase_cut_w,
+                    abs(command.planned_w),
+                    last.power_w if last is not None and last.action != MODE_SELF_CONSUME else 0.0,
+                )
+                command.safety_refusal = True
                 command.action, command.power_w = MODE_SELF_CONSUME, 0.0
                 command.reason = f"phase guard: {reason}; handed back to self-consumption"
             elif (allowed := result.allowed_w.get(battery.id)) is not None:
@@ -1549,7 +1572,7 @@ class Executor:
                 power_w=item.command.power_w,
                 profile=item.profile,
                 now=now,
-                safety_cut=item.command.phase_cut_w > 0,
+                safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
                 options=item.target.options,
             )
         ]
