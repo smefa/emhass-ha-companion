@@ -12,14 +12,19 @@ Needs EMHASS 0.19.0 or newer (the add-on is told to plan several batteries).
 **Settings → Devices & Services → EMHASS Companion → Configure → Advanced
 settings → Several batteries or inverters (beta)**.
 
-This only adds an **Add inverter (beta)** entry to the integration's **Add**
-menu. Turning it off again keeps the inverters you already added.
+This adds an **Add inverter (beta)** entry to the integration's **Add**
+menu, and gives your existing inverter a row of its own on the integration
+page (named after its inverter profile, or "Inverter 1"). Turning it off
+again keeps the inverters you already added.
 
 ## The first inverter
 
-The first inverter is the one you set up in the normal wizard, under
-**Battery**, **Inverter**, **Solar forecast** and **Inverter profile**. Leave
-those as they are.
+The first inverter is the one you set up in the normal wizard. Its row on the
+integration page opens the same **Battery**, **Inverter limits** and
+**Inverter profile** questions as **Configure**, plus **Name**, which only
+changes the label. They are the same settings either way, so use whichever you
+like. **Solar forecast** stays under **Configure**. Deleting the row loses
+nothing; **Add → Restore primary inverter** brings it back.
 
 ## Add another inverter
 
