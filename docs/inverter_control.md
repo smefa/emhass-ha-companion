@@ -119,6 +119,22 @@ nothing.
 To count one inverter's writes, trigger on the event with
 `event_data: {inverter_id: inverter_1}` and increment a `counter` helper.
 
+### Built-in write counters
+
+`sensor.*_battery_action` carries a `write_counts` attribute (also in the
+diagnostics download): per inverter, the tallies since Home Assistant started.
+
+| Counter | Meaning |
+| --- | --- |
+| `ok`, `failed` | Battery and curtailment writes that succeeded or failed. |
+| `restore_ok`, `restore_failed` | Hand-backs to the inverter's own control. |
+| `would_write` | Writes a cycle with the control switch **off** would have made. |
+
+`would_write` uses the same deadband, minimum interval and re-issue rules as a
+real write, so a dry run overnight shows how many register writes enabling
+control would cost. While the switch is off, `ok` and `failed` stay at 0. Counts
+are not kept across a restart.
+
 ## Entities
 
 | Entity | |

@@ -213,6 +213,7 @@ def _runtime_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> dict
             if entry.runtime_data.executor.last_decision
             else None
         ),
+        "write_counts": lambda: entry.runtime_data.executor.write_counts,
         "snow_cover": lambda: {
             **snow_cover.to_json(coordinator.snow_cover),
             "factor": snow_cover.factor(coordinator.snow_cover),

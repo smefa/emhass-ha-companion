@@ -1239,7 +1239,10 @@ class EmhassDecisionSensor(EmhassEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         executor = self.coordinator.config_entry.runtime_data.executor
         decision = executor.last_decision
-        attributes: dict[str, Any] = {"control_enabled": executor.control_enabled}
+        attributes: dict[str, Any] = {
+            "control_enabled": executor.control_enabled,
+            "write_counts": executor.write_counts,
+        }
         if decision is not None:
             attributes.update(decision.as_attributes())
         return attributes

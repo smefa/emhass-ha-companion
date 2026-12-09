@@ -266,6 +266,64 @@ class Executor:
         # lifetime as the matching entry in `_held`.
         self._fleet_owned: dict[str, _Owned] = {}
         self._fleet_prepared: set[str] = set()
+        # Per-inverter write tallies since startup (or `reset_write_counts`).
+        # `would_write` is what a gated (dry-run) cycle would have sent, judged
+        # by the same deadband and interval rules against `_dry_applied`, a
+        # shadow of `_last_applied` that never touches the real one.
+        self._write_counts: dict[str, dict[str, int]] = {}
+        self._write_counts_since = dt_util.utcnow()
+        self._dry_applied: dict[str, _Command] = {}
+
+    # -- write counters -------------------------------------------------------
+
+    def _count_write(self, inverter_id: str | None, key: str) -> None:
+        counts = self._write_counts.setdefault(inverter_id or PRIMARY_INVERTER_ID, {})
+        counts[key] = counts.get(key, 0) + 1
+
+    def reset_write_counts(self) -> None:
+        self._write_counts.clear()
+        self._dry_applied.clear()
+        self._write_counts_since = dt_util.utcnow()
+
+    @property
+    def write_counts(self) -> dict[str, Any]:
+        """Per-inverter write tallies, for the action sensor and diagnostics."""
+        return {
+            "since": self._write_counts_since.isoformat(),
+            "inverters": {
+                inverter_id: {
+                    key: counts.get(key, 0)
+                    for key in ("ok", "failed", "restore_ok", "restore_failed", "would_write")
+                }
+                for inverter_id, counts in sorted(self._write_counts.items())
+            },
+        }
+
+    def _note_would_write(
+        self,
+        *,
+        inverter_id: str,
+        axis: str,
+        action: str,
+        power_w: float,
+        profile: Profile | None,
+        options: Mapping[str, Any] | None,
+        now: datetime,
+        safety_cut: bool = False,
+    ) -> None:
+        """Count a write the gate held back, if it would have gone out."""
+        if self._should_issue(
+            axis=axis,
+            action=action,
+            power_w=power_w,
+            profile=profile,
+            now=now,
+            safety_cut=safety_cut,
+            options=options,
+            ledger=self._dry_applied,
+        ):
+            self._dry_applied[axis] = _Command(action, power_w, now)
+            self._count_write(inverter_id, "would_write")
 
     # -- gates ----------------------------------------------------------------
 
@@ -411,6 +469,9 @@ class Executor:
                 # Already holding _lock, so the unlocked body directly.
                 await self._async_restore("control switch turned off")
             decision.reason = f"{decision.reason} (control disabled, not applied)"
+            self._note_single_would_write(
+                decision, profile, resolved_action, battery_steps, curtail_action, curtail_steps
+            )
             # Nothing is being asked of any appliance while the gate is off, so
             # no run may go on being credited with commanded time. Left open,
             # a span would quietly run a request to completion during exactly
@@ -421,11 +482,38 @@ class Executor:
             _LOGGER.debug("Would apply %s: %s", decision.action, decision.reason)
             return decision
 
+        self._dry_applied.clear()
         await self._async_execute(
             decision, resolved_action, battery_steps, curtail_action, curtail_steps
         )
         self._record(decision)
         return decision
+
+    def _note_single_would_write(
+        self,
+        decision: Decision,
+        profile: Profile | None,
+        battery_action: str,
+        battery_steps: list[dict[str, Any]],
+        curtail_action: str,
+        curtail_steps: list[dict[str, Any]],
+    ) -> None:
+        options = self.coordinator.config.inverter.options
+        now = decision.at or dt_util.utcnow()
+        for axis, action, power_w, steps in (
+            (AXIS_BATTERY, battery_action, decision.power_w, battery_steps),
+            (AXIS_CURTAIL, curtail_action, decision.curtail_w, curtail_steps),
+        ):
+            if steps:
+                self._note_would_write(
+                    inverter_id=PRIMARY_INVERTER_ID,
+                    axis=axis,
+                    action=action,
+                    power_w=power_w,
+                    profile=profile,
+                    options=options,
+                    now=now,
+                )
 
     async def async_restore(self, reason: str) -> None:
         """Hand control of the battery, and any curtailment, back to the inverter.
@@ -1067,6 +1155,7 @@ class Executor:
         now: datetime,
         safety_cut: bool = False,
         options: Mapping[str, Any] | None = None,
+        ledger: dict[str, _Command] | None = None,
     ) -> bool:
         """Whether this command is worth sending, on one axis.
 
@@ -1090,7 +1179,7 @@ class Executor:
         never be suppressed by the battery's deadband, or vice versa.
         """
         control = profile.control_for(options) if profile is not None else {}
-        last = self._last_applied.get(axis)
+        last = (self._last_applied if ledger is None else ledger).get(axis)
 
         if last is None:
             return True
@@ -1257,6 +1346,10 @@ class Executor:
             wanted = inverter_id or PRIMARY_INVERTER_ID
             inverter = topology.inverter_by_id(wanted)
             inverter_id = wanted
+        self._count_write(
+            inverter.id if inverter else inverter_id,
+            ("restore_" if kind == "restore" else "") + ("ok" if ok else "failed"),
+        )
         self.hass.bus.async_fire(
             EVENT_INVERTER_WRITE,
             {
@@ -1441,10 +1534,23 @@ class Executor:
             decision.reason = f"{decision.reason} (control disabled, not applied)"
             for load in self.coordinator.loads.all():
                 load.observe_command(False, decision.at or dt_util.utcnow())
+            now = dt_util.utcnow()
+            for item in work:
+                self._note_would_write(
+                    inverter_id=item.inverter.id,
+                    axis=FLEET_AXIS_PREFIX + item.inverter.id,
+                    action=item.command.action,
+                    power_w=item.command.power_w,
+                    profile=item.profile,
+                    options=item.target.options,
+                    now=now,
+                    safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
+                )
             self._record(decision)
             _LOGGER.debug("Would apply fleet commands: %s", decision.reason)
             return decision
 
+        self._dry_applied.clear()
         await self._async_execute_fleet(decision, allowed)
         await self._async_apply_loads(decision)
         self._record(decision)
