@@ -7,7 +7,7 @@ YAML file of your own and it appears as a regular option next to the
 built-in ones.
 
 This page covers the fast path — a `template` source, hardcoded to your
-entity. It's the same mechanism the **Prices from an entity attribute** and
+entity. It's the same mechanism the **Entity attribute** and
 **Solar forecast from an entity attribute** built-ins use internally, just
 written out by hand instead of filled in through a form.
 
