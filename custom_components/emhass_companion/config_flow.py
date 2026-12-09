@@ -4255,22 +4255,42 @@ class EmhassCompanionOptionsFlow(_PrimaryInverterStepsMixin, OptionsFlowWithRelo
         self._pending_tariff_input: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        # While the first inverter has its own row, one entry points there
+        # instead of repeating its three questions here.
+        has_row = primary_inverter_subentry_id(self.config_entry) is not None
         return self.async_show_menu(
             step_id="init",
             menu_options=[
                 "load",
                 "pv",
-                "battery",
-                "inverter_settings",
+                *(["primary_inverter"] if has_row else ["battery", "inverter_settings"]),
                 "grid",
                 "tariff",
-                "inverter",
+                *([] if has_row else ["inverter"]),
                 "temperature",
                 "network",
                 "metering",
                 "compatibility",
                 "advanced",
             ],
+        )
+
+    async def async_step_primary_inverter(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Tell the user where the first inverter's settings went."""
+        if user_input is not None:
+            return await self.async_step_init()
+        row = primary_inverter_subentry_id(self.config_entry)
+        title = (
+            self.config_entry.subentries[row].title
+            if row is not None
+            else await async_primary_inverter_title(self.hass, self.config_entry.options)
+        )
+        return self.async_show_form(
+            step_id="primary_inverter",
+            data_schema=vol.Schema({}),
+            description_placeholders={"name": title},
         )
 
     async def async_step_advanced(

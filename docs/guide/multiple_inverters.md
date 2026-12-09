@@ -23,7 +23,9 @@ The first inverter is the one you set up in the normal wizard. Its row on the
 integration page opens the same **Battery**, **Inverter limits** and
 **Inverter profile** questions as **Configure**, plus **Name**, which only
 changes the label. They are the same settings either way, so use whichever you
-like. **Solar forecast** stays under **Configure**. Deleting the row loses
+like. On a multi-inverter install, **Configure** no longer lists these three
+questions; its **Primary inverter** entry points to the row instead.
+**Solar forecast** stays under **Configure**. Deleting the row loses
 nothing: it comes back the next time Home Assistant starts or the
 integration reloads, and **Add → Restore primary inverter** brings it back
 right away.

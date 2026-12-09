@@ -174,3 +174,34 @@ async def test_the_row_edits_the_same_options_as_the_configure_menu(hass: HomeAs
 async def test_the_default_title_drops_the_connection_part(hass: HomeAssistant) -> None:
     options = {"inverter": {"profile": "inverter/growatt_spa_modbus"}}
     assert await async_primary_inverter_title(hass, options) == "Growatt SPA 3000-6000TL-BL"
+
+
+async def test_the_configure_menu_points_at_the_row_only_while_it_exists(
+    hass: HomeAssistant,
+) -> None:
+    single = await _setup(hass, OPTIONS)
+    menu = await hass.config_entries.options.async_init(single.entry_id)
+    assert {"battery", "inverter_settings", "inverter"} <= set(menu["menu_options"])
+    assert "primary_inverter" not in menu["menu_options"]
+    hass.config_entries.options.async_abort(menu["flow_id"])
+
+
+async def test_a_multi_inverter_menu_swaps_three_entries_for_a_pointer(
+    hass: HomeAssistant,
+) -> None:
+    entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    assert menu["type"] == "menu"
+    assert "primary_inverter" in menu["menu_options"]
+    assert not {"battery", "inverter_settings", "inverter"} & set(menu["menu_options"])
+    assert {"load", "pv", "grid", "tariff", "advanced"} <= set(menu["menu_options"])
+
+    form = await hass.config_entries.options.async_configure(
+        menu["flow_id"], {"next_step_id": "primary_inverter"}
+    )
+    assert form["type"] == "form"
+    assert form["description_placeholders"] == {"name": "Inverter 1"}
+    back = await hass.config_entries.options.async_configure(form["flow_id"], {})
+    assert back["type"] == "menu"
+    hass.config_entries.options.async_abort(back["flow_id"])

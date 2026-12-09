@@ -482,6 +482,7 @@
           "pv": "Solar forecast",
           "battery": "Battery",
           "inverter_settings": "Inverter",
+          "primary_inverter": "Primary inverter",
           "grid": "Grid and schedule",
           "tariff": "Buy and sell prices",
           "inverter": "Inverter profile",
@@ -491,6 +492,10 @@
           "compatibility": "EMHASS entity names",
           "advanced": "Advanced settings"
         }
+      },
+      "primary_inverter": {
+        "title": "Primary inverter",
+        "description": "Battery, inverter limits and inverter profile are now set on the **{name}** row on the integration page, under Primary inverter. Open it and choose Configure."
       },
       "load": {
         "title": "House consumption",

@@ -17,7 +17,10 @@ from custom_components.emhass_companion.const import (
     DOMAIN,
     SUBENTRY_TYPE_INVERTER,
 )
-from custom_components.emhass_companion.fleet import build_topology_from_entry
+from custom_components.emhass_companion.fleet import (
+    build_topology_from_entry,
+    primary_inverter_subentry_id,
+)
 from custom_components.emhass_companion.models import LastRun
 
 OPTIONS = {
@@ -287,10 +290,17 @@ async def test_the_hybrid_toggle_is_hidden_with_more_than_one_inverter(
         entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
 
         async def shown_fields() -> set[str]:
-            result = await hass.config_entries.options.async_init(entry.entry_id)
-            result = await hass.config_entries.options.async_configure(
+            result = await hass.config_entries.subentries.async_init(
+                (entry.entry_id, "primary_inverter"),
+                context={
+                    "source": SOURCE_RECONFIGURE,
+                    "subentry_id": primary_inverter_subentry_id(entry),
+                },
+            )
+            result = await hass.config_entries.subentries.async_configure(
                 result["flow_id"], {"next_step_id": "inverter_settings"}
             )
+            hass.config_entries.subentries.async_abort(result["flow_id"])
             return {str(key) for key in result["data_schema"].schema}
 
         assert "hybrid_inverter" in await shown_fields()

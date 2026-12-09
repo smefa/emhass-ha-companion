@@ -482,6 +482,7 @@
           "pv": "Solprognos",
           "battery": "Batteri",
           "inverter_settings": "Växelriktare",
+          "primary_inverter": "Primär växelriktare",
           "grid": "Nät och schema",
           "tariff": "Köp- och säljpriser",
           "inverter": "Växelriktarprofil",
@@ -491,6 +492,10 @@
           "compatibility": "EMHASS entitetsnamn",
           "advanced": "Avancerade inställningar"
         }
+      },
+      "primary_inverter": {
+        "title": "Primär växelriktare",
+        "description": "Batteri, växelriktarens gränser och växelriktarprofil ställs nu in på raden **{name}** på integrationssidan, under Primär växelriktare. Öppna den och välj Konfigurera."
       },
       "load": {
         "title": "Husets förbrukning",
