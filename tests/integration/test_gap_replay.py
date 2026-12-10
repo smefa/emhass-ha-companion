@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State
 from homeassistant.util import dt as dt_util
@@ -290,6 +290,78 @@ async def test_soc_subscription_respects_battery_setting(hass, battery_enabled):
         tracker.async_start()
     entities = subscribe.call_args.args[1]
     assert ("sensor.old_soc" in entities) is battery_enabled
+    await tracker.async_shutdown()
+
+
+async def test_stored_energy_sums_all_fleet_batteries(hass):
+    entry = _entry(hass)
+    hass.states.async_set("sensor.primary_soc", "50")
+    hass.states.async_set("sensor.extra_soc", "25")
+    tracker = SavingsTracker(
+        hass,
+        entry,
+        MeterSpec(),
+        soc_entity="sensor.primary_soc",
+        capacity_kwh=10.0,
+        storage_batteries=(
+            ("sensor.primary_soc", 10.0),
+            ("sensor.extra_soc", 20.0),
+        ),
+        prices=lambda _now: _PRICES,
+        plan_forecast=lambda _now, _window: None,
+        add_price_listener=lambda _listener: lambda: None,
+        battery_enabled=True,
+    )
+
+    assert tracker._stored_kwh() == pytest.approx(10.0)
+    await tracker.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    ("book_kwh", "book_value", "book_value_start", "expected_carry"),
+    [(5.0, 10.0, 8.0, 2.0), (0.0, 0.0, 10.0, -10.0), (5.0, -5.0, 2.0, -7.0)],
+)
+async def test_fleet_storage_upgrade_rebases_legacy_inventory_without_extra_carry(
+    hass, book_kwh, book_value, book_value_start, expected_carry
+):
+    entry = _entry(hass)
+    hass.states.async_set("sensor.primary_soc", "50")
+    hass.states.async_set("sensor.extra_soc", "25")
+    tracker = SavingsTracker(
+        hass,
+        entry,
+        MeterSpec(),
+        soc_entity="sensor.primary_soc",
+        capacity_kwh=10.0,
+        storage_batteries=(
+            ("sensor.primary_soc", 10.0),
+            ("sensor.extra_soc", 20.0),
+        ),
+        prices=lambda _now: _PRICES,
+        plan_forecast=lambda _now, _window: None,
+        add_price_listener=lambda _listener: lambda: None,
+        battery_enabled=True,
+    )
+    ledger = Ledger(
+        day=dt_util.as_local(dt_util.utcnow()).date().isoformat(),
+        stored_start_kwh=5.0,
+        stored_now_kwh=5.0,
+        battery_book_kwh=book_kwh,
+        battery_book_value=book_value,
+        battery_book_value_start=book_value_start,
+    )
+    with patch.object(
+        tracker._store,
+        "async_load",
+        new=AsyncMock(return_value={"ledger": ledger.as_dict(), "meters": {}}),
+    ):
+        await tracker.async_load()
+
+    assert tracker.ledger.stored_start_kwh == pytest.approx(10.0)
+    assert tracker.ledger.stored_now_kwh == pytest.approx(10.0)
+    assert tracker.ledger.battery_book_kwh == pytest.approx(10.0)
+    assert tracker.ledger.storage_carry == pytest.approx(expected_carry)
+    assert tracker._data_to_save()["storage_scope_migration_pending"] is False
     await tracker.async_shutdown()
 
 

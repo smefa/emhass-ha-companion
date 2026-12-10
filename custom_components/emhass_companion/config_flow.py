@@ -13,9 +13,11 @@ from collections.abc import Mapping
 from itertools import pairwise
 import logging
 import math
+import re
 from typing import Any, Final
 
 from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -74,6 +76,11 @@ from .const import (
     CONF_EMHASS_STANDARD_NAMES,
     CONF_END_SOC_MODE,
     CONF_ENERGY_NEEDED,
+    CONF_FLEET_BATTERY,
+    CONF_FLEET_CONTROL,
+    CONF_FLEET_ENABLED,
+    CONF_FLEET_LIMITS,
+    CONF_FLEET_PV,
     CONF_FLOOR_AREA,
     CONF_GRID_EXPORT_ENERGY_ENTITY,
     CONF_GRID_EXPORT_LIMIT_ENTITY,
@@ -82,6 +89,8 @@ from .const import (
     CONF_GROUP_LOAD_IDS,
     CONF_GROUP_MAX_POWER,
     CONF_GROUP_MUTUAL_EXCLUSION,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
     CONF_HEATER_COP,
     CONF_HEATING_CURVE,
     CONF_HEATING_RATE,
@@ -96,6 +105,7 @@ from .const import (
     CONF_INVERTER_AC_OUTPUT_MAX,
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_PHASE,
     CONF_LATEST_END,
     CONF_LOAD,
     CONF_MAIN_FUSE_A,
@@ -157,10 +167,12 @@ from .const import (
     CONF_THERMAL_MODEL,
     CONF_TIME_STEP,
     CONF_URL,
+    CONF_USE_PRIMARY_PV,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     CONF_WINDOW_AREA,
     CONTROL_ENTITY_DOMAINS,
+    DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
@@ -185,6 +197,7 @@ from .const import (
     DEFAULT_PHASE_LIMIT_WINDOW_MIN,
     DEFAULT_PHASE_MARGIN_A,
     DEFAULT_PHASE_VOLTAGE_V,
+    DEFAULT_PRIMARY_INVERTER_TITLE,
     DEFAULT_SELF_CONSUME_THRESHOLD_W,
     DEFAULT_SOC_MAX,
     DEFAULT_SOC_MIN,
@@ -202,13 +215,16 @@ from .const import (
     DOMAIN,
     END_SOC_MODES,
     INVERTER_FALLBACK_PROFILE,
+    INVERTER_PHASES,
     ISSUES_URL,
     LOAD_PROFILE_CREATE_SENTINEL,
     LOAD_PROFILE_ORDER,
     LOAD_SUBENTRY_TYPES,
     MIN_EMHASS_VERSION,
+    MIN_EMHASS_VERSION_FLEET,
     NETWORK_TARIFF_DOCS_URL,
     PRICE_ADVANCED_PROFILES,
+    PRICE_DOCS_URL,
     PRICE_PROFILE_ORDER,
     PROFILE_KEY_LOAD_SENSOR,
     PROFILE_KIND_INVERTER,
@@ -222,14 +238,23 @@ from .const import (
     RECURRENCE_DAILY,
     RECURRENCE_SURPLUS,
     RECURRENCES,
+    SETUP_DOCS_URL,
     SUBENTRY_TYPE_DEFERRABLE,
+    SUBENTRY_TYPE_INVERTER,
     SUBENTRY_TYPE_LOAD_GROUP,
+    SUBENTRY_TYPE_PRIMARY_INVERTER,
     SUBENTRY_TYPE_THERMAL,
     TEMPERATURE_ADVANCED_PROFILES,
     TEMPERATURE_PROFILE_ORDER,
     THERMAL_MODEL_HEAT_PUMP_ROOM,
     THERMAL_MODEL_ROOM,
     THERMAL_MODEL_WATER_TANK,
+)
+from .fleet import (
+    PV_PROFILE_EMHASS_NATIVE,
+    PV_PROFILE_NONE,
+    primary_inverter_row_wanted,
+    primary_inverter_subentry_id,
 )
 from .forms import (
     flatten_picker as _flatten_picker,
@@ -268,6 +293,7 @@ from .profiles import (
     async_load_profiles,
     async_resolve_series,
     available_profiles,
+    unavailable_profiles,
 )
 from .tariff import MODE_LINEAR, MODE_PASSTHROUGH, MODE_TEMPLATE
 from .thermal import (
@@ -663,7 +689,11 @@ def _load_profile_selector(profiles: list[Profile]) -> selector.SelectSelector:
     )
 
 
-def _tariff_side_schema(prefix: str, defaults: dict[str, Any]) -> dict[Any, Any]:
+def _tariff_side_schema(
+    prefix: str,
+    defaults: dict[str, Any],
+    modes: tuple[str, ...] = (MODE_PASSTHROUGH, MODE_LINEAR),
+) -> dict[Any, Any]:
     # A 0 export multiplier zeroes out the entire sell-price series, silently
     # discarding solar export revenue from every optimisation rather than
     # producing an obviously-wrong result -- treated as "not set" instead of
@@ -674,14 +704,26 @@ def _tariff_side_schema(prefix: str, defaults: dict[str, Any]) -> dict[Any, Any]
     multiplier_default = defaults.get(CONF_MULTIPLIER, 1.0)
     if prefix == "sell":
         multiplier_default = multiplier_default or 1.0
+    adder_default = defaults.get(CONF_ADDER, 0.0)
+    mode_default = defaults.get(CONF_MODE, MODE_LINEAR)
+    # A sell price left at factor 1 and amount 0 is the market price itself,
+    # which the form calls "I get that price". A stored template is shown
+    # under Advanced, so the radio falls back to the linear choice.
+    if (
+        prefix == "sell"
+        and mode_default == MODE_LINEAR
+        and multiplier_default == 1.0
+        and not adder_default
+    ):
+        mode_default = MODE_PASSTHROUGH
+    if mode_default not in modes:
+        mode_default = MODE_LINEAR
     return {
-        vol.Required(
-            f"{prefix}_{CONF_MODE}", default=defaults.get(CONF_MODE, MODE_LINEAR)
-        ): selector.SelectSelector(
+        vol.Required(f"{prefix}_{CONF_MODE}", default=mode_default): selector.SelectSelector(
             selector.SelectSelectorConfig(
-                mode=selector.SelectSelectorMode.DROPDOWN,
-                translation_key="tariff_mode",
-                options=[MODE_LINEAR, MODE_PASSTHROUGH, MODE_TEMPLATE],
+                mode=selector.SelectSelectorMode.LIST,
+                translation_key=f"{prefix}_price_mode",
+                options=list(modes),
             )
         ),
         # "any" rather than a fixed step: NumberSelector rejects steps below
@@ -691,9 +733,7 @@ def _tariff_side_schema(prefix: str, defaults: dict[str, Any]) -> dict[Any, Any]
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(min=0, max=10, step="any", mode="box")
         ),
-        vol.Optional(
-            f"{prefix}_{CONF_ADDER}", default=defaults.get(CONF_ADDER, 0.0)
-        ): selector.NumberSelector(
+        vol.Optional(f"{prefix}_{CONF_ADDER}", default=adder_default): selector.NumberSelector(
             selector.NumberSelectorConfig(min=-100, max=100, step="any", mode="box")
         ),
         vol.Optional(
@@ -717,26 +757,43 @@ FORECAST_PROVIDER_FIELD: Final = "forecast_provider"
 FORECAST_API_KEY_FIELD: Final = "forecast_api_key"
 FORECAST_AREA_FIELD: Final = "forecast_area"
 
-TARIFF_ADVANCED_KEYS: Final = frozenset(
-    {f"{side}_{CONF_TEMPLATE}" for side in ("buy", "sell")}
-    | {FORECAST_PROVIDER_FIELD, FORECAST_API_KEY_FIELD, FORECAST_AREA_FIELD}
+TARIFF_ADVANCED_KEYS: Final = frozenset(f"{side}_{CONF_TEMPLATE}" for side in ("buy", "sell"))
+"""The two price formulas: blank unless the user writes their own."""
+
+PRICE_KIND_FIELD: Final = "price_kind"
+PRICE_KIND_FIXED: Final = "fixed"
+PRICE_KIND_INTEGRATION: Final = "integration"
+PRICE_FIXED_PROFILE: Final = "price/fixed"
+PRICE_INTEGRATION_ORDER: Final = (
+    "price/tibber",
+    "price/nordpool_core",
+    "price/nordpool_custom",
+    "price/entsoe",
+    "price/amberelectric",
+    "price/amber_express",
+    "price/generic_attribute",
 )
-"""The two price templates (blank unless a side is in Template mode) and the
-optional price-forecast key and area (blank turns the forecast fill off)."""
+"""The order the integrations are listed in; the fixed price is its own choice."""
 
 
-def tariff_schema(
-    tariff: dict[str, Any],
-    *,
-    advanced_open: bool = False,
-    sell_defaults: dict[str, Any] | None = None,
-    forecast: dict[str, Any] | None = None,
+def tariff_side_schema(
+    side: str, defaults: dict[str, Any], *, advanced_open: bool = False
 ) -> dict[Any, Any]:
-    """The buy and sell price form: methods and markups, templates under Advanced."""
+    """One side's price page: the choice and its numbers, the formula under Advanced."""
+    if defaults.get(CONF_MODE) != MODE_TEMPLATE and defaults.get(CONF_TEMPLATE):
+        defaults = {k: v for k, v in defaults.items() if k != CONF_TEMPLATE}
+    fields = _tariff_side_schema(side, defaults)
+    basic = {k: v for k, v in fields.items() if str(k) not in TARIFF_ADVANCED_KEYS}
+    advanced = {k: v for k, v in fields.items() if str(k) in TARIFF_ADVANCED_KEYS}
+    return _with_advanced(
+        basic, advanced, collapsed=not (advanced_open or bool(defaults.get(CONF_TEMPLATE)))
+    )
+
+
+def price_forecast_schema(forecast: dict[str, Any] | None = None) -> dict[Any, Any]:
+    """The optional price-forecast page."""
     forecast = forecast or {}
-    fields = {
-        **_tariff_side_schema("buy", tariff.get("buy", {})),
-        **_tariff_side_schema("sell", tariff.get("sell", sell_defaults or {})),
+    return {
         vol.Optional(
             FORECAST_PROVIDER_FIELD, default=forecast.get(CONF_PROVIDER) or PROVIDER_NONE
         ): selector.SelectSelector(
@@ -755,18 +812,24 @@ def tariff_schema(
             FORECAST_AREA_FIELD, default=forecast.get(CONF_AREA) or ""
         ): selector.TextSelector(),
     }
-    basic = {k: v for k, v in fields.items() if str(k) not in TARIFF_ADVANCED_KEYS}
-    advanced = {k: v for k, v in fields.items() if str(k) in TARIFF_ADVANCED_KEYS}
-    return _with_advanced(basic, advanced, collapsed=not advanced_open)
 
 
-def _tariff_errors(user_input: dict[str, Any]) -> dict[str, str]:
+IDENTITY_TARIFF: Final = {
+    side: {CONF_MODE: MODE_PASSTHROUGH, CONF_MULTIPLIER: 1.0, CONF_ADDER: 0.0}
+    for side in ("buy", "sell")
+}
+"""Prices used as they come: what a fixed price needs."""
+
+
+def _tariff_errors(
+    user_input: dict[str, Any], sides: tuple[str, ...] = ("buy", "sell")
+) -> dict[str, str]:
     """A side in Template mode needs its template.
 
     On "base": the template lives in the collapsed Advanced section, where a
     field-keyed error would not be seen.
     """
-    for side in ("buy", "sell"):
+    for side in sides:
         if user_input.get(f"{side}_{CONF_MODE}") == MODE_TEMPLATE and not user_input.get(
             f"{side}_{CONF_TEMPLATE}"
         ):
@@ -774,9 +837,16 @@ def _tariff_errors(user_input: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-def _collect_tariff(user_input: dict[str, Any]) -> dict[str, Any]:
+def _collect_tariff(
+    user_input: dict[str, Any], sides: tuple[str, ...] = ("buy", "sell")
+) -> dict[str, Any]:
     tariff: dict[str, Any] = {}
-    for side in ("buy", "sell"):
+    for side in sides:
+        mode = user_input[f"{side}_{CONF_MODE}"]
+        template = user_input.get(f"{side}_{CONF_TEMPLATE}")
+        # A formula under Advanced replaces the choice above it.
+        if template:
+            mode = MODE_TEMPLATE
         multiplier = user_input.get(f"{side}_{CONF_MULTIPLIER}", 1.0)
         # Export multiplier specifically: see the matching comment in
         # _tariff_side_schema. A blank submission already falls back to 1.0
@@ -784,16 +854,16 @@ def _collect_tariff(user_input: dict[str, Any]) -> dict[str, Any]:
         # the field, which the schema's `min=0` does not reject.
         if side == "sell" and not multiplier:
             multiplier = 1.0
-        tariff[side] = {
-            CONF_MODE: user_input[f"{side}_{CONF_MODE}"],
-            CONF_MULTIPLIER: multiplier,
-            CONF_ADDER: user_input.get(f"{side}_{CONF_ADDER}", 0.0),
-        }
+        adder = user_input.get(f"{side}_{CONF_ADDER}", 0.0)
+        if mode == MODE_PASSTHROUGH:
+            # The number fields are hidden values the user did not choose.
+            multiplier, adder = 1.0, 0.0
+        tariff[side] = {CONF_MODE: mode, CONF_MULTIPLIER: multiplier, CONF_ADDER: adder}
         # Omit rather than store None: an absent key falls back to "" the next
         # time this step loads (see the matching comment in
         # _tariff_side_schema); a stored None does not, because dict.get's
         # default only applies when the key itself is missing.
-        if template := user_input.get(f"{side}_{CONF_TEMPLATE}"):
+        if template:
             tariff[side][CONF_TEMPLATE] = template
     return tariff
 
@@ -853,7 +923,218 @@ def _grid_errors(user_input: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
+class _PriceFlowMixin:
+    """The buy and sell price pages, shared by first-run setup and the options flow.
+
+    Page 1 (`_async_price_source_page`, reached from each flow's own entry
+    step) picks a fixed price or an integration. Page 2 is the profile's own
+    options. A fixed price ends there; an integration continues to the buy
+    price, sell price and optional forecast pages. Nothing is stored until the
+    last page, and the stored options keep their existing shape.
+    """
+
+    # True when finishing the price pages also finishes the whole flow.
+    _PRICE_FLOW_ENDS = False
+
+    def _init_price_draft(self) -> None:
+        self._price_key: str = ""
+        self._price_profile_options: dict[str, Any] = {}
+        self._price_tariff: dict[str, Any] = {}
+        self._price_forecast: dict[str, Any] = {}
+
+    def _price_current(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def _price_profile_map(self) -> dict[str, Profile]:
+        raise NotImplementedError
+
+    async def _async_price_finish(self) -> ConfigFlowResult:
+        raise NotImplementedError
+
+    async def _async_price_source_page(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        profiles = self._price_profile_map()
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_PRICE)
+        if not choices:
+            # Should not happen: every kind ships an always-available profile.
+            return self.async_abort(reason="no_profiles")
+        integrations = _rank_profiles(
+            [profile for profile in choices if profile.key != PRICE_FIXED_PROFILE],
+            PRICE_INTEGRATION_ORDER,
+        )
+        has_fixed = len(integrations) != len(choices)
+
+        current_key = (self._price_current().get(CONF_PRICE) or {}).get(CONF_PROFILE)
+        suggested_kind = None
+        suggested_key = None
+        if current_key == PRICE_FIXED_PROFILE:
+            suggested_kind = PRICE_KIND_FIXED
+        elif current_key in {profile.key for profile in integrations}:
+            suggested_kind, suggested_key = PRICE_KIND_INTEGRATION, current_key
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            suggested_kind = user_input.get(PRICE_KIND_FIELD)
+            suggested_key = user_input.get(CONF_PROFILE)
+            if suggested_kind == PRICE_KIND_FIXED and has_fixed:
+                return await self._async_price_source_chosen(PRICE_FIXED_PROFILE)
+            if suggested_kind == PRICE_KIND_INTEGRATION and suggested_key in {
+                profile.key for profile in integrations
+            }:
+                return await self._async_price_source_chosen(suggested_key)
+            errors["base"] = "price_profile_required"
+
+        kinds = ([PRICE_KIND_FIXED] if has_fixed else []) + (
+            [PRICE_KIND_INTEGRATION] if integrations else []
+        )
+        schema: dict[Any, Any] = {
+            vol.Required(
+                PRICE_KIND_FIELD,
+                description={"suggested_value": suggested_kind},
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    mode=selector.SelectSelectorMode.LIST,
+                    translation_key="price_kind",
+                    options=kinds,
+                )
+            )
+        }
+        if integrations:
+            schema[vol.Optional(CONF_PROFILE, description={"suggested_value": suggested_key})] = (
+                selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        options=[
+                            selector.SelectOptionDict(
+                                value=profile.key, label=_profile_label(profile)
+                            )
+                            for profile in integrations
+                        ],
+                    )
+                )
+            )
+        uninstalled = _rank_profiles(
+            unavailable_profiles(self.hass, profiles, PROFILE_KIND_PRICE),
+            PRICE_INTEGRATION_ORDER,
+        )
+        return self.async_show_form(
+            last_step=False,
+            step_id=step_id,
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders={
+                "docs": PRICE_DOCS_URL,
+                "uninstalled_profiles": (
+                    "\n\n**Not installed yet**\n"
+                    + "\n".join(f"- **{profile.name}**" for profile in uninstalled)
+                    if uninstalled
+                    else ""
+                ),
+            },
+        )
+
+    async def _async_price_source_chosen(self, key: str) -> ConfigFlowResult:
+        if key != self._price_key:
+            self._init_price_draft()
+            self._price_key = key
+        return await self.async_step_price_options()
+
+    async def async_step_price_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        profile = self._price_profile_map()[self._price_key]
+        fixed = self._price_key == PRICE_FIXED_PROFILE
+
+        if user_input is not None or not profile.options:
+            self._price_profile_options = (
+                _flatten_sections(user_input) if user_input is not None else {}
+            )
+            if fixed:
+                self._price_tariff = {side: dict(rule) for side, rule in IDENTITY_TARIFF.items()}
+                self._price_forecast = {}
+                return await self._async_price_finish()
+            return await self.async_step_buy_price()
+
+        stored_price = self._price_current().get(CONF_PRICE) or {}
+        stored_profile_options = (
+            stored_price.get(CONF_PROFILE_OPTIONS) or {}
+            if stored_price.get(CONF_PROFILE) == self._price_key
+            else {}
+        )
+        return self.async_show_form(
+            last_step=fixed and self._PRICE_FLOW_ENDS,
+            step_id="price_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(stored_profile_options, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+                "heading": "Your fixed price" if fixed else f"Connect to {profile.name}",
+                "lead": "**What do you pay per kWh?**\n\n" if fixed else "",
+            },
+        )
+
+    async def async_step_buy_price(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self._async_price_side_page("buy", user_input)
+
+    async def async_step_sell_price(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self._async_price_side_page("sell", user_input)
+
+    async def _async_price_side_page(
+        self, side: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        defaults = (
+            self._price_tariff.get(side)
+            or (self._price_current().get("tariff") or {}).get(side)
+            or {}
+        )
+        if user_input is not None:
+            flat = _flatten_sections(user_input)
+            errors = _tariff_errors(flat, (side,))
+            if not errors:
+                self._price_tariff.update(_collect_tariff(flat, (side,)))
+                if side == "buy":
+                    return await self.async_step_sell_price()
+                return await self.async_step_price_forecast()
+            defaults = {
+                key: flat[f"{side}_{key}"]
+                for key in (CONF_MODE, CONF_MULTIPLIER, CONF_ADDER, CONF_TEMPLATE)
+                if f"{side}_{key}" in flat
+            }
+        return self.async_show_form(
+            last_step=False,
+            step_id=f"{side}_price",
+            data_schema=vol.Schema(tariff_side_schema(side, defaults, advanced_open=bool(errors))),
+            errors=errors,
+            description_placeholders={
+                "integration": self._price_profile_map()[self._price_key].name,
+                "docs_url": SETUP_DOCS_URL,
+            },
+        )
+
+    async def async_step_price_forecast(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            self._price_forecast = _collect_price_forecast(user_input)
+            return await self._async_price_finish()
+        forecast = self._price_forecast or self._price_current().get(CONF_PRICE_FORECAST)
+        return self.async_show_form(
+            last_step=self._PRICE_FLOW_ENDS,
+            step_id="price_forecast",
+            data_schema=vol.Schema(price_forecast_schema(forecast)),
+        )
+
+
+class EmhassCompanionConfigFlow(_PriceFlowMixin, ConfigFlow, domain=DOMAIN):
     """Guided setup."""
 
     VERSION = 1
@@ -863,6 +1144,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data: dict[str, Any] = {}
         self._options: dict[str, Any] = {}
         self._profiles: dict[str, Profile] = {}
+        self._init_price_draft()
 
     # -- connection -----------------------------------------------------------
 
@@ -994,33 +1276,22 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
     # -- price ----------------------------------------------------------------
 
     async def async_step_price(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return await self._async_profile_step(PROFILE_KIND_PRICE, CONF_PRICE, "price", user_input)
+        return await self._async_price_source_page("price", user_input)
 
-    async def async_step_price_options(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        return await self._async_profile_options_step(CONF_PRICE, "price_options", user_input)
+    def _price_current(self) -> dict[str, Any]:
+        return self._options
 
-    async def async_step_tariff(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            errors = _tariff_errors(user_input)
-            if not errors:
-                self._options["tariff"] = _collect_tariff(user_input)
-                self._options[CONF_PRICE_FORECAST] = _collect_price_forecast(user_input)
-                return await self.async_step_pv()
+    def _price_profile_map(self) -> dict[str, Profile]:
+        return self._profiles
 
-        return self.async_show_form(
-            last_step=False,
-            step_id="tariff",
-            data_schema=vol.Schema(
-                tariff_schema(
-                    {}, advanced_open=bool(errors), sell_defaults={CONF_MODE: MODE_LINEAR}
-                )
-            ),
-            errors=errors,
-        )
+    async def _async_price_finish(self) -> ConfigFlowResult:
+        self._options[CONF_PRICE] = {
+            CONF_PROFILE: self._price_key,
+            CONF_PROFILE_OPTIONS: self._price_profile_options,
+        }
+        self._options["tariff"] = self._price_tariff
+        self._options[CONF_PRICE_FORECAST] = self._price_forecast
+        return await self.async_step_pv()
 
     # -- solar ----------------------------------------------------------------
 
@@ -1353,6 +1624,11 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
 
         order = _PROFILE_ORDER_BY_KIND.get(kind, ())
         ranked = _rank_profiles(_profiles_shown_first(kind, choices), order)
+        description_placeholders = {
+            "profiles": "\n".join(
+                f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
+            )
+        }
         return self.async_show_form(
             last_step=False,
             step_id=step_id,
@@ -1360,11 +1636,7 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
                 _profile_picker_schema(kind, choices, advanced_open=bool(errors))
             ),
             errors=errors,
-            description_placeholders={
-                "profiles": "\n".join(
-                    f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
-                )
-            },
+            description_placeholders=description_placeholders,
         )
 
     async def _async_profile_options_step(
@@ -1372,7 +1644,6 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         profile = self._profiles[self._options[option_key][CONF_PROFILE]]
         next_step = {
-            CONF_PRICE: self.async_step_tariff,
             CONF_PV: self.async_step_load,
             CONF_LOAD: self.async_step_battery,
         }[option_key]
@@ -1413,11 +1684,24 @@ class EmhassCompanionConfigFlow(ConfigFlow, domain=DOMAIN):
         setting can offer. Thermal loads are a type of their own so the UI
         offers "Add thermal load" as its own button, with its own questions.
         """
-        return {
+        types: dict[str, type[ConfigSubentryFlow]] = {
             SUBENTRY_TYPE_DEFERRABLE: DeferrableLoadSubentryFlow,
             SUBENTRY_TYPE_THERMAL: ThermalLoadSubentryFlow,
             SUBENTRY_TYPE_LOAD_GROUP: LoadGroupSubentryFlow,
         }
+        # The multi-battery beta: hidden until switched on under Advanced, and
+        # still offered while any Inverter subentry exists so one can be edited
+        # or removed after the toggle goes off again.
+        if config_entry.options.get(CONF_FLEET_ENABLED) or any(
+            subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+            for subentry in config_entry.subentries.values()
+        ):
+            types[SUBENTRY_TYPE_INVERTER] = InverterSubentryFlow
+        # The first inverter's row, offered while it exists (so it can be
+        # edited) or should exist (so a deleted one can be brought back).
+        if primary_inverter_subentry_id(config_entry) or primary_inverter_row_wanted(config_entry):
+            types[SUBENTRY_TYPE_PRIMARY_INVERTER] = PrimaryInverterSubentryFlow
+        return types
 
 
 def _optional_blank(key: str, defaults: dict[str, Any]) -> vol.Optional:
@@ -2694,6 +2978,418 @@ class LoadGroupSubentryFlow(ConfigSubentryFlow):
         )
 
 
+# -- multi-battery / multi-inverter beta ---------------------------------------
+
+FLEET_BATTERY_BASIC_KEYS: Final = (
+    "capacity_wh",
+    "charge_power_max_w",
+    "discharge_power_max_w",
+    CONF_SOC_ENTITY,
+    CONF_BATTERY_POWER_ENTITY,
+    CONF_BATTERY_POWER_INVERT,
+)
+FLEET_BATTERY_ADVANCED_KEYS: Final = (
+    "soc_min",
+    "soc_max",
+    "soc_target",
+    CONF_CHARGE_EFFICIENCY,
+    CONF_DISCHARGE_EFFICIENCY,
+    CONF_WEIGHT_BATTERY_DISCHARGE,
+    CONF_WEIGHT_BATTERY_CHARGE,
+    CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
+    CONF_BATTERY_SOC_SURPLUS_COST,
+    CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
+    CONF_BATTERY_SOC_DEFICIT_COST,
+    CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
+    CONF_BATTERY_STRESS_COST,
+)
+"""The per-battery fields of an Inverter subentry.
+
+Everything EMHASS applies to *every* battery (grid-charge and export rules,
+priority, dynamic limits, stress segments) is deliberately absent: it is set once
+on the Battery form and cannot differ per battery."""
+
+FLEET_LIMIT_BASIC_KEYS: Final = (
+    CONF_INVERTER_AC_OUTPUT_MAX,
+    CONF_INVERTER_AC_INPUT_MAX,
+    CONF_INVERTER_PHASE,
+)
+FLEET_LIMIT_ADVANCED_KEYS: Final = (CONF_INVERTER_EFFICIENCY_DC_AC, CONF_INVERTER_EFFICIENCY_AC_DC)
+
+
+def fleet_kind_schema(defaults: dict[str, Any], *, pv0_available: bool) -> dict[Any, Any]:
+    """What is behind this inverter: a battery, solar, or both."""
+    schema: dict[Any, Any] = {
+        vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "")): vol.All(
+            selector.TextSelector(), vol.Length(min=1)
+        ),
+        vol.Required(
+            CONF_HAS_BATTERY, default=defaults.get(CONF_HAS_BATTERY, True)
+        ): selector.BooleanSelector(),
+        vol.Required(
+            CONF_HAS_SOLAR, default=defaults.get(CONF_HAS_SOLAR, False)
+        ): selector.BooleanSelector(),
+    }
+    if pv0_available:
+        schema[
+            vol.Required(CONF_USE_PRIMARY_PV, default=defaults.get(CONF_USE_PRIMARY_PV, False))
+        ] = selector.BooleanSelector()
+    return schema
+
+
+def fleet_battery_schema(
+    defaults: dict[str, Any], *, advanced_open: bool = False
+) -> dict[Any, Any]:
+    """The battery behind an inverter: the Battery form without the plant-wide settings."""
+    fields = _battery_fields(defaults)
+    basic = {k: v for k, v in fields.items() if str(k) in FLEET_BATTERY_BASIC_KEYS}
+    advanced = {k: v for k, v in fields.items() if str(k) in FLEET_BATTERY_ADVANCED_KEYS}
+    return _with_advanced(basic, advanced, collapsed=not advanced_open)
+
+
+def fleet_limits_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dict[Any, Any]:
+    """The inverter's own limits and losses; the hybrid toggle does not exist here."""
+    fields = _inverter_fields(defaults)
+    basic = {k: v for k, v in fields.items() if str(k) in FLEET_LIMIT_BASIC_KEYS}
+    advanced = {k: v for k, v in fields.items() if str(k) in FLEET_LIMIT_ADVANCED_KEYS}
+    return _with_advanced(basic, advanced, collapsed=not advanced_open)
+
+
+def _fleet_battery_storage(user_input: dict[str, Any]) -> dict[str, Any]:
+    """A submitted per-battery form as stored: percent to fractions, entities kept."""
+    storage = _battery_storage_from_input(user_input)
+    for key in (CONF_SOC_ENTITY, CONF_BATTERY_POWER_ENTITY):
+        if user_input.get(key):
+            storage[key] = user_input[key]
+    if user_input.get(CONF_BATTERY_POWER_ENTITY):
+        storage[CONF_BATTERY_POWER_INVERT] = bool(user_input.get(CONF_BATTERY_POWER_INVERT))
+    return storage
+
+
+def fleet_hybrid_hidden(entry: ConfigEntry) -> bool:
+    """Whether the hybrid toggle is meaningless: EMHASS ignores it above one inverter."""
+    from .fleet import build_topology_from_entry
+
+    return len(build_topology_from_entry(entry).inverters) > 1
+
+
+class InverterSubentryFlow(ConfigSubentryFlow):
+    """Add or reconfigure one extra inverter and what hangs off it.
+
+    Two questions decide the rest: is there a battery here, is there solar here.
+    The inverter's role (hybrid, AC-coupled, solar-only) follows from the answers
+    and EMHASS's index lists are derived from creation order, so nothing here
+    asks for an index or a type.
+    """
+
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+        self._pv_key: str = ""
+        self._pv_profiles: dict[str, Profile] = {}
+        self._control_key: str = ""
+        self._control_profiles: dict[str, Profile] = {}
+
+    @property
+    def _stored(self) -> dict[str, Any]:
+        if self.source == SOURCE_RECONFIGURE:
+            return dict(self._get_reconfigure_subentry().data)
+        return {}
+
+    def _backend_version(self) -> str | None:
+        entry = self._get_entry()
+        runtime = getattr(entry, "runtime_data", None)
+        coordinator = getattr(runtime, "coordinator", None)
+        version = getattr(coordinator, "backend_version", None)
+        return version or entry.data.get("emhass_version")
+
+    def _pv0_available(self) -> bool:
+        """The existing solar array, unless another inverter already took it over."""
+        from .fleet import ForecastSource
+
+        entry = self._get_entry()
+        if not ForecastSource.from_dict(entry.options.get(CONF_PV)):
+            return False
+        own = (
+            self._get_reconfigure_subentry().subentry_id
+            if self.source == SOURCE_RECONFIGURE
+            else None
+        )
+        return not any(
+            subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+            and subentry.subentry_id != own
+            and subentry.data.get(CONF_USE_PRIMARY_PV)
+            for subentry in entry.subentries.values()
+        )
+
+    def _battery_defaults(self) -> dict[str, Any]:
+        """Stored values, else battery 0's tuning (never its capacity, power or sensors)."""
+        stored = self._stored.get(CONF_FLEET_BATTERY)
+        if isinstance(stored, dict):
+            return dict(stored)
+        primary = self._get_entry().options.get("battery") or {}
+        return {
+            key: primary[key]
+            for key in FLEET_BATTERY_ADVANCED_KEYS
+            if key in primary and key != CONF_BATTERY_SOC_FINAL_REWARD_FACTOR
+        }
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        version = self._backend_version()
+        if version and not version_at_least(version, MIN_EMHASS_VERSION_FLEET):
+            return self.async_abort(
+                reason="emhass_too_old",
+                description_placeholders={"min_version": MIN_EMHASS_VERSION_FLEET},
+            )
+
+        if (
+            self.source != SOURCE_RECONFIGURE
+            and (self._get_entry().options.get(CONF_PV) or {}).get(CONF_PROFILE)
+            == PV_PROFILE_EMHASS_NATIVE
+        ):
+            return self.async_abort(reason="primary_pv_native")
+
+        pv0 = self._pv0_available()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            solar = bool(user_input.get(CONF_HAS_SOLAR)) or bool(
+                user_input.get(CONF_USE_PRIMARY_PV)
+            )
+            if not user_input.get(CONF_HAS_BATTERY) and not solar:
+                errors["base"] = "nothing_attached"
+            else:
+                self._data = {
+                    CONF_NAME: user_input[CONF_NAME].strip(),
+                    CONF_HAS_BATTERY: bool(user_input.get(CONF_HAS_BATTERY)),
+                    CONF_HAS_SOLAR: solar,
+                    CONF_USE_PRIMARY_PV: bool(user_input.get(CONF_USE_PRIMARY_PV)) and pv0,
+                }
+                return await self._async_next("kind")
+
+        return self.async_show_form(
+            last_step=False,
+            step_id="user",
+            data_schema=vol.Schema(
+                fleet_kind_schema(
+                    user_input or self._stored or {CONF_HAS_BATTERY: True}, pv0_available=pv0
+                )
+            ),
+            errors=errors,
+            description_placeholders={"min_version": MIN_EMHASS_VERSION_FLEET},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self.async_step_user(user_input)
+
+    async def _async_next(self, after: str) -> SubentryFlowResult:
+        """Skip the steps this inverter's answers make irrelevant."""
+        if after == "kind" and self._data[CONF_HAS_BATTERY]:
+            return await self.async_step_battery()
+        if after in ("kind", "battery") and (
+            self._data[CONF_HAS_SOLAR] and not self._data[CONF_USE_PRIMARY_PV]
+        ):
+            return await self.async_step_solar()
+        if self._data[CONF_HAS_BATTERY]:
+            return await self.async_step_control()
+        return await self.async_step_limits()
+
+    async def async_step_control(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """How this inverter's battery is commanded; blank keeps it advisory only."""
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
+        stored = self._stored.get(CONF_FLEET_CONTROL) or {}
+
+        if user_input is not None:
+            key = user_input.get(CONF_PROFILE)
+            self._data.pop(CONF_FLEET_CONTROL, None)
+            if key and key != PROFILE_NONE and key in profiles:
+                self._control_key = key
+                self._control_profiles = profiles
+                return await self.async_step_control_options()
+            return await self.async_step_limits()
+
+        return self.async_show_form(
+            last_step=False,
+            step_id="control",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Optional(CONF_PROFILE): _inverter_profile_selector(choices)}),
+                {CONF_PROFILE: stored.get(CONF_PROFILE)},
+            ),
+            description_placeholders={"issues": ISSUES_URL},
+        )
+
+    async def async_step_control_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        profile = self._control_profiles[self._control_key]
+        if user_input is not None or not profile.options:
+            self._data[CONF_FLEET_CONTROL] = {
+                CONF_PROFILE: self._control_key,
+                CONF_PROFILE_OPTIONS: _flatten_sections(user_input) if user_input else {},
+            }
+            return await self.async_step_limits()
+
+        stored = self._stored.get(CONF_FLEET_CONTROL) or {}
+        suggested = (
+            stored.get(CONF_PROFILE_OPTIONS) or {}
+            if stored.get(CONF_PROFILE) == self._control_key
+            else _suggested_entities(self.hass, profile)
+        )
+        return self.async_show_form(
+            last_step=False,
+            step_id="control_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(suggested, profile.advanced_keys),
+            ),
+            description_placeholders={"profile": profile.name, "notes": _profile_notes(profile)},
+        )
+
+    async def async_step_battery(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            flat = _flatten_sections(user_input)
+            if (flat.get("capacity_wh") or 0) <= 0:
+                errors["capacity_wh"] = "capacity_required"
+            elif (flat.get("charge_power_max_w") or 0) <= 0 or (
+                flat.get("discharge_power_max_w") or 0
+            ) <= 0:
+                errors["base"] = "battery_power_required"
+            elif flat.get("soc_min", 0) > flat.get("soc_max", 100) or not (
+                flat.get("soc_min", 0) <= flat.get("soc_target", 100) <= flat.get("soc_max", 100)
+            ):
+                errors["base"] = "soc_range_invalid"
+            if not errors:
+                self._data[CONF_FLEET_BATTERY] = _fleet_battery_storage(flat)
+                return await self._async_next("battery")
+            defaults = {**_battery_form_defaults(flat)}
+        else:
+            defaults = self._battery_defaults()
+        return self.async_show_form(
+            last_step=False,
+            step_id="battery",
+            data_schema=vol.Schema(fleet_battery_schema(defaults, advanced_open=bool(errors))),
+            errors=errors,
+        )
+
+    async def async_step_solar(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = [
+            profile
+            for profile in available_profiles(self.hass, profiles, PROFILE_KIND_PV)
+            if profile.key not in (PV_PROFILE_NONE, PV_PROFILE_EMHASS_NATIVE)
+        ]
+        if not choices:
+            return self.async_abort(reason="no_profiles")
+
+        stored = self._stored.get(CONF_FLEET_PV) or {}
+        current = stored.get(CONF_PROFILE)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _flatten_picker(user_input, current)
+            if CONF_PROFILE in user_input:
+                self._pv_key = user_input[CONF_PROFILE]
+                self._pv_profiles = {profile.key: profile for profile in choices}
+                return await self.async_step_solar_options()
+            errors["base"] = "profile_required"
+
+        ranked = _rank_profiles(_profiles_shown_first(PROFILE_KIND_PV, choices), PV_PROFILE_ORDER)
+        return self.async_show_form(
+            last_step=False,
+            step_id="solar",
+            data_schema=vol.Schema(
+                _profile_picker_schema(
+                    PROFILE_KIND_PV, choices, current=current, advanced_open=bool(errors)
+                )
+            ),
+            errors=errors,
+            description_placeholders={
+                "profiles": "\n".join(
+                    f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
+                )
+            },
+        )
+
+    async def async_step_solar_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        profile = self._pv_profiles[self._pv_key]
+        if user_input is not None or not profile.options:
+            self._data[CONF_FLEET_PV] = {
+                CONF_PROFILE: self._pv_key,
+                CONF_PROFILE_OPTIONS: _flatten_sections(user_input) if user_input else {},
+            }
+            return await self._async_next("solar")
+
+        stored = self._stored.get(CONF_FLEET_PV) or {}
+        suggested = stored.get(CONF_PROFILE_OPTIONS) or {}
+        if stored.get(CONF_PROFILE) != self._pv_key:
+            suggested = {}
+        return self.async_show_form(
+            last_step=False,
+            step_id="solar_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(suggested, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+            },
+        )
+
+    async def async_step_limits(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            flat = _flatten_sections(user_input)
+            if (flat.get(CONF_INVERTER_AC_OUTPUT_MAX) or 0) <= 0:
+                errors[CONF_INVERTER_AC_OUTPUT_MAX] = "ac_output_required"
+            else:
+                self._data[CONF_FLEET_LIMITS] = {
+                    key: flat[key]
+                    for key in (*FLEET_LIMIT_BASIC_KEYS, *FLEET_LIMIT_ADVANCED_KEYS)
+                    if key in flat
+                }
+                return self._finish()
+            defaults = flat
+        else:
+            defaults = dict(self._stored.get(CONF_FLEET_LIMITS) or {})
+            if not defaults:
+                # A battery-only inverter is AC-coupled: lossless conversion in
+                # both directions would let EMHASS cycle energy for free.
+                lossy = self._data[CONF_HAS_BATTERY] and not self._data[CONF_HAS_SOLAR]
+                if lossy:
+                    defaults = {
+                        CONF_INVERTER_EFFICIENCY_DC_AC: DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+                        CONF_INVERTER_EFFICIENCY_AC_DC: DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+                    }
+        return self.async_show_form(
+            step_id="limits",
+            data_schema=vol.Schema(fleet_limits_schema(defaults, advanced_open=bool(errors))),
+            errors=errors,
+        )
+
+    def _finish(self) -> SubentryFlowResult:
+        data = dict(self._data)
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=data[CONF_NAME],
+                data=data,
+            )
+        return self.async_create_entry(title=data[CONF_NAME], data=data)
+
+
 _SOC_PERCENT_FIELDS = (
     "soc_min",
     "soc_max",
@@ -2847,7 +3543,7 @@ def _battery_efficiency_note(defaults: dict[str, Any]) -> str:
     round_trip = charge * discharge * inverter_ac_dc * inverter_dc_ac
     return (
         f"Round trip, grid to battery and back: "
-        f"{charge:.2f} x {discharge:.2f} x {inverter_ac_dc:.2f} x {inverter_dc_ac:.2f} "
+        f"{charge:.3f} x {discharge:.3f} x {inverter_ac_dc:.3f} x {inverter_dc_ac:.3f} "
         f"~= {round_trip:.0%}."
     )
 
@@ -2977,13 +3673,13 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_CHARGE_EFFICIENCY,
             default=defaults.get(CONF_CHARGE_EFFICIENCY, DEFAULT_CHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_DISCHARGE_EFFICIENCY,
             default=defaults.get(CONF_DISCHARGE_EFFICIENCY, DEFAULT_DISCHARGE_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # Cycle cost per kWh of throughput, in the tariff's own currency.
         # Both default to 0.0 (EMHASS's default): no wear cost, so the plan
@@ -3179,6 +3875,7 @@ INVERTER_KEYS: Final = frozenset(
         CONF_INVERTER_AC_INPUT_MAX,
         CONF_INVERTER_EFFICIENCY_DC_AC,
         CONF_INVERTER_EFFICIENCY_AC_DC,
+        CONF_INVERTER_PHASE,
     }
 )
 """Everything the Inverter step owns inside the stored ``battery`` options.
@@ -3195,9 +3892,19 @@ INVERTER_ADVANCED_KEYS: Final = frozenset(
 battery blob, so it is in this set but not in ``INVERTER_KEYS``."""
 
 
-def inverter_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dict[Any, Any]:
-    """The inverter form: the AC limits, then a collapsed Advanced section."""
+def inverter_schema(
+    defaults: dict[str, Any], *, advanced_open: bool = False, hide_hybrid: bool = False
+) -> dict[Any, Any]:
+    """The inverter form: the AC limits, then a collapsed Advanced section.
+
+    ``hide_hybrid`` drops the hybrid toggle on a multi-inverter site, where
+    EMHASS ignores it and infers each inverter's role from what is attached.
+    """
     fields = _inverter_fields(defaults)
+    # The phase placement only matters to the fleet phase guard, so a single
+    # inverter site never sees it.
+    hidden = {CONF_HYBRID_INVERTER} if hide_hybrid else {CONF_INVERTER_PHASE}
+    fields = {k: v for k, v in fields.items() if str(k) not in hidden}
     basic = {k: v for k, v in fields.items() if str(k) not in INVERTER_ADVANCED_KEYS}
     advanced = {k: v for k, v in fields.items() if str(k) in INVERTER_ADVANCED_KEYS}
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
@@ -3230,17 +3937,26 @@ def _inverter_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
                 min=0, max=100000, step=100, unit_of_measurement="W", mode="box"
             )
         ),
+        # Which fuse phase the inverter is wired to. Left blank, the phase guard
+        # hands this inverter's battery back to its own logic rather than guess.
+        _optional_blank(CONF_INVERTER_PHASE, defaults): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(INVERTER_PHASES),
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key="inverter_phase",
+            )
+        ),
         vol.Optional(
             CONF_INVERTER_EFFICIENCY_DC_AC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_DC_AC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         vol.Optional(
             CONF_INVERTER_EFFICIENCY_AC_DC,
             default=defaults.get(CONF_INVERTER_EFFICIENCY_AC_DC, DEFAULT_INVERTER_EFFICIENCY),
         ): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode="slider")
+            selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.001, mode="slider")
         ),
         # The live PV reading, not an inverter setting as such -- but it is what
         # the inverter reports, and no PV step has room for a non-profile field.
@@ -3518,12 +4234,250 @@ def grid_schema(defaults: dict[str, Any], *, advanced_open: bool = False) -> dic
     return _with_advanced(basic, advanced, collapsed=not advanced_open)
 
 
-class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
+async def async_primary_inverter_title(hass: HomeAssistant, options: Mapping[str, Any]) -> str:
+    """What the first inverter's row is called until the user renames it."""
+    inverter = options.get(CONF_INVERTER)
+    key = inverter.get(CONF_PROFILE) if isinstance(inverter, Mapping) else None
+    if key and key != PROFILE_NONE:
+        profile = (await async_load_profiles(hass)).profiles.get(key)
+        if profile is not None and profile.name:
+            # Drop the trailing "(Growatt Modbus TCP)" connection part.
+            return re.sub(r"\s*\([^()]*\)\s*$", "", profile.name) or profile.name
+    return DEFAULT_PRIMARY_INVERTER_TITLE
+
+
+class _PrimaryInverterStepsMixin:
+    """The first inverter's questions, shared by the options flow and its own row.
+
+    Its settings live in the entry options, so both the Configure menu and the
+    row on the integration page edit the same stored values through the same
+    forms. Whoever hosts the steps says where the entry comes from and what
+    saving means.
+    """
+
+    _inverter_key: str
+    _inverter_profiles: dict[str, Profile]
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        raise NotImplementedError
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> Any:
+        raise NotImplementedError
+
+    async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose how the battery is actually commanded.
+
+        Optional. Without a profile the integration only ever reads, and the
+        plan is yours to act on however you like. Advanced users can add a
+        YAML profile of their own for an inverter that has no built-in
+        profile, rather than being limited to the shipped choices.
+        """
+        options = dict(self._primary_entry.options)
+        profiles = (await async_load_profiles(self.hass)).profiles
+        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
+
+        if user_input is not None:
+            key = user_input.get(CONF_PROFILE)
+            if not key or key == PROFILE_NONE:
+                options[CONF_INVERTER] = {}
+                return await self._async_save_primary(options)
+            self._inverter_key = key
+            self._inverter_profiles = profiles
+            return await self.async_step_inverter_options()
+
+        current = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE) or PROFILE_NONE
+        return self.async_show_form(
+            last_step=False,
+            step_id="inverter",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_PROFILE, description={"suggested_value": current}
+                    ): _inverter_profile_selector(choices)
+                }
+            ),
+            description_placeholders={"issues": ISSUES_URL},
+        )
+
+    async def async_step_inverter_options(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        profile = self._inverter_profiles[self._inverter_key]
+
+        user_input = _flatten_sections(user_input) if user_input is not None else None
+        if user_input is not None or not profile.options:
+            options[CONF_INVERTER] = {
+                CONF_PROFILE: self._inverter_key,
+                CONF_PROFILE_OPTIONS: user_input or {},
+            }
+            return await self._async_save_primary(options)
+
+        # What the user already answered wins; the profile's own suggestions
+        # fill the rest. Having named their inverter, they should be reading a
+        # filled-in form rather than typing entity ids.
+        stored = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE_OPTIONS) or {}
+        prefill = {**_suggested_entities(self.hass, profile), **stored}
+        return self.async_show_form(
+            step_id="inverter_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(prefill, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+            },
+        )
+
+    async def async_step_battery(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _flatten_sections(user_input)
+            errors = _battery_errors(user_input)
+            if not errors:
+                options["battery"] = _battery_blob_after_battery_form(
+                    options.get("battery"), _battery_storage_from_input(user_input)
+                )
+                options[CONF_SOC_ENTITY] = user_input.get(CONF_SOC_ENTITY) or None
+                options[CONF_BATTERY_POWER_ENTITY] = (
+                    user_input.get(CONF_BATTERY_POWER_ENTITY) or None
+                )
+                options[CONF_BATTERY_POWER_INVERT] = bool(user_input.get(CONF_BATTERY_POWER_INVERT))
+                return await self._async_save_primary(options)
+            defaults = _battery_form_defaults(user_input)
+        else:
+            defaults = {
+                **options.get("battery", {}),
+                CONF_SOC_ENTITY: options.get(CONF_SOC_ENTITY) or "",
+                CONF_BATTERY_POWER_ENTITY: options.get(CONF_BATTERY_POWER_ENTITY) or "",
+                CONF_BATTERY_POWER_INVERT: bool(options.get(CONF_BATTERY_POWER_INVERT)),
+            }
+            # Only blanks are filled from the Energy dashboard: a stored
+            # answer, even one that differs from the dashboard, always wins.
+            for key, value in (await async_energy_battery_defaults(self.hass)).items():
+                if not defaults.get(key):
+                    defaults[key] = value
+                    if key == CONF_BATTERY_POWER_ENTITY:
+                        # The dashboard's sensor is EMHASS's way round.
+                        defaults[CONF_BATTERY_POWER_INVERT] = False
+        return self.async_show_form(
+            step_id="battery",
+            data_schema=vol.Schema(battery_schema(defaults, advanced_open="base" in errors)),
+            description_placeholders={
+                "round_trip": _battery_efficiency_note({**options.get("battery", {}), **defaults})
+            },
+            errors=errors,
+        )
+
+    async def async_step_inverter_settings(self, user_input: dict[str, Any] | None = None) -> Any:
+        options = dict(self._primary_entry.options)
+        hide_hybrid = fleet_hybrid_hidden(self._primary_entry)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _flatten_sections(user_input)
+            if hide_hybrid:
+                # Not asked, but kept as stored for the day the extra inverters go.
+                user_input[CONF_HYBRID_INVERTER] = (options.get("battery") or {}).get(
+                    CONF_HYBRID_INVERTER, True
+                )
+            errors = _inverter_errors(user_input)
+            if not errors:
+                options["battery"] = _battery_blob_after_inverter_form(
+                    options.get("battery"), _inverter_storage_from_input(user_input)
+                )
+                options[CONF_PV_ENTITY] = user_input.get(CONF_PV_ENTITY) or None
+                return await self._async_save_primary(options)
+
+        defaults = (
+            user_input
+            if user_input is not None
+            else {
+                **options.get("battery", {}),
+                CONF_PV_ENTITY: options.get(CONF_PV_ENTITY) or "",
+            }
+        )
+        return self.async_show_form(
+            step_id="inverter_settings",
+            data_schema=vol.Schema(inverter_schema(defaults, hide_hybrid=hide_hybrid)),
+            errors=errors,
+        )
+
+
+class PrimaryInverterSubentryFlow(_PrimaryInverterStepsMixin, ConfigSubentryFlow):
+    """The first inverter's row on the integration page of a multi-inverter install.
+
+    Nothing about the inverter moves: the row is a front door to the settings
+    the Configure menu already edits, so the inverter's entities, devices and
+    stored options are exactly what they were. Rows are made at setup; adding
+    one by hand only brings back a row that was deleted.
+    """
+
+    def __init__(self) -> None:
+        self._inverter_key = ""
+        self._inverter_profiles = {}
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        return self._get_entry()
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> SubentryFlowResult:
+        entry = self._get_entry()
+        self.hass.config_entries.async_update_entry(entry, options=options)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="reconfigure_successful")
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        entry = self._get_entry()
+        if primary_inverter_subentry_id(entry) is not None:
+            return self.async_abort(reason="already_configured")
+        return self.async_create_entry(
+            title=await async_primary_inverter_title(self.hass, entry.options), data={}
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=["name", "battery", "inverter_settings", "inverter"],
+        )
+
+    async def async_step_name(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        if user_input is not None:
+            return self.async_update_and_abort(
+                self._get_entry(), subentry, title=user_input[CONF_NAME].strip() or subentry.title
+            )
+        return self.async_show_form(
+            step_id="name",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NAME, default=subentry.title): vol.All(
+                        selector.TextSelector(), vol.Length(min=1)
+                    )
+                }
+            ),
+        )
+
+
+class EmhassCompanionOptionsFlow(
+    _PrimaryInverterStepsMixin, _PriceFlowMixin, OptionsFlowWithReload
+):
     """Retune an existing entry.
 
     A menu rather than a re-run of the whole wizard: changing the grid export
     limit should not mean re-answering every question about price sources.
     """
+
+    _PRICE_FLOW_ENDS = True
+
+    @property
+    def _primary_entry(self) -> ConfigEntry:
+        return self.config_entry
+
+    async def _async_save_primary(self, options: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(data=options)
 
     def __init__(self) -> None:
         self._inverter_key: str = ""
@@ -3537,24 +4491,46 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         self._pv_key: str = ""
         self._pv_profiles: dict[str, Profile] = {}
         self._house_load_total_entity: str = ""
+        self._price_profiles: dict[str, Profile] = {}
+        self._init_price_draft()
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        # While the first inverter has its own row, one entry points there
+        # instead of repeating its three questions here.
+        has_row = primary_inverter_subentry_id(self.config_entry) is not None
         return self.async_show_menu(
             step_id="init",
             menu_options=[
                 "load",
                 "pv",
-                "battery",
-                "inverter_settings",
+                *(["primary_inverter"] if has_row else ["battery", "inverter_settings"]),
                 "grid",
                 "tariff",
-                "inverter",
+                *([] if has_row else ["inverter"]),
                 "temperature",
                 "network",
                 "metering",
                 "compatibility",
                 "advanced",
             ],
+        )
+
+    async def async_step_primary_inverter(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Tell the user where the first inverter's settings went."""
+        if user_input is not None:
+            return await self.async_step_init()
+        row = primary_inverter_subentry_id(self.config_entry)
+        title = (
+            self.config_entry.subentries[row].title
+            if row is not None
+            else await async_primary_inverter_title(self.hass, self.config_entry.options)
+        )
+        return self.async_show_form(
+            step_id="primary_inverter",
+            data_schema=vol.Schema({}),
+            description_placeholders={"name": title},
         )
 
     async def async_step_advanced(
@@ -3568,11 +4544,16 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         """
         options = dict(self.config_entry.options)
         stored = options.get(CONF_SOLVER) or {}
+        stored_fleet = options.get(CONF_FLEET_ENABLED)
         if user_input is not None:
             options[CONF_SOLVER] = {
                 CONF_SOLVER_TIMEOUT: int(user_input[CONF_SOLVER_TIMEOUT]),
                 CONF_SOLVER_MIP_REL_GAP: float(user_input[CONF_SOLVER_MIP_REL_GAP]),
             }
+            if user_input.get(CONF_FLEET_ENABLED):
+                options[CONF_FLEET_ENABLED] = True
+            else:
+                options.pop(CONF_FLEET_ENABLED, None)
             return self.async_create_entry(data=options)
 
         return self.async_show_form(
@@ -3593,6 +4574,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
                     ): selector.NumberSelector(
                         selector.NumberSelectorConfig(min=0, max=0.5, step=0.001, mode="box")
                     ),
+                    vol.Required(
+                        CONF_FLEET_ENABLED, default=bool(stored_fleet)
+                    ): selector.BooleanSelector(),
                 }
             ),
         )
@@ -3831,11 +4815,19 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         options = dict(self.config_entry.options)
         profiles = (await async_load_profiles(self.hass)).profiles
         choices = available_profiles(self.hass, profiles, PROFILE_KIND_PV)
+        current = (options.get(CONF_PV) or {}).get(CONF_PROFILE)
+        if any(
+            subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+            for subentry in self.config_entry.subentries.values()
+        ):
+            # Fleet mode rejects EMHASS's own PV forecast at run time.
+            choices = [profile for profile in choices if profile.key != PV_PROFILE_EMHASS_NATIVE]
+            if current == PV_PROFILE_EMHASS_NATIVE:
+                current = None
         if not choices:
             # Should not happen: every kind ships an always-available profile.
             return self.async_abort(reason="no_profiles")
 
-        current = (options.get(CONF_PV) or {}).get(CONF_PROFILE)
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = _flatten_picker(user_input, current)
@@ -4012,6 +5004,9 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         options = dict(self.config_entry.options)
         profile = self._network_profiles[self._network_key]
 
+        if self._network_key == "network/germany_14a_modul_3":
+            return await self.async_step_network_modul3_options()
+
         user_input = _flatten_sections(user_input) if user_input is not None else None
         if user_input is not None or not profile.options:
             options[CONF_NETWORK] = {
@@ -4035,144 +5030,156 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
             },
         )
 
-    async def async_step_inverter(
+    async def async_step_network_modul3_options(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose how the battery is actually commanded.
+        """Collect the three rates and the quarters the time-dependent tariff applies."""
+        network = self.config_entry.options.get(CONF_NETWORK) or {}
+        stored = network.get(CONF_PROFILE_OPTIONS) or {}
+        if network.get(CONF_PROFILE) != self._network_key:
+            stored = {}
+        self._network_modul3_existing_periods = stored.get("periods") or []
 
-        Optional. Without a profile the integration only ever reads, and the
-        plan is yours to act on however you like. Advanced users can add a
-        YAML profile of their own for an inverter that has no built-in
-        profile, rather than being limited to the shipped choices.
-        """
-        options = dict(self.config_entry.options)
-        profiles = (await async_load_profiles(self.hass)).profiles
-        choices = available_profiles(self.hass, profiles, PROFILE_KIND_INVERTER)
-
-        if user_input is not None:
-            key = user_input.get(CONF_PROFILE)
-            if not key or key == PROFILE_NONE:
-                options[CONF_INVERTER] = {}
-                return self.async_create_entry(data=options)
-            self._inverter_key = key
-            self._inverter_profiles = profiles
-            return await self.async_step_inverter_options()
-
-        current = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE) or PROFILE_NONE
-        return self.async_show_form(
-            last_step=False,
-            step_id="inverter",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_PROFILE, description={"suggested_value": current}
-                    ): _inverter_profile_selector(choices)
-                }
-            ),
-            description_placeholders={"issues": ISSUES_URL},
-        )
-
-    async def async_step_inverter_options(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        profile = self._inverter_profiles[self._inverter_key]
-
-        user_input = _flatten_sections(user_input) if user_input is not None else None
-        if user_input is not None or not profile.options:
-            options[CONF_INVERTER] = {
-                CONF_PROFILE: self._inverter_key,
-                CONF_PROFILE_OPTIONS: user_input or {},
+        # Older entries kept the quarters on each period; use their union.
+        quarters_default = stored.get("quarters") or sorted(
+            {
+                str(quarter)
+                for period in self._network_modul3_existing_periods
+                for quarter in period.get("quarters", [])
             }
-            return self.async_create_entry(data=options)
+        )
+        profile = self._network_profiles[self._network_key]
+        schema = profile.selector_schema(hass=self.hass)
+        schema[vol.Required("quarters", default=quarters_default or ["1", "2", "3", "4"])] = (
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value=str(quarter), label=f"Q{quarter} ({months})"
+                        )
+                        for quarter, months in (
+                            (1, "Jan-Mar"),
+                            (2, "Apr-Jun"),
+                            (3, "Jul-Sep"),
+                            (4, "Oct-Dec"),
+                        )
+                    ],
+                    multiple=True,
+                    mode="list",
+                )
+            )
+        )
+        data_schema = self.add_suggested_values_to_schema(vol.Schema(schema), stored)
 
-        # What the user already answered wins; the profile's own suggestions
-        # fill the rest. Having named their inverter, they should be reading a
-        # filled-in form rather than typing entity ids.
-        stored = (options.get(CONF_INVERTER) or {}).get(CONF_PROFILE_OPTIONS) or {}
-        prefill = {**_suggested_entities(self.hass, profile), **stored}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _flatten_sections(user_input)
+            if not data.get("quarters"):
+                errors["base"] = "invalid_modul3_quarters"
+            else:
+                data["quarters"] = sorted(str(quarter) for quarter in data["quarters"])
+                self._network_modul3_options = data
+                self._network_modul3_periods: list[dict[str, Any]] = []
+                self._network_modul3_cursor = 0
+                return await self.async_step_network_modul3_period()
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
+
         return self.async_show_form(
-            step_id="inverter_options",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass)),
-                _nest_suggested(prefill, profile.advanced_keys),
-            ),
+            step_id="network_modul3_options",
+            data_schema=data_schema,
+            errors=errors,
             description_placeholders={
                 "profile": profile.name,
-                "notes": _profile_notes(profile),
+                "notes": _network_notes(profile, self.config_entry.options),
+                "atlas_url": "https://www.14a-atlas.de/",
             },
         )
 
-    async def async_step_battery(
+    async def async_step_network_modul3_period(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
+        """Collect one low/high time window; a checkbox adds another or removes this one."""
+        cursor = self._network_modul3_cursor
+        existing = self._network_modul3_existing_periods
+        defaults = existing[cursor] if cursor < len(existing) else {}
+        remaining = cursor + 1 < len(existing)
+
+        def _time_key(name: str) -> vol.Optional:
+            return (
+                vol.Optional(name, default=defaults[name])
+                if name in defaults
+                else vol.Optional(name)
+            )
+
+        schema: dict[Any, Any] = {
+            vol.Required("level", default=defaults.get("level", "low")): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="low", label="Niederlasttarifstufe"),
+                        selector.SelectOptionDict(value="high", label="Hochlasttarifstufe"),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            _time_key("start"): selector.TimeSelector(),
+            _time_key("end"): selector.TimeSelector(),
+        }
+        if defaults:
+            schema[vol.Optional("remove", default=False)] = selector.BooleanSelector()
+        schema[vol.Optional("add_another", default=remaining)] = selector.BooleanSelector()
+
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            errors = _battery_errors(user_input)
-            if not errors:
-                options["battery"] = _battery_blob_after_battery_form(
-                    options.get("battery"), _battery_storage_from_input(user_input)
-                )
-                options[CONF_SOC_ENTITY] = user_input.get(CONF_SOC_ENTITY) or None
-                options[CONF_BATTERY_POWER_ENTITY] = (
-                    user_input.get(CONF_BATTERY_POWER_ENTITY) or None
-                )
-                options[CONF_BATTERY_POWER_INVERT] = bool(user_input.get(CONF_BATTERY_POWER_INVERT))
+            if user_input.get("remove"):
+                valid = True
+            else:
+                start = dt_util.parse_time(str(user_input.get("start", "")))
+                end = dt_util.parse_time(str(user_input.get("end", "")))
+                valid = start is not None and end is not None and start != end
+                if valid:
+                    months_by_quarter = {
+                        "1": [1, 2, 3],
+                        "2": [4, 5, 6],
+                        "3": [7, 8, 9],
+                        "4": [10, 11, 12],
+                    }
+                    self._network_modul3_periods.append(
+                        {
+                            "level": user_input["level"],
+                            "start": start.isoformat(),
+                            "end": end.isoformat(),
+                            "months": sorted(
+                                month
+                                for quarter in self._network_modul3_options["quarters"]
+                                for month in months_by_quarter[quarter]
+                            ),
+                        }
+                    )
+            if not valid:
+                errors["base"] = "invalid_modul3_period"
+            else:
+                self._network_modul3_cursor += 1
+                if user_input.get("add_another") or remaining:
+                    return await self.async_step_network_modul3_period()
+                options = dict(self.config_entry.options)
+                options[CONF_NETWORK] = {
+                    CONF_PROFILE: self._network_key,
+                    CONF_PROFILE_OPTIONS: {
+                        **self._network_modul3_options,
+                        "periods": self._network_modul3_periods,
+                    },
+                }
                 return self.async_create_entry(data=options)
-            defaults = _battery_form_defaults(user_input)
-        else:
-            defaults = {
-                **options.get("battery", {}),
-                CONF_SOC_ENTITY: options.get(CONF_SOC_ENTITY) or "",
-                CONF_BATTERY_POWER_ENTITY: options.get(CONF_BATTERY_POWER_ENTITY) or "",
-                CONF_BATTERY_POWER_INVERT: bool(options.get(CONF_BATTERY_POWER_INVERT)),
-            }
-            # Only blanks are filled from the Energy dashboard: a stored
-            # answer, even one that differs from the dashboard, always wins.
-            for key, value in (await async_energy_battery_defaults(self.hass)).items():
-                if not defaults.get(key):
-                    defaults[key] = value
-                    if key == CONF_BATTERY_POWER_ENTITY:
-                        # The dashboard's sensor is EMHASS's way round.
-                        defaults[CONF_BATTERY_POWER_INVERT] = False
-        return self.async_show_form(
-            step_id="battery",
-            data_schema=vol.Schema(battery_schema(defaults, advanced_open="base" in errors)),
-            description_placeholders={
-                "round_trip": _battery_efficiency_note({**options.get("battery", {}), **defaults})
-            },
-            errors=errors,
-        )
 
-    async def async_step_inverter_settings(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        errors: dict[str, str] = {}
+        data_schema = vol.Schema(schema)
         if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            errors = _inverter_errors(user_input)
-            if not errors:
-                options["battery"] = _battery_blob_after_inverter_form(
-                    options.get("battery"), _inverter_storage_from_input(user_input)
-                )
-                options[CONF_PV_ENTITY] = user_input.get(CONF_PV_ENTITY) or None
-                return self.async_create_entry(data=options)
-
-        defaults = (
-            user_input
-            if user_input is not None
-            else {
-                **options.get("battery", {}),
-                CONF_PV_ENTITY: options.get(CONF_PV_ENTITY) or "",
-            }
-        )
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
         return self.async_show_form(
-            step_id="inverter_settings",
-            data_schema=vol.Schema(inverter_schema(defaults)),
+            step_id="network_modul3_period",
+            data_schema=data_schema,
             errors=errors,
+            description_placeholders={"period": str(cursor + 1)},
+            last_step=False,
         )
 
     async def async_step_grid(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -4207,24 +5214,21 @@ class EmhassCompanionOptionsFlow(OptionsFlowWithReload):
         )
 
     async def async_step_tariff(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        options = dict(self.config_entry.options)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            user_input = _flatten_sections(user_input)
-            errors = _tariff_errors(user_input)
-            if not errors:
-                options["tariff"] = _collect_tariff(user_input)
-                options[CONF_PRICE_FORECAST] = _collect_price_forecast(user_input)
-                return self.async_create_entry(data=options)
+        self._price_profiles = (await async_load_profiles(self.hass)).profiles
+        return await self._async_price_source_page("tariff", user_input)
 
-        return self.async_show_form(
-            step_id="tariff",
-            data_schema=vol.Schema(
-                tariff_schema(
-                    options.get("tariff", {}),
-                    advanced_open=bool(errors),
-                    forecast=options.get(CONF_PRICE_FORECAST),
-                )
-            ),
-            errors=errors,
-        )
+    def _price_current(self) -> dict[str, Any]:
+        return dict(self.config_entry.options)
+
+    def _price_profile_map(self) -> dict[str, Profile]:
+        return self._price_profiles
+
+    async def _async_price_finish(self) -> ConfigFlowResult:
+        options = dict(self.config_entry.options)
+        options[CONF_PRICE] = {
+            CONF_PROFILE: self._price_key,
+            CONF_PROFILE_OPTIONS: self._price_profile_options,
+        }
+        options["tariff"] = self._price_tariff
+        options[CONF_PRICE_FORECAST] = self._price_forecast
+        return self.async_create_entry(data=options)

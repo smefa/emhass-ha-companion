@@ -46,11 +46,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import sun as sun_helper
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .configuration import EmhassConfig
-from .const import SOURCE_BLIND_GRACE, UNREADABLE_STATES
+from .const import CONF_PV_ENERGY_ENTITY, CONF_PV_ENTITY, SOURCE_BLIND_GRACE, UNREADABLE_STATES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +67,20 @@ _SCAN_INTERVAL: Final = timedelta(minutes=1)
 # not be. Over-matching is harmless here -- anything Home Assistant has never
 # heard of is dropped by _async_evaluate before it can be called blind.
 ENTITY_ID_RE: Final = re.compile(r"[a-z_]+\.[a-z0-9_]+")
+
+# Inverters shut down at night and need a while after sunrise to wake up, so a
+# solar source that is unreadable then is expected, not a fault.
+PV_SOURCE_KEYS: Final = (CONF_PV_ENTITY, CONF_PV_ENERGY_ENTITY)
+PV_SUNRISE_GRACE: Final = timedelta(minutes=30)
+
+
+def pv_offline_expected(hass: HomeAssistant, now: datetime) -> bool:
+    """True from sunset until PV_SUNRISE_GRACE after sunrise."""
+    try:
+        return not sun_helper.is_up(hass, now - PV_SUNRISE_GRACE)
+    except ValueError:
+        # No sunrise/sunset at this latitude today; do not hide real faults.
+        return False
 
 
 def walk_entity_candidates(value: Any, path: str) -> Iterator[tuple[str, str]]:
@@ -285,7 +300,10 @@ class SourceHealth:
         blind: list[str] = []
         seen: set[str] = set()
 
-        for entity_id in sorted(collect_entity_references(self.entry)):
+        references = collect_entity_references(self.entry)
+        night = pv_offline_expected(self.hass, now)
+
+        for entity_id in sorted(references):
             state = self.hass.states.get(entity_id)
             if state is None and registry.async_get(entity_id) is None:
                 # Never heard of it. A config error, not a source that failed.
@@ -293,6 +311,13 @@ class SourceHealth:
                 continue
             seen.add(entity_id)
             if state is not None and state.state not in UNREADABLE_STATES:
+                self._blind_since.pop(entity_id, None)
+                continue
+            if night and all(
+                path.rsplit(".", 1)[-1] in PV_SOURCE_KEYS for path in references[entity_id]
+            ):
+                # Counts as zero generation; the clock starts if it is still
+                # gone once the post-sunrise grace ends.
                 self._blind_since.pop(entity_id, None)
                 continue
             # A reading already missing when Home Assistant came up has its

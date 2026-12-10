@@ -34,6 +34,7 @@ from custom_components.emhass_companion.config_flow import (
     _profile_notes,
     _profile_picker_schema,
     _profile_selector,
+    _tariff_errors,
     _tariff_side_schema,
     _time_step_options,
     _with_advanced,
@@ -41,7 +42,8 @@ from custom_components.emhass_companion.config_flow import (
     deferrable_schema,
     grid_schema,
     inverter_schema,
-    tariff_schema,
+    price_forecast_schema,
+    tariff_side_schema,
     thermal_kind_schema,
     thermal_schema,
     water_tank_period_schema,
@@ -327,6 +329,37 @@ def test_collect_tariff_never_persists_a_none_template():
     assert "template" not in tariff["sell"]
 
 
+def test_collect_tariff_a_formula_wins_over_the_choice():
+    tariff = _collect_tariff(
+        {"buy_mode": "passthrough", "buy_template": "{{ spot * 2 }}"}, sides=("buy",)
+    )
+    assert tariff == {
+        "buy": {"mode": "template", "multiplier": 1.0, "adder": 0.0, "template": "{{ spot * 2 }}"}
+    }
+
+
+def test_collect_tariff_full_price_drops_the_hidden_numbers():
+    tariff = _collect_tariff(
+        {"sell_mode": "passthrough", "sell_multiplier": 1.25, "sell_adder": 0.4}, sides=("sell",)
+    )
+    assert tariff == {"sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0}}
+
+
+def test_template_choice_still_needs_a_formula():
+    assert _tariff_errors({"buy_mode": "template"}, ("buy",)) == {"base": "template_required"}
+    assert _tariff_errors({"buy_mode": "template", "buy_template": "{{ spot }}"}, ("buy",)) == {}
+
+
+def test_sell_side_defaults_to_the_market_price_but_buy_to_adding_a_fee():
+    def default_mode(side, stored):
+        key = next(k for k in tariff_side_schema(side, stored) if str(k) == f"{side}_mode")
+        return key.default()
+
+    assert default_mode("sell", {}) == "passthrough"
+    assert default_mode("buy", {}) == "linear"
+    assert default_mode("sell", {"mode": "linear", "multiplier": 1.0, "adder": -0.05}) == "linear"
+
+
 def test_battery_schema_builds():
     assert vol.Schema(battery_schema({}))
 
@@ -473,7 +506,14 @@ def test_inverter_schema_splits_basic_and_advanced():
     assert advanced == set(INVERTER_ADVANCED_KEYS)
     assert not advanced & top
     # the live PV sensor is stored outside the battery blob
-    assert set(INVERTER_KEYS) == (top - {ADVANCED_SECTION} | advanced) - {"pv_entity"}
+    # The fuse phase is stored with the inverter settings but only asked on a multi-inverter site.
+    assert set(INVERTER_KEYS) - {"inverter_phase"} == (top - {ADVANCED_SECTION} | advanced) - {
+        "pv_entity"
+    }
+    assert "inverter_phase" not in top | advanced
+    assert "inverter_phase" in {
+        str(k) for k in inverter_schema({}, hide_hybrid=True) if str(k) != ADVANCED_SECTION
+    }
 
 
 def test_inverter_advanced_fields_are_valid_untouched():
@@ -986,7 +1026,9 @@ def _every_form_schema():
     yield "grid", grid_schema({})
     yield "battery", battery_schema({})
     yield "inverter", inverter_schema({})
-    yield "tariff", tariff_schema({})
+    yield "buy price", tariff_side_schema("buy", {})
+    yield "sell price", tariff_side_schema("sell", {})
+    yield "price forecast", price_forecast_schema()
     yield "thermal", thermal_schema({})
     for recurrence in RECURRENCES:
         yield f"deferrable/{recurrence}", deferrable_schema({}, recurrence=recurrence)

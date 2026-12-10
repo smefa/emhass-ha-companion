@@ -24,10 +24,16 @@ creating a house load sensor and selecting an existing source.
 
 ## 2. Electricity prices
 
-![The Electricity prices step, listing the installed price sources](../assets/install-electricity-prices.png)
+Prices are set up over a few short pages. The first asks where the prices
+come from:
 
-- **Price source** — pick the one that matches what you have installed.
-  Sources you don't have installed aren't listed at all:
+- **A fixed price** — you pay the same price every day, or one price for day
+  and one for night. Nothing is fetched and no integration is needed.
+- **An integration I already use** — the price changes by the hour. Pick one
+  under **Which integration?**. Supported integrations you don't have
+  installed are listed under **Not installed yet**; install one to use it for
+  live prices. If you already have a compatible price entity, choose
+  **Entity attribute**. The page links to **How to set it up**.
     - **Nord Pool (Home Assistant core)** — uses the core Nord Pool
       integration's `get_prices_for_date` action to fetch today's and
       tomorrow's day-ahead prices.
@@ -37,30 +43,26 @@ creating a house load sensor and selecting an existing source.
     - **ENTSO-E** — reads the `prices` attribute of the ENTSO-E
       integration's average-price sensor.
     - **Tibber** — asks Tibber for the price series of one of your homes.
-
-      The next four are under **Advanced settings**, collapsed until you open
-      it (it opens by itself if one of them is already selected). If none of
-      the sources above is installed, all of them are listed together.
-
     - **Amber Electric** — uses the core Amber Electric integration's
       `get_forecasts` action to fetch the AEMO wholesale price.
     - **Amber Express** — reads the `forecast` attribute of a price sensor
       from the Amber Express custom integration.
-    - **Fixed tariff** — a flat rate, or a simple peak/off-peak split. Use
-      this when you have no dynamic pricing integration; it fetches nothing
-      and needs none.
-    - **Prices from an entity attribute** — reads a price forecast from a
+    - **Entity attribute** — reads a price forecast from a
       list-valued attribute on any entity. The escape hatch for a price
       integration with no profile of its own, or a template sensor you build
       yourself.
+
+A fixed price goes straight to its own settings and is then done. An
+integration continues to **Buy price**, **Sell price** and the optional
+forecast page.
 
 > Don't see your integration? You're not stuck with this list — see
 > **[Template additions](../template_additions.md)** to add your own price
 > source.
 
-### Configuring the price source
+### Configuring the integration
 
-The next screen asks for whatever that particular source needs, and nothing
+The next page asks for whatever that particular integration needs, and nothing
 else:
 
 ![The Configure Nord Pool (custom-components/nordpool) step, with an entity picker](../assets/install-electricity-prices-config.png)
@@ -72,67 +74,105 @@ else:
 - **Nord Pool (custom-components/nordpool)** — **Nord Pool sensor**, the one
   exposing `raw_today` / `raw_tomorrow`. This integration applies VAT and its
   own `additional_costs` template itself, so if you configured those, set the
-  import method on the next screen to *Already includes costs* rather than
+  buy price on the next pages to *Yes, it is the full price* rather than
   adding them a second time.
 - **ENTSO-E** — **ENTSO-E sensor**, usually the "Average price" one, since
   that's the sensor carrying the full `prices` attribute. Whether the values
   already include VAT depends on the ENTSO-E integration's own VAT setting.
 - **Tibber** — **Home name**, exactly as it appears in the Tibber app.
-  Tibber returns the *total* price, VAT, taxes and grid fees included, so use
-  *Already includes costs* on the next screen.
+  Tibber returns the *total* price, VAT included, so use *Yes, it is the
+  full price* on the buy price page.
 - **Amber Electric** — **Amber Electric account** (which config entry),
   **Channel** (General, Feed-in or Controlled load) and **Price field**:
   `spot_per_kwh`, the raw AEMO wholesale price (the default, use ordinary
   tariff settings to build up from it), or `per_kwh`, Amber's own all-in
-  price for that channel (use *Already includes costs*).
+  price for that channel (use *Yes, it is the full price*).
 - **Amber Express** — **Amber Express price sensor**, the channel's price
   sensor from the Amber Express custom integration. Its `forecast` values
-  already include fees, network charges and Amber's margin, so use *Already
-  includes costs*.
-- **Fixed tariff** — **Peak price** and **Off-peak price** (import price per
-  kWh in each period), **Peak period start** / **Peak period end** (when the
-  peak rate applies) and **Export price** (what you're paid per kWh
-  exported).
-- **Prices from an entity attribute** — **Price entity**, **Attribute name**
+  already include fees, network charges and Amber's margin, so use *Yes, it
+  is the full price*.
+- **A fixed price** — **Day price** and **Night price** (price per kWh in
+  each period; use the same number if you have one price), **Day starts at** /
+  **Day ends at** and **Sell price** (what you're paid per kWh you send to the
+  grid; 0 if you get nothing). A fixed price skips the buy price, sell price
+  and forecast pages.
+- **Entity attribute** — **Price entity**, **Attribute name**
   (the attribute holding the list, for example `raw_today`), **Second
   attribute** (optional — many integrations split today and tomorrow across
   two attributes), **Timestamp field** and **Price field** (the keys inside
   each record), and **Scale factor** (a multiplier to reach a price per kWh;
   use `0.001` if the source is priced per MWh).
 
+### Entity attribute: your own price list
+
+Use this when your price integration has no profile of its own, or when you
+build the prices yourself in a template sensor. The entity needs an attribute
+holding a list of prices, one record per hour (or per 15 minutes), for example:
+
+```yaml
+raw_today:
+  - start: "2026-01-01T00:00:00+01:00"
+    value: 0.82
+  - start: "2026-01-01T01:00:00+01:00"
+    value: 0.79
+```
+
+Fill in the page like this:
+
+- **Price entity** — the entity that has the attribute.
+- **Attribute name** — `raw_today` in the example. Add a **Second attribute**
+  (for example `raw_tomorrow`) if tomorrow's prices are kept separately.
+- **Timestamp field** and **Price field** — the keys inside each record
+  (`start` and `value` in the example).
+- **Scale factor** — a multiplier to get the price per kWh. Leave it at `1`
+  if the values are already per kWh, or use `0.001` if they are per MWh.
+
+Prices are read as standard decimal amounts in your own currency, not in
+cents. If your source uses cents or öre, set the scale factor to `0.01`.
+
 ## 3. Buy and sell prices
 
-![The Buy and sell prices step](../assets/setup-buy-sell-prices.png)
+For an integration, two pages turn the price it reports into what you actually
+pay and get paid. A fixed price skips them.
 
-Your price source gives raw spot prices. This step turns that into what you
-actually pay or get paid, for import and export separately:
+**Buy price** — does the price from your integration already include VAT, grid
+fees and your supplier's markup?
 
-- **Import price method** — how your buy price is built: *Linear*
-  (multiply, then add), *Already includes costs* (use the price as-is), or
-  *Template* (write your own formula).
-- **Import multiplier** — multiplies the spot price. Use for VAT — `1.25` for
-  25%.
-- **Import addition per kWh** — a flat amount added after the multiplier. Use
-  for grid fees, energy tax, supplier markup.
-- **Export price method / multiplier / addition per kWh** — the same three
-  questions, for what you're paid when selling back to the grid.
-- **Import template** / **Export template** — under **Advanced settings**,
-  only used if you picked *Template* above. `spot` and `time` (your local
-  time) are available. Choosing *Template* without one shows an error and
-  opens the section for you.
+- **Yes, it is the full price** — you pay exactly this per kWh.
+- **No, add VAT and a fee** — the buy price is the price × **VAT factor** +
+  **Fee per kWh**. For example, 25% VAT is a factor of `1.25`, and a fee can be
+  added to every kWh. Use the same currency per kWh as the
+  integration (€/kWh for a euro-denominated source, not ct/kWh).
+
+**Sell price** — is the price from your integration what you are paid when you
+sell?
+
+- **Yes, I get that price** — the market price, nothing added or taken off.
+- **No, adjust it** — the price × **Factor** + **Amount per kWh**. A factor of
+  `1` and an amount of `-0.05` means 5 cents less than the market price.
+
+Each page has a collapsed **Advanced** section with **My own formula**, for
+tiered or time-of-day prices. Leave it empty unless you need it: when it is
+filled in, it replaces the choice above. `spot` (the price from your
+integration) and `time` (your local time) are available.
 
 
-### Price forecast (optional)
+More template examples, such as a fixed import price combined with an export
+price that drops to zero when the spot price is zero or negative, are in the
+[Setup reference](../setup.md#template-examples).
+
+
+### Forecast beyond tomorrow (optional)
 
 Most price sources only publish up to the end of the day they have announced
 (tomorrow's prices usually arrive in the afternoon). Until then the plan
 repeats yesterday's prices for the missing hours. If you have an
-[eupowerprices.com](https://eupowerprices.com) key, open **Advanced settings**
-on this step and set:
+[eupowerprices.com](https://eupowerprices.com) key, set these on the last
+page:
 
-- **Price forecast source** — *eupowerprices.com (Europe)*, or *Off*.
-- **Forecast API key** — your key.
-- **Forecast area** — your bidding zone, for example `SE2` or `DE`.
+- **Forecast source** — *eupowerprices.com (Europe)*, or *None*.
+- **Area** — your bidding zone, for example `SE3` or `DE`.
+- **API key** — your key.
 
 The forecast is automatically scaled to your own price level and variation,
 and only fills hours your source has not published yet. Those hours blend the
@@ -441,18 +481,28 @@ Services → EMHASS Companion → Configure**:
 
 ![The Configure menu](../assets/setup-configure-menu.png)
 
-The menu holds **House consumption**, **Solar forecast**, **Battery**, **Grid
-and schedule**, **Buy and sell prices**, **Inverter**, **Inverter profile** and **Outdoor
-temperature** — the same screens as above, plus one more:
+The menu holds **House consumption**, **Solar forecast**, **Battery**,
+**Inverter**, **Grid and schedule**, **Buy and sell prices**, **Inverter
+profile**, **Outdoor temperature**, **Network tariff**, **Cost and savings**,
+**EMHASS entity names** and **Advanced settings**. The first eight are the
+screens above; the rest:
 
-**Outdoor temperature** is only worth visiting once you have a thermal load —
-see **[Thermal loads](thermal_loads.md)**. **Inverter profile** is the same
-step you saw during setup, so this is where you go to add a profile you
-skipped, or to swap one.
+- **Outdoor temperature** is only worth visiting once you have a thermal load
+  — see **[Thermal loads](thermal_loads.md)**.
+- **Inverter profile** is the same step you saw during setup, so this is
+  where you go to add a profile you skipped, or to swap one.
+- **Network tariff** — time-of-day network fees and demand charges, see
+  **[Network tariffs](network_tariffs.md)**.
+- **Cost and savings** — how today's cost and savings are measured.
+- **EMHASS entity names** — renames the plan sensors to the ids EMHASS
+  publishes under, for dashboards written against a bare EMHASS install.
+- **Advanced settings** — the solver time limit and accepted gap, and
+  **Several batteries or inverters (beta)**, which adds an **Add inverter**
+  entry to the Add menu. See
+  **[Several batteries or inverters](multiple_inverters.md)**.
 
-The electricity price source is the one exception — changing which *source*
-you use means removing and re-adding the integration, since it decides which
-other questions even apply.
+Change the electricity prices later from **Configure → Buy and sell prices**.
+It walks through the same pages as setup, with your current choices filled in.
 
 To move EMHASS itself to a different address, use **Reconfigure** instead —
 everything else you've set up is left untouched:

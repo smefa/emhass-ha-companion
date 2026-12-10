@@ -14,7 +14,7 @@ setup, compare the decisions, then hand over.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 import logging
@@ -26,11 +26,13 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ACTION_CURTAIL,
+    ACTION_MIXED,
     ACTION_PREPARE,
     ACTION_RESTORE,
     ACTION_UNCURTAIL,
     COMMAND_REFRESH_FRACTION,
     DEFAULT_POWER_DEADBAND_W,
+    EVENT_INVERTER_WRITE,
     LIFETIME_PERSISTENT,
     LOAD_MODE_FORCE_ON,
     MODE_AUTO,
@@ -41,8 +43,19 @@ from .const import (
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime, resolve_should_run
+from .fleet import (
+    PRIMARY_BATTERY_ID,
+    PRIMARY_INVERTER_ID,
+    Battery,
+    Inverter,
+    Topology,
+    build_topology_from_entry,
+    control_signature,
+    shared_actuator_errors,
+)
 from .load_availability import PowerControl, commanded_power, live_ceiling
-from .phase_guard import clamp_blocker, clamp_charge
+from .models import FleetRow
+from .phase_guard import FleetRequest, clamp_blocker, clamp_charge
 from .profiles import (
     Profile,
     ProfileError,
@@ -50,7 +63,7 @@ from .profiles import (
     render_action,
     steps_are_noop,
 )
-from .strategy import decide_battery, decide_curtailment
+from .strategy import decide_battery, decide_curtailment, decide_fleet_battery
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +72,41 @@ _LOGGER = logging.getLogger(__name__)
 # or vice versa -- they are different axes of the same inverter.
 AXIS_BATTERY: Final = "battery"
 AXIS_CURTAIL: Final = "curtail"
+# Fleet sites hold one axis per physical inverter, named for it: ownership
+# follows the hardware that was written to, not the battery or the plan.
+FLEET_AXIS_PREFIX: Final = "battery:"
+# Aggregate action of a fleet decision whose batteries are doing different things.
+
+
+@dataclass(slots=True)
+class BatteryCommand:
+    """What one battery of a multi-inverter site was asked to do, and how it went."""
+
+    action: str
+    power_w: float = 0.0
+    reason: str = ""
+    applied: bool = False
+    error: str | None = None
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    planned_w: float = 0.0
+    """What the plan asked of this battery before the phase guard, positive charging."""
+
+    phase_cut_w: float = 0.0
+    """How much of ``planned_w`` the phase guard took away."""
+
+    safety_refusal: bool = False
+
+    def as_attributes(self) -> dict[str, Any]:
+        return {
+            "action": self.action,
+            "power_w": round(self.power_w),
+            "reason": self.reason,
+            "applied": self.applied,
+            "error": self.error,
+            "steps": self.steps,
+            "planned_w": round(self.planned_w),
+            "phase_cut_w": round(self.phase_cut_w),
+        }
 
 
 @dataclass(slots=True)
@@ -105,7 +153,19 @@ class Decision:
     """How much of ``planned_charge_w`` the phase guard took away: the whole of
     it for a hold, and more than it for a discharge."""
 
+    batteries: dict[str, BatteryCommand] = field(default_factory=dict)
+    """Battery id -> command, on a multi-inverter site. Empty on a single-inverter site."""
+
     def as_attributes(self) -> dict[str, Any]:
+        attributes = self._single_attributes()
+        if self.batteries:
+            attributes["batteries"] = {
+                battery_id: command.as_attributes()
+                for battery_id, command in self.batteries.items()
+            }
+        return attributes
+
+    def _single_attributes(self) -> dict[str, Any]:
         return {
             "action": self.action,
             "power_w": round(self.power_w),
@@ -130,6 +190,40 @@ class _Command:
     action: str
     power_w: float
     at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """What an action renders against: one inverter's options and its battery's state."""
+
+    options: dict[str, Any]
+    soc: float | None
+    soc_target: float
+
+
+@dataclass(frozen=True, slots=True)
+class _Owned:
+    """How one inverter was last written to, remembered so it can be handed back.
+
+    Captured at write time rather than looked up from the topology at restore
+    time: after a reconfigure the old profile and entities are the ones that
+    still hold the inverter, and they are what must undo it.
+    """
+
+    profile_key: str
+    target: _Target
+    battery_name: str
+
+
+@dataclass(slots=True)
+class _FleetWrite:
+    """One battery's resolved command, ready to be written through its inverter."""
+
+    battery: Battery
+    inverter: Inverter
+    profile: Profile
+    target: _Target
+    command: BatteryCommand
 
 
 class Executor:
@@ -168,6 +262,52 @@ class Executor:
         # Set while a phase-guard re-apply is queued or running, so a meter
         # reporting every second queues one apply rather than a pile of them.
         self._phase_apply_pending = False
+        # Inverter axis (FLEET_AXIS_PREFIX + id) -> how it was written. Same
+        # lifetime as the matching entry in `_held`.
+        self._fleet_owned: dict[str, _Owned] = {}
+        self._fleet_prepared: set[str] = set()
+        # What a gated (dry-run) cycle would have written, judged by the same
+        # deadband and interval rules as a real write against this shadow of
+        # `_last_applied`, which the gate never touches.
+        self._dry_applied: dict[str, _Command] = {}
+
+    def _note_would_write(
+        self,
+        *,
+        kind: str,
+        inverter: Inverter | None = None,
+        inverter_id: str | None = None,
+        battery_ids: list[str] | None = None,
+        axis: str,
+        action: str,
+        power_w: float,
+        profile: Profile | None,
+        options: Mapping[str, Any] | None,
+        now: datetime,
+        safety_cut: bool = False,
+    ) -> None:
+        """Announce a write the gate held back, if it would have gone out."""
+        if self._should_issue(
+            axis=axis,
+            action=action,
+            power_w=power_w,
+            profile=profile,
+            now=now,
+            safety_cut=safety_cut,
+            options=options,
+            ledger=self._dry_applied,
+        ):
+            self._dry_applied[axis] = _Command(action, power_w, now)
+            self._fire_write(
+                kind,
+                action,
+                power_w,
+                ok=True,
+                dry_run=True,
+                inverter=inverter,
+                inverter_id=inverter_id,
+                battery_ids=battery_ids,
+            )
 
     # -- gates ----------------------------------------------------------------
 
@@ -226,6 +366,9 @@ class Executor:
     async def _async_apply(self) -> Decision:
         decision = self._decide()
         decision.at = dt_util.utcnow()
+
+        if (topology := self._fleet_topology()) is not None:
+            return await self._async_apply_fleet(decision, topology)
 
         profile = self._inverter_profile()
         resolved_action = decision.action
@@ -310,6 +453,9 @@ class Executor:
                 # Already holding _lock, so the unlocked body directly.
                 await self._async_restore("control switch turned off")
             decision.reason = f"{decision.reason} (control disabled, not applied)"
+            self._note_single_would_write(
+                decision, profile, resolved_action, battery_steps, curtail_action, curtail_steps
+            )
             # Nothing is being asked of any appliance while the gate is off, so
             # no run may go on being credited with commanded time. Left open,
             # a span would quietly run a request to completion during exactly
@@ -320,11 +466,39 @@ class Executor:
             _LOGGER.debug("Would apply %s: %s", decision.action, decision.reason)
             return decision
 
+        self._dry_applied.clear()
         await self._async_execute(
             decision, resolved_action, battery_steps, curtail_action, curtail_steps
         )
         self._record(decision)
         return decision
+
+    def _note_single_would_write(
+        self,
+        decision: Decision,
+        profile: Profile | None,
+        battery_action: str,
+        battery_steps: list[dict[str, Any]],
+        curtail_action: str,
+        curtail_steps: list[dict[str, Any]],
+    ) -> None:
+        options = self.coordinator.config.inverter.options
+        now = decision.at or dt_util.utcnow()
+        for axis, action, power_w, steps in (
+            (AXIS_BATTERY, battery_action, decision.power_w, battery_steps),
+            (AXIS_CURTAIL, curtail_action, decision.curtail_w, curtail_steps),
+        ):
+            if steps:
+                self._note_would_write(
+                    kind="battery" if axis == AXIS_BATTERY else "curtailment",
+                    inverter_id=PRIMARY_INVERTER_ID,
+                    axis=axis,
+                    action=action,
+                    power_w=power_w,
+                    profile=profile,
+                    options=options,
+                    now=now,
+                )
 
     async def async_restore(self, reason: str) -> None:
         """Hand control of the battery, and any curtailment, back to the inverter.
@@ -359,6 +533,7 @@ class Executor:
             await self._async_restore(reason)
 
     async def _async_restore(self, reason: str) -> None:
+        await self._async_restore_fleet(reason)
         profile = self._inverter_profile()
         if profile is None or not self._held:
             return
@@ -399,7 +574,9 @@ class Executor:
             await async_execute_steps(self.hass, steps)
         except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
             _LOGGER.error("Could not restore curtailment (%s): %s", reason, err)
+            self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=False, error=str(err))
             return
+        self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=True)
 
         # pop, not del: a write that raised partway is held without ever
         # having been recorded as applied.
@@ -431,7 +608,7 @@ class Executor:
                 soc_target=self.coordinator.config.battery.soc_target * 100,
             )
             if steps_are_noop(steps):
-                _LOGGER.warning(
+                (_LOGGER.debug if profile.control.get("restore_may_be_empty") else _LOGGER.warning)(
                     "Cannot restore inverter control (%s): no target configured for '%s'",
                     reason,
                     action,
@@ -441,9 +618,12 @@ class Executor:
             await async_execute_steps(self.hass, steps)
         except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
             _LOGGER.error("Could not restore inverter control (%s): %s", reason, err)
+            self._fire_write("restore", action, 0.0, ok=False, error=str(err))
             return
+        self._fire_write("restore", action, 0.0, ok=True)
 
         self._last_applied.pop(AXIS_BATTERY, None)
+        self._note_guard_command(action, 0.0, dt_util.utcnow())
         self._held.discard(AXIS_BATTERY)
         self._prepared = False
         _LOGGER.info("Restored inverter control: %s", reason)
@@ -528,6 +708,35 @@ class Executor:
                 rules=["plan has no battery power for this moment; uncurtailing"],
             )
 
+        fleet_site = self._fleet_topology()
+        if fleet_site is not None and row.fleet is None:
+            return Decision(
+                action=MODE_SELF_CONSUME,
+                reason="plan has no per-battery columns",
+                loads=self._decide_loads(use_plan=True),
+                curtail=False,
+                rules=[
+                    "multi-inverter site but the plan has no per-battery columns; not dispatched"
+                ],
+            )
+
+        if row.fleet is not None and row.fleet.opposing_flow:
+            # One battery charging while another discharges is not something to
+            # command: dispatching the net would run both against each other.
+            return Decision(
+                action=MODE_SELF_CONSUME,
+                reason="plan has batteries charging and discharging at once",
+                loads=self._decide_loads(use_plan=True),
+                curtail=False,
+                rules=[
+                    "plan has batteries moving in opposite directions "
+                    f"({row.fleet.opposing_flow_w:.0f} W); not dispatched, uncurtailing"
+                ],
+            )
+
+        if fleet_site is not None and row.fleet is not None:
+            return self._decide_fleet(row.fleet, fleet_site)
+
         in_self_consume = (
             self.last_decision is not None and self.last_decision.action == MODE_SELF_CONSUME
         )
@@ -598,7 +807,7 @@ class Executor:
         """Why the phase clamp cannot run here, or None. See clamp_blocker."""
         config = self.coordinator.config
         profile = self._inverter_profile()
-        control = profile.control if profile is not None else {}
+        control = profile.control_for(config.inverter.options) if profile is not None else {}
         return clamp_blocker(
             battery_enabled=config.battery.enabled,
             battery_power_entity=config.battery_power_entity,
@@ -606,6 +815,23 @@ class Executor:
         )
 
     # -- phase guard ----------------------------------------------------------
+
+    def _note_guard_command(self, action: str, power_w: float, at: datetime) -> None:
+        """Tell the phase guard what the battery was just told to do, if anything fixed.
+
+        Positive charging, as the guard counts it. Self-consumption, or any
+        action without a setpoint, leaves the battery to the inverter: no
+        command to compare a reading against.
+        """
+        guard = self.coordinator.phase_guard
+        if guard is None:
+            return
+        command_w = {
+            MODE_FORCE_CHARGE: power_w,
+            MODE_IDLE: 0.0,
+            MODE_FORCE_DISCHARGE: -power_w,
+        }.get(action)
+        guard.note_command(command_w, at)
 
     @callback
     def async_phase_changed(self) -> None:
@@ -628,9 +854,57 @@ class Executor:
         finally:
             self._phase_apply_pending = False
 
+    def _fleet_retarget_needed(self, decision: Decision, topology: Topology) -> bool:
+        """Whether a new phase reading moves any battery's cap away from what is running."""
+        guard = self.coordinator.phase_guard
+        if guard is None or not self.control_enabled or not decision.batteries:
+            return False
+        requests = [
+            FleetRequest(
+                battery.id,
+                inverter.phase,
+                decision.batteries[battery.id].planned_w,
+            )
+            for battery in topology.batteries
+            if (command := decision.batteries.get(battery.id)) is not None
+            and (inverter := topology.inverter_by_id(battery.inverter_id)) is not None
+            and (command.planned_w or command.phase_cut_w or command.safety_refusal)
+        ]
+        if not requests:
+            return False
+        result = guard.arbitrate_fleet(requests)
+        deadband = self._deadband_w()
+        for request in requests:
+            command = decision.batteries[request.key]
+            if request.key in result.refused:
+                if command.action != MODE_SELF_CONSUME:
+                    return True
+                battery = next(b for b in topology.batteries if b.id == request.key)
+                inverter = topology.inverter_by_id(battery.inverter_id)
+                last = (
+                    self._last_applied.get(FLEET_AXIS_PREFIX + inverter.id)
+                    if inverter is not None
+                    else None
+                )
+                if last is not None and last.action != MODE_SELF_CONSUME:
+                    return True
+                continue
+            allowed = result.allowed_w.get(request.key, request.planned_w)
+            current = {
+                MODE_FORCE_CHARGE: command.power_w,
+                MODE_FORCE_DISCHARGE: -command.power_w,
+            }.get(command.action, 0.0)
+            # A cut is never within the deadband: the phase is over its limit.
+            if abs(allowed - current) >= deadband or abs(allowed) < abs(current) - 1.0:
+                return True
+        return False
+
     def _phase_retarget_needed(self) -> bool:
         decision = self.last_decision
         guard = self.coordinator.phase_guard
+        if guard is not None and decision is not None and decision.batteries:
+            topology = self._fleet_topology()
+            return topology is not None and self._fleet_retarget_needed(decision, topology)
         if guard is None or decision is None or not decision.planned_charge_w:
             return False
         if self.phase_clamp_blocker():
@@ -664,7 +938,11 @@ class Executor:
 
     def _deadband_w(self) -> float:
         profile = self._inverter_profile()
-        control = profile.control if profile is not None else {}
+        control = (
+            profile.control_for(self.coordinator.config.inverter.options)
+            if profile is not None
+            else {}
+        )
         return float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
 
     def _plan_usable(self) -> bool:
@@ -765,6 +1043,7 @@ class Executor:
             power_w=decision.power_w,
             profile=profile,
             now=now,
+            options=self.coordinator.config.inverter.options,
         ):
             return
 
@@ -777,9 +1056,14 @@ class Executor:
         except Exception as err:  # noqa: BLE001 - surfaced, and must not stop loads/curtail
             decision.error = str(err)
             _LOGGER.error("Failed to apply inverter action %s: %s", resolved_action, err)
+            self._fire_write("battery", resolved_action, decision.power_w, ok=False, error=str(err))
             return
+        self._fire_write("battery", resolved_action, decision.power_w, ok=True)
 
         self._last_applied[AXIS_BATTERY] = _Command(resolved_action, decision.power_w, now)
+        # Timed from when the write landed: the settle window is about the
+        # battery sensor catching up with it, not with the decision.
+        self._note_guard_command(resolved_action, decision.power_w, dt_util.utcnow())
         decision.applied = True
         _LOGGER.info(
             "Applied %s at %.0f W (%s)", resolved_action, decision.power_w, decision.reason
@@ -804,6 +1088,7 @@ class Executor:
             power_w=decision.curtail_w,
             profile=profile,
             now=now,
+            options=self.coordinator.config.inverter.options,
         ):
             return
 
@@ -813,7 +1098,11 @@ class Executor:
         except Exception as err:  # noqa: BLE001 - one bad axis must not stop the other
             decision.error = f"{decision.error}; {err}" if decision.error else str(err)
             _LOGGER.error("Failed to apply curtailment action %s: %s", curtail_action, err)
+            self._fire_write(
+                "curtailment", curtail_action, decision.curtail_w or 0.0, ok=False, error=str(err)
+            )
             return
+        self._fire_write("curtailment", curtail_action, decision.curtail_w or 0.0, ok=True)
 
         self._last_applied[AXIS_CURTAIL] = _Command(curtail_action, decision.curtail_w, now)
         decision.applied = True
@@ -842,7 +1131,16 @@ class Executor:
         _LOGGER.debug("Prepared %s for remote control", profile.key)
 
     def _should_issue(
-        self, *, axis: str, action: str, power_w: float, profile: Profile | None, now: datetime
+        self,
+        *,
+        axis: str,
+        action: str,
+        power_w: float,
+        profile: Profile | None,
+        now: datetime,
+        safety_cut: bool = False,
+        options: Mapping[str, Any] | None = None,
+        ledger: dict[str, _Command] | None = None,
     ) -> bool:
         """Whether this command is worth sending, on one axis.
 
@@ -865,14 +1163,14 @@ class Executor:
         independent commands to the same inverter -- a curtailment change must
         never be suppressed by the battery's deadband, or vice versa.
         """
-        control = profile.control if profile is not None else {}
-        last = self._last_applied.get(axis)
+        control = profile.control_for(options) if profile is not None else {}
+        last = (self._last_applied if ledger is None else ledger).get(axis)
 
         if last is None:
             return True
 
         age = (now - last.at).total_seconds()
-        if age < float(control.get("min_write_interval_s", 0)):
+        if not safety_cut and age < float(control.get("min_write_interval_s", 0)):
             _LOGGER.debug("Skipping %s %s: inside the minimum write interval", axis, action)
             return False
 
@@ -881,6 +1179,10 @@ class Executor:
 
         deadband = float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
         if abs(power_w - last.power_w) >= deadband:
+            return True
+        if safety_cut and power_w < last.power_w:
+            # A phase-guard cut is never within the deadband: leaving the old
+            # setpoint running keeps a phase over its limit.
             return True
 
         if control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT:
@@ -1005,7 +1307,513 @@ class Executor:
         _LOGGER.info("Turned %s %s", load.name, "on" if should_run else "off")
         return should_run
 
+    def _fire_write(
+        self,
+        kind: str,
+        action: str,
+        power_w: float,
+        *,
+        ok: bool,
+        error: str | None = None,
+        dry_run: bool = False,
+        inverter: Inverter | None = None,
+        inverter_id: str | None = None,
+        battery_ids: list[str] | None = None,
+    ) -> None:
+        """Announce one write to an inverter, for users' own counters and automations.
+
+        Fired once per attempt that reached the hardware path, never for a write
+        the deadband or the unchanged check suppressed. With the control switch
+        off it fires the same event with `dry_run` set, for what would have gone out.
+        """
+        if battery_ids is None:
+            battery_ids = [PRIMARY_BATTERY_ID] if inverter is None and inverter_id is None else []
+        if inverter is None:
+            topology = build_topology_from_entry(self.coordinator.config_entry)
+            wanted = inverter_id or PRIMARY_INVERTER_ID
+            inverter = topology.inverter_by_id(wanted)
+            inverter_id = wanted
+        self.hass.bus.async_fire(
+            EVENT_INVERTER_WRITE,
+            {
+                "inverter_id": inverter.id if inverter else inverter_id,
+                "inverter_name": inverter.name if inverter else inverter_id,
+                "battery_ids": battery_ids,
+                "kind": kind,
+                "action": action,
+                "power_w": round(power_w),
+                "ok": ok,
+                "error": error,
+                "dry_run": dry_run,
+            },
+        )
+
+    # -- multi-inverter sites -------------------------------------------------
+
+    def _fleet_topology(self) -> Topology | None:
+        """The site's topology when it has more than one inverter, else None.
+
+        Such a site never takes the single-inverter path: its batteries are
+        commanded one by one through their own inverter's profile, so the
+        aggregate P_batt is never written to inverter 0.
+        """
+        topology = build_topology_from_entry(self.coordinator.config_entry)
+        return topology if len(topology.inverters) > 1 else None
+
+    def _decide_fleet(self, fleet: FleetRow, topology: Topology) -> Decision:
+        commands: dict[str, BatteryCommand] = {}
+        for battery in topology.batteries:
+            power = fleet.battery_power_w.get(battery.id)
+            if power is None:
+                commands[battery.id] = BatteryCommand(
+                    MODE_SELF_CONSUME, reason="plan has no power for this battery"
+                )
+                continue
+            action, watts = decide_fleet_battery(power, battery)
+            commands[battery.id] = BatteryCommand(
+                action, watts, reason=f"plan schedules {power:.0f} W"
+            )
+        return Decision(
+            action=MODE_SELF_CONSUME,
+            reason=f"plan schedules {sum(fleet.battery_power_w.values()):.0f} W across "
+            f"{len(commands)} batteries",
+            loads=self._decide_loads(use_plan=True),
+            rules=["per-battery setpoints from the plan's own battery columns"],
+            batteries=commands,
+        )
+
+    def _fleet_profile(self, inverter: Inverter | None) -> Profile | None:
+        if inverter is None or not inverter.control_profile:
+            return None
+        return self.coordinator.profiles.get(inverter.control_profile)
+
+    def _fleet_site_blocker(self, topology: Topology) -> str | None:
+        """Why no battery of this site may be commanded right now, or None."""
+        if errors := shared_actuator_errors(topology):
+            return " ".join(errors)
+        if self.coordinator.fleet_armed_signature != control_signature(topology):
+            return "fleet control is not armed for the site as it is now"
+        return None
+
+    def fleet_battery_blocker(self, topology: Topology, battery: Battery) -> str | None:
+        """Why this battery would not be commanded right now, or None when it would."""
+        if not self.control_enabled:
+            return "the control switch is off"
+        if blocker := self._fleet_site_blocker(topology):
+            return blocker
+        if self._fleet_profile(topology.inverter_by_id(battery.inverter_id)) is None:
+            return "its inverter has no control profile"
+        if battery.id != PRIMARY_BATTERY_ID and not self.coordinator.battery_control_enabled.get(
+            battery.id, False
+        ):
+            return "its control switch is off"
+        return None
+
+    def _fleet_stale_reason(self, battery: Battery) -> str | None:
+        for label, entity_id in (("SOC", battery.soc_entity), ("power", battery.power_entity)):
+            if not entity_id:
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in ("unknown", "unavailable", ""):
+                return f"{label} reading {entity_id} is unavailable"
+        return None
+
+    def _fleet_target(self, inverter: Inverter, battery: Battery) -> _Target:
+        soc: float | None = None
+        if battery.soc_entity and (state := self.hass.states.get(battery.soc_entity)) is not None:
+            try:
+                soc = float(state.state)
+            except ValueError:
+                soc = None
+        return _Target(
+            options=inverter.options_dict(), soc=soc, soc_target=battery.soc_target * 100
+        )
+
+    async def _async_apply_fleet(self, decision: Decision, topology: Topology) -> Decision:
+        """Command each battery through its own inverter, one write at a time."""
+        decision.curtail = None
+        for battery in topology.batteries:
+            decision.batteries.setdefault(
+                battery.id, BatteryCommand(decision.action, 0.0, decision.reason)
+            )
+
+        self._fallback_stale_batteries(decision, topology)
+        self._arbitrate_fleet_phases(decision, topology)
+
+        work: list[_FleetWrite] = []
+        for battery in topology.batteries:
+            command = decision.batteries[battery.id]
+            inverter = topology.inverter_by_id(battery.inverter_id)
+            profile = self._fleet_profile(inverter)
+            if inverter is None or profile is None:
+                command.reason = f"{command.reason}; no inverter profile, advisory only"
+                continue
+            label = battery.name or battery.id
+            target = self._fleet_target(inverter, battery)
+            ceiling_w = command.power_w if command.phase_cut_w else None
+            write_w = (
+                math.floor(command.power_w) if ceiling_w is not None else round(command.power_w)
+            )
+            resolved = self._resolve_action(
+                profile, command.action, write_w, ceiling_w, target=target
+            )
+            if resolved != command.action:
+                decision.rules.append(
+                    f"{label}: {command.action}→{resolved}: profile has no usable "
+                    f"'{command.action}' action"
+                )
+                command.action = resolved
+            try:
+                steps = render_action(
+                    self.hass,
+                    profile,
+                    target.options,
+                    command.action,
+                    power_w=write_w,
+                    ceiling_w=ceiling_w,
+                    soc=target.soc,
+                    soc_target=target.soc_target,
+                )
+            except ProfileError as err:
+                command.error = str(err)
+                _LOGGER.error("Cannot resolve %s action for %s: %s", command.action, label, err)
+                continue
+            if steps_are_noop(steps):
+                command.error = (
+                    f"'{command.action}' has no target configured, so no command was sent"
+                )
+                continue
+            command.steps = steps
+            work.append(_FleetWrite(battery, inverter, profile, target, command))
+
+        errors = [
+            f"{battery.name or battery.id}: {decision.batteries[battery.id].error}"
+            for battery in topology.batteries
+            if decision.batteries[battery.id].error
+        ]
+        if errors:
+            decision.error = "; ".join(errors)
+
+        self._summarise_fleet(decision)
+        decision.steps = [
+            {"battery": item.battery.id, **step} for item in work for step in item.command.steps
+        ]
+
+        site_blocker = self._fleet_site_blocker(topology) if self.control_enabled else None
+        allowed = [
+            item for item in work if self.fleet_battery_blocker(topology, item.battery) is None
+        ]
+        allowed_axes = {FLEET_AXIS_PREFIX + item.inverter.id for item in allowed}
+        if site_blocker:
+            decision.rules.append(f"fleet control blocked: {site_blocker}")
+
+        # Anything held that this cycle will not command is handed back first:
+        # the gate went off, the battery's own switch did, or its profile went.
+        await self._async_restore_fleet(
+            "fleet control no longer permitted",
+            axes={axis for axis in self._held if axis.startswith(FLEET_AXIS_PREFIX)} - allowed_axes,
+        )
+
+        if not self.control_enabled:
+            decision.reason = f"{decision.reason} (control disabled, not applied)"
+            for load in self.coordinator.loads.all():
+                load.observe_command(False, decision.at or dt_util.utcnow())
+            now = dt_util.utcnow()
+            for item in work:
+                self._note_would_write(
+                    kind="battery",
+                    inverter=item.inverter,
+                    battery_ids=[item.battery.id],
+                    axis=FLEET_AXIS_PREFIX + item.inverter.id,
+                    action=item.command.action,
+                    power_w=item.command.power_w,
+                    profile=item.profile,
+                    options=item.target.options,
+                    now=now,
+                    safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
+                )
+            self._record(decision)
+            _LOGGER.debug("Would apply fleet commands: %s", decision.reason)
+            return decision
+
+        self._dry_applied.clear()
+        await self._async_execute_fleet(decision, allowed)
+        await self._async_apply_loads(decision)
+        self._record(decision)
+        return decision
+
+    def _fallback_stale_batteries(self, decision: Decision, topology: Topology) -> None:
+        """Hand a battery whose SOC or power reading is gone back to its own logic."""
+        for battery in topology.batteries:
+            command = decision.batteries[battery.id]
+            if command.action != MODE_SELF_CONSUME and (stale := self._fleet_stale_reason(battery)):
+                label = battery.name or battery.id
+                decision.rules.append(f"{label}: {stale}; handed back to self-consumption")
+                command.action, command.power_w = MODE_SELF_CONSUME, 0.0
+                command.reason = f"{stale}; handed back to self-consumption"
+
+    def _fleet_phase_requests(self, decision: Decision, topology: Topology) -> list[FleetRequest]:
+        """The batteries holding a setpoint the phase guard has to place on the fuse."""
+        requests: list[FleetRequest] = []
+        for battery in topology.batteries:
+            command = decision.batteries[battery.id]
+            inverter = topology.inverter_by_id(battery.inverter_id)
+            if (
+                inverter is None
+                or command.action not in (MODE_FORCE_CHARGE, MODE_FORCE_DISCHARGE, MODE_IDLE)
+                or self._fleet_profile(inverter) is None
+                or (
+                    battery.id != PRIMARY_BATTERY_ID
+                    and not self.coordinator.battery_control_enabled.get(battery.id, False)
+                )
+            ):
+                continue
+            planned_w = {
+                MODE_FORCE_CHARGE: command.power_w,
+                MODE_FORCE_DISCHARGE: -command.power_w,
+                MODE_IDLE: 0.0,
+            }[command.action]
+            command.planned_w = planned_w
+            requests.append(FleetRequest(battery.id, inverter.phase, planned_w))
+        return requests
+
+    def _arbitrate_fleet_phases(self, decision: Decision, topology: Topology) -> None:
+        """Fit every battery's setpoint under the main fuse's phases, together.
+
+        A battery the guard cannot place or read is handed back to
+        self-consumption rather than passed through: its charge is the one
+        thing nobody could then account for. The rest are cut as far as the
+        worst phase needs, to a hold at 0 W below the profile's useful minimum.
+        """
+        guard = self.coordinator.phase_guard
+        if guard is None:
+            return
+        requests = self._fleet_phase_requests(decision, topology)
+        if not requests:
+            return
+        result = guard.arbitrate_fleet(requests)
+        decision.rules.extend(result.rules)
+        for battery in topology.batteries:
+            command = decision.batteries[battery.id]
+            label = battery.name or battery.id
+            if reason := result.refused.get(battery.id):
+                decision.rules.append(
+                    f"phase guard: {label}: {reason}; handed back to self-consumption"
+                )
+                inverter = topology.inverter_by_id(battery.inverter_id)
+                last = (
+                    self._last_applied.get(FLEET_AXIS_PREFIX + inverter.id)
+                    if inverter is not None
+                    else None
+                )
+                command.phase_cut_w = max(
+                    command.phase_cut_w,
+                    abs(command.planned_w),
+                    last.power_w if last is not None and last.action != MODE_SELF_CONSUME else 0.0,
+                )
+                command.safety_refusal = True
+                command.action, command.power_w = MODE_SELF_CONSUME, 0.0
+                command.reason = f"phase guard: {reason}; handed back to self-consumption"
+            elif (allowed := result.allowed_w.get(battery.id)) is not None:
+                if allowed == command.planned_w:
+                    continue
+                command.phase_cut_w = abs(command.planned_w) - abs(allowed)
+                command.reason = f"{command.reason}; phase guard cut it to {allowed:.0f} W"
+                if allowed > 0:
+                    command.action, command.power_w = MODE_FORCE_CHARGE, allowed
+                elif allowed < 0:
+                    command.action, command.power_w = MODE_FORCE_DISCHARGE, -allowed
+                else:
+                    command.action, command.power_w = MODE_IDLE, 0.0
+
+    @staticmethod
+    def _summarise_fleet(decision: Decision) -> None:
+        """Describe the fleet as a whole in the decision's own aggregate fields."""
+        commands = list(decision.batteries.values())
+        actions = {command.action for command in commands}
+        decision.action = actions.pop() if len(actions) == 1 else ACTION_MIXED
+        decision.power_w = (
+            sum(command.power_w for command in commands) if decision.action != ACTION_MIXED else 0.0
+        )
+
+    def _fleet_load_change_w(self, item: _FleetWrite) -> float:
+        """How much more charging the fuse carries after this write; negative sorts first."""
+        signed = {
+            MODE_FORCE_CHARGE: item.command.power_w,
+            MODE_FORCE_DISCHARGE: -item.command.power_w,
+        }.get(item.command.action, 0.0)
+        last = self._last_applied.get(FLEET_AXIS_PREFIX + item.inverter.id)
+        before = {
+            MODE_FORCE_CHARGE: last.power_w if last else 0.0,
+            MODE_FORCE_DISCHARGE: -last.power_w if last else 0.0,
+        }.get(last.action if last else "", 0.0)
+        return signed - before
+
+    async def _async_execute_fleet(self, decision: Decision, work: list[_FleetWrite]) -> None:
+        """Write the commands in order. The first failure stops the rest and hands back all."""
+        now = dt_util.utcnow()
+        # Of the writes that go out, reductions of what the fuse carries come first: raising one battery
+        # before the other has been lowered would hold both at the new setpoints
+        # for the length of a write.
+        issued = [
+            item
+            for item in work
+            if self._should_issue(
+                axis=FLEET_AXIS_PREFIX + item.inverter.id,
+                action=item.command.action,
+                power_w=item.command.power_w,
+                profile=item.profile,
+                now=now,
+                safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
+                options=item.target.options,
+            )
+        ]
+        if self.coordinator.phase_guard is not None:
+            issued.sort(key=self._fleet_load_change_w)
+        for item in issued:
+            axis = FLEET_AXIS_PREFIX + item.inverter.id
+            command = item.command
+
+            # Before the first step, not after the last: see `_held`.
+            self._held.add(axis)
+            self._fleet_owned[axis] = _Owned(
+                item.profile.key, item.target, item.battery.name or item.battery.id
+            )
+            try:
+                if axis not in self._fleet_prepared and item.profile.defines(ACTION_PREPARE):
+                    prepare = render_action(
+                        self.hass,
+                        item.profile,
+                        item.target.options,
+                        ACTION_PREPARE,
+                        power_w=round(command.power_w),
+                        soc=item.target.soc,
+                        soc_target=item.target.soc_target,
+                    )
+                    await async_execute_steps(self.hass, prepare)
+                    self._fleet_prepared.add(axis)
+                await async_execute_steps(self.hass, command.steps)
+            except Exception as err:  # noqa: BLE001 - surfaced, then everything is handed back
+                label = item.battery.name or item.battery.id
+                command.error = str(err)
+                self._fire_write(
+                    "battery",
+                    command.action,
+                    command.power_w,
+                    ok=False,
+                    error=str(err),
+                    inverter=item.inverter,
+                    battery_ids=[item.battery.id],
+                )
+                decision.error = (
+                    f"{decision.error}; {label}: {err}" if decision.error else (f"{label}: {err}")
+                )
+                _LOGGER.error("Failed to apply %s for %s: %s", command.action, label, err)
+                decision.rules.append(
+                    f"write to {label} failed; dispatch stopped and held inverters handed back"
+                )
+                for held in [a for a in self._last_applied if a.startswith(FLEET_AXIS_PREFIX)]:
+                    del self._last_applied[held]
+                await self._async_restore_fleet("a fleet write failed")
+                decision.applied = False
+                for other in decision.batteries.values():
+                    other.applied = False
+                return
+
+            self._fire_write(
+                "battery",
+                command.action,
+                command.power_w,
+                ok=True,
+                inverter=item.inverter,
+                battery_ids=[item.battery.id],
+            )
+            self._last_applied[axis] = _Command(command.action, command.power_w, now)
+            if (guard := self.coordinator.phase_guard) is not None:
+                signed_w = {
+                    MODE_FORCE_CHARGE: command.power_w,
+                    MODE_IDLE: 0.0,
+                    MODE_FORCE_DISCHARGE: -command.power_w,
+                }.get(command.action)
+                guard.note_command(signed_w, dt_util.utcnow(), key=item.battery.id)
+            command.applied = True
+            decision.applied = True
+            _LOGGER.info(
+                "Applied %s at %.0f W to %s (%s)",
+                command.action,
+                command.power_w,
+                item.battery.name or item.battery.id,
+                command.reason,
+            )
+
+    async def _async_restore_fleet(self, reason: str, axes: set[str] | None = None) -> None:
+        """Hand the named inverters (default: every one held) back to their own control.
+
+        One that cannot be handed back stays held, to be retried; it never stops
+        the others.
+        """
+        for axis in sorted(self._held):
+            if not axis.startswith(FLEET_AXIS_PREFIX) or (axes is not None and axis not in axes):
+                continue
+            owned = self._fleet_owned.get(axis)
+            axis_inverter = axis[len(FLEET_AXIS_PREFIX) :]
+            profile = self.coordinator.profiles.get(owned.profile_key) if owned else None
+            if owned is None or profile is None:
+                _LOGGER.warning("Cannot restore %s (%s): its profile is gone", axis, reason)
+                self._forget_fleet_axis(axis)
+                continue
+            action = self._resolve_restore_action(profile, owned.target)
+            if not profile.defines(action):
+                self._forget_fleet_axis(axis)
+                continue
+            try:
+                steps = render_action(
+                    self.hass,
+                    profile,
+                    owned.target.options,
+                    action,
+                    power_w=0,
+                    soc=owned.target.soc,
+                    soc_target=owned.target.soc_target,
+                )
+                if steps_are_noop(steps):
+                    (
+                        _LOGGER.debug
+                        if profile.control.get("restore_may_be_empty")
+                        else _LOGGER.warning
+                    )(
+                        "Cannot restore %s (%s): no target configured for '%s'",
+                        owned.battery_name,
+                        reason,
+                        action,
+                    )
+                    self._forget_fleet_axis(axis)
+                    continue
+                await async_execute_steps(self.hass, steps)
+            except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
+                _LOGGER.error("Could not restore %s (%s): %s", owned.battery_name, reason, err)
+                self._fire_write(
+                    "restore", action, 0.0, ok=False, error=str(err), inverter_id=axis_inverter
+                )
+                continue
+            self._fire_write("restore", action, 0.0, ok=True, inverter_id=axis_inverter)
+            self._forget_fleet_axis(axis)
+            _LOGGER.info("Restored %s: %s", owned.battery_name, reason)
+
+    def _forget_fleet_axis(self, axis: str) -> None:
+        self._last_applied.pop(axis, None)
+        self._held.discard(axis)
+        self._fleet_owned.pop(axis, None)
+        self._fleet_prepared.discard(axis)
+
     # -- profile --------------------------------------------------------------
+
+    def _primary_target(self) -> _Target:
+        return _Target(
+            options=self.coordinator.config.inverter.options,
+            soc=self.coordinator.soc_percent,
+            soc_target=self.coordinator.config.battery.soc_target * 100,
+        )
 
     def _action_unusable(
         self,
@@ -1013,6 +1821,7 @@ class Executor:
         action: str,
         power_w: float = 0,
         ceiling_w: float | None = None,
+        target: _Target | None = None,
     ) -> bool:
         """Whether the profile cannot do this action right now.
 
@@ -1023,24 +1832,28 @@ class Executor:
         """
         if not profile.defines(action):
             return True
+        target = target or self._primary_target()
         try:
             steps = render_action(
                 self.hass,
                 profile,
-                self.coordinator.config.inverter.options,
+                target.options,
                 action,
                 power_w=power_w,
                 ceiling_w=ceiling_w,
-                soc=self.coordinator.soc_percent,
-                soc_target=self.coordinator.config.battery.soc_target * 100,
+                soc=target.soc,
+                soc_target=target.soc_target,
             )
         except ProfileError:
             # Not our call: the real render reports it, as an error.
             return False
         return steps_are_noop(steps)
 
-    def _resolve_restore_action(self, profile: Profile) -> str:
-        if profile.defines(ACTION_RESTORE) and not self._action_unusable(profile, ACTION_RESTORE):
+    def _resolve_restore_action(self, profile: Profile, target: _Target | None = None) -> str:
+        if profile.defines(ACTION_RESTORE) and (
+            profile.control.get("restore_may_be_empty")
+            or not self._action_unusable(profile, ACTION_RESTORE, target=target)
+        ):
             return ACTION_RESTORE
         return MODE_SELF_CONSUME
 
@@ -1050,6 +1863,7 @@ class Executor:
         action: str,
         power_w: float = 0,
         ceiling_w: float | None = None,
+        target: _Target | None = None,
     ) -> str:
         """The action to actually render, when the plan's own choice is unusable.
 
@@ -1072,12 +1886,12 @@ class Executor:
         render. If ``self_consume`` is unusable too, the action is returned as
         is, and the caller reports that nothing was sent.
         """
-        if not self._action_unusable(profile, action, power_w, ceiling_w):
+        if not self._action_unusable(profile, action, power_w, ceiling_w, target):
             return action
         if not profile.defines(action) and action != MODE_IDLE:
             return action
         if action != MODE_SELF_CONSUME and not self._action_unusable(
-            profile, MODE_SELF_CONSUME, power_w, ceiling_w
+            profile, MODE_SELF_CONSUME, power_w, ceiling_w, target
         ):
             return MODE_SELF_CONSUME
         return action
@@ -1089,4 +1903,4 @@ class Executor:
         return self.coordinator.profiles.get(selection.key)
 
 
-__all__ = ["Decision", "Executor"]
+__all__ = ["BatteryCommand", "Decision", "Executor"]

@@ -31,11 +31,12 @@ control switch says.
 
 | Profile | Route | Notes |
 |---|---|---|
-| **Sungrow SH-RT hybrid** | mkaiser's Modbus package (Marketplace) | SH5.0RT–SH10RT. Needs local Modbus TCP — the cloud-based core Sungrow integration cannot write these registers |
+| **Sungrow SH-RT hybrid** | mkaiser's Modbus package (Marketplace) or TCzerny's [ha-modbus-manager](https://github.com/TCzerny/ha-modbus-manager) | SH5.0RT–SH10RT. Needs local Modbus TCP — the cloud-based core Sungrow integration cannot write these registers |
 | **Sungrow SH-T 15–25 kW** — *untested* | mkaiser's Modbus package (Marketplace) | SH15T–SH25T. Same registers as the SH-RT, but raise the package's `sungrow_modbus_battery_max_power` secret first — it defaults to 5000 W |
 | **Huawei SUN2000 M1 / MB0** — *untested* | `wlcrs/huawei_solar` (Marketplace) | Needs the installer account and "elevate permissions" ticked at setup. Forced charge expires by itself and is re-issued each slot |
 | **Deye SUN-5K–25K-SG01HP3-EU (ha-solarman)** | `davidrapan/ha-solarman` (Marketplace), `deye_p3` | Tested OK based on a user hardware report. TOU switching: off for charge/idle, on for discharge/self-consumption. Set all six TOU programs to Charging = Disabled and a low SOC (reporter uses 10) before enabling control; check actual pack voltage and current ceilings; not verified on every model/firmware |
 | **SolaX X3-Hybrid G4 / X3-Ultra** — *untested* | `wills106/homeassistant-solax-modbus` (Marketplace) | The core `solax` integration is read-only. Every command needs the trigger button, and self-reverts when its autorepeat runs out |
+| **Growatt SPA 3000–6000TL-BL** — *untested* | Growatt Modbus TCP, `0xAHA/Growatt_ModbusTCP` (HACS) with the SPA profile; not the cloud `growatt_server` | AC-coupled battery inverters, one entry per inverter. Charge and discharge rates are a percentage, so *Rated power* must match the unit. Idle is Battery First at a 0 % charge rate (untested), since several SPAs in Load First can cross-charge; optional Battery First period enable; "Leave inverter mode on restore" is optional See [several inverters](multiple_inverters.md) |
 | **Growatt MOD / MID TL3-XH** — *untested* | `wills106/homeassistant-solax-modbus` (Marketplace) | No power setpoint; dedicates one time-of-use slot to the plan. Percentages, so it needs your rated power. No curtailment |
 | **Sigenergy SigenStor** — *untested* | `TypQxQ/Sigenergy-Local-Modbus` (Marketplace) | Turn off the integration's read-only mode and enable the control entities first — they ship disabled. Direction from the EMS mode, magnitude from the ESS limits |
 | **Ferroamp EnergyHub** — *untested* | `jonasbkarlsson/ferroamp_operation_settings` (Marketplace) | Cloud, through the Ferroamp Portal; every command ends by pressing the integration's Update button. Manual mode for forced charge, discharge and idle; Peak Shaving for self-consumption |
@@ -91,6 +92,43 @@ self-consumption script is required, since the executor calls it whenever
 the plan goes stale; leave any of the other three unset if your inverter
 genuinely has no such mode, and that action is skipped instead of being
 called with nothing to call.
+
+## Step size and write frequency
+
+How finely a profile steps the power, and how often it writes, is set by
+`round_to`, `deadband_w` and `min_write_interval_s` in the profile's
+`control:` block. They are in the profile file, not in a settings screen. See
+[Step sizes and how often it writes](profiles.md#step-sizes-and-how-often-it-writes).
+
+## Write event
+
+Every write to an inverter fires an `emhass_companion_inverter_write` event, so
+you can count writes, graph them or alert on failures with your own
+automations. Writes the deadband or the "nothing changed" check suppress fire
+nothing.
+
+| Field | Meaning |
+| --- | --- |
+| `inverter_id`, `inverter_name` | Which inverter was written to. A single-inverter site is `inverter_0`. |
+| `battery_ids` | The batteries the write commands (empty for a hand-back). |
+| `kind` | `battery`, `curtailment` or `restore`. |
+| `action` | The profile action, such as `charge`, `discharge`, `idle` or `self_consume`. |
+| `power_w` | The power written, rounded to whole watts. |
+| `ok`, `error` | Whether the service call succeeded, and why not. |
+| `dry_run` | `true` when the control switch is off and the write was only simulated. |
+
+To count one inverter's writes, trigger on the event with
+`event_data: {inverter_id: inverter_1}` and increment a `counter` helper.
+
+### Dry run
+
+With the control switch **off**, the same event fires for every write that
+would have gone out, with `dry_run: true` (and `ok: true`, `error: null`, since
+nothing was attempted). It follows the same deadband, minimum interval and
+re-issue rules as a real write, so a night with control off shows how many
+register writes enabling it would cost. Count live writes only with
+`condition: "{{ not trigger.event.data.dry_run }}"`; an existing automation
+that doesn't check the field will also match dry-run events.
 
 ## Entities
 
