@@ -238,6 +238,7 @@ from .const import (
     RECURRENCE_DAILY,
     RECURRENCE_SURPLUS,
     RECURRENCES,
+    SETUP_DOCS_URL,
     SUBENTRY_TYPE_DEFERRABLE,
     SUBENTRY_TYPE_INVERTER,
     SUBENTRY_TYPE_LOAD_GROUP,
@@ -1114,7 +1115,8 @@ class _PriceFlowMixin:
             data_schema=vol.Schema(tariff_side_schema(side, defaults, advanced_open=bool(errors))),
             errors=errors,
             description_placeholders={
-                "integration": self._price_profile_map()[self._price_key].name
+                "integration": self._price_profile_map()[self._price_key].name,
+                "docs_url": SETUP_DOCS_URL,
             },
         )
 
