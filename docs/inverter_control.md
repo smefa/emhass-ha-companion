@@ -115,25 +115,20 @@ nothing.
 | `action` | The profile action, such as `charge`, `discharge`, `idle` or `self_consume`. |
 | `power_w` | The power written, rounded to whole watts. |
 | `ok`, `error` | Whether the service call succeeded, and why not. |
+| `dry_run` | `true` when the control switch is off and the write was only simulated. |
 
 To count one inverter's writes, trigger on the event with
 `event_data: {inverter_id: inverter_1}` and increment a `counter` helper.
 
-### Built-in write counters
+### Dry run
 
-`sensor.*_battery_action` carries a `write_counts` attribute (also in the
-diagnostics download): per inverter, the tallies since Home Assistant started.
-
-| Counter | Meaning |
-| --- | --- |
-| `ok`, `failed` | Battery and curtailment writes that succeeded or failed. |
-| `restore_ok`, `restore_failed` | Hand-backs to the inverter's own control. |
-| `would_write` | Writes a cycle with the control switch **off** would have made. |
-
-`would_write` uses the same deadband, minimum interval and re-issue rules as a
-real write, so a dry run overnight shows how many register writes enabling
-control would cost. While the switch is off, `ok` and `failed` stay at 0. Counts
-are not kept across a restart.
+With the control switch **off**, the same event fires for every write that
+would have gone out, with `dry_run: true` (and `ok: true`, `error: null`, since
+nothing was attempted). It follows the same deadband, minimum interval and
+re-issue rules as a real write, so a night with control off shows how many
+register writes enabling it would cost. Count live writes only with
+`condition: "{{ not trigger.event.data.dry_run }}"`; an existing automation
+that doesn't check the field will also match dry-run events.
 
 ## Entities
 
