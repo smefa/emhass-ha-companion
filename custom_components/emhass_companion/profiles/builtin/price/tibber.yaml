@@ -4,9 +4,8 @@ version: 1
 description: >-
   Fetches prices through the Tibber integration's get_prices action.
 notes: >-
-  Tibber returns the *total* price, with VAT, taxes and grid fees already
-  included. Set the import tariff mode to "already includes costs" rather than
-  adding them a second time.
+  Tibber returns the total price, with VAT included. You choose how to handle
+  it on the next page.
 
   The action returns one list per home, keyed by the home's name in the Tibber
   app. If the name below is wrong the error lists the names that do exist.

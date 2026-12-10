@@ -19,7 +19,7 @@ NETWORK_TARIFF_DOCS_URL: Final = (
 )
 
 PRICE_DOCS_URL: Final = (
-    "https://smefa.github.io/emhass-ha-companion/guide/setup/#3-buy-and-sell-prices"
+    "https://smefa.github.io/emhass-ha-companion/guide/setup/#entity-attribute-your-own-price-list"
 )
 
 # --- EMHASS backend contract -------------------------------------------------

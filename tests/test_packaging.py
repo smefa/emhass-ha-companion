@@ -128,7 +128,6 @@ def test_section_descriptions_are_single_line_plain_text(filename):
     ("step", "blocks", "count"),
     [
         ("pv", ("config", "options"), 3),
-        ("price", ("config",), 4),
         ("temperature", ("options",), 2),
     ],
 )
@@ -419,7 +418,9 @@ def test_config_flow_steps_are_translated(strings):
         "user",
         "price",
         "price_options",
-        "tariff",
+        "buy_price",
+        "sell_price",
+        "price_forecast",
         "pv",
         "pv_options",
         "load",
@@ -437,6 +438,19 @@ def test_options_flow_menu_is_translated(strings):
     for option in ("battery", "inverter_settings", "grid", "tariff", "inverter"):
         assert option in menu
         assert option in strings["options"]["step"]
+
+
+def test_price_pages_are_translated_in_both_flows(strings):
+    for block in ("config", "options"):
+        steps = strings[block]["step"]
+        for step in (
+            "price" if block == "config" else "tariff",
+            "price_options",
+            "buy_price",
+            "sell_price",
+            "price_forecast",
+        ):
+            assert steps[step].get("title"), (block, step)
 
 
 def test_battery_action_states_are_translated(strings):

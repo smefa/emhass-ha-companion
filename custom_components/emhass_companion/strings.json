@@ -28,27 +28,19 @@
         }
       },
       "price": {
-        "title": "Electricity prices",
-        "description": "Installed sources are selectable. Live price data requires a provider integration; install one of the integrations listed as **Not installed (if any)** below, or use an entity that already provides price data.\n\n{profiles}\n\n**Not installed (if any)**\n{uninstalled_profiles}\n\nA flat tariff, Amber, or prices from another entity? Open **Advanced settings**.",
+        "title": "Where do the prices come from?",
+        "description": "Choose a fixed price, or an integration you already use. All prices are handled as standard decimal amounts in your chosen currency, not in cents.{uninstalled_profiles}\n\n\"Entity attribute\" can use a custom list of prices. **[How to set it up]({docs})**",
         "data": {
-          "profile": "Price source"
+          "price_kind": "Prices come from",
+          "profile": "Which integration?"
         },
-        "sections": {
-          "advanced": {
-            "name": "Advanced settings",
-            "description": "Other price sources.",
-            "data": {
-              "profile": "Other price source"
-            },
-            "data_description": {
-              "profile": "1. A flat rate or a simple peak and off-peak split, for when you have no dynamic pricing.\n2. Reads a price forecast from any entity.\n3. The core Amber Electric integration.\n4. The Amber Express custom integration."
-            }
-          }
+        "data_description": {
+          "profile": "Only used when you choose an integration."
         }
       },
       "price_options": {
-        "title": "Configure {profile}",
-        "description": "{notes}",
+        "title": "{heading}",
+        "description": "{lead}{notes}",
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -56,40 +48,60 @@
           }
         }
       },
-      "tariff": {
-        "title": "Buy and sell prices",
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.",
+      "buy_price": {
+        "title": "Buy price",
+        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
         "data": {
-          "buy_mode": "Import price method",
-          "buy_multiplier": "Import multiplier",
-          "buy_adder": "Import addition (source currency/kWh)",
-          "sell_mode": "Export price method",
-          "sell_multiplier": "Export multiplier",
-          "sell_adder": "Export addition (source currency/kWh)"
-        },
-        "data_description": {
-          "buy_multiplier": "Multiplied with the spot price. Use 1.25 for 25% VAT.",
-          "buy_adder": "Added after the multiplier. Grid fees, energy tax, supplier markup. Use the same currency as the selected price source (€/kWh for a euro-denominated source).",
-          "sell_adder": "Added after the multiplier. Any per-kWh export compensation, in the same currency as the selected price source."
+          "buy_mode": "Does the price include everything?",
+          "buy_multiplier": "VAT factor",
+          "buy_adder": "Fee per kWh"
         },
         "sections": {
           "advanced": {
-            "name": "Advanced settings",
-            "description": "Price templates, only used when the method above is Template (the variables spot and time, your local time, are available), and the optional price forecast.",
+            "name": "Advanced",
+            "description": "Leave empty unless you need it. A formula replaces the choice above.",
             "data": {
-              "buy_template": "Import template",
-              "sell_template": "Export template",
-              "forecast_api_key": "Forecast API key",
-              "forecast_area": "Forecast area",
-              "forecast_provider": "Price forecast source"
+              "buy_template": "My own formula"
             },
             "data_description": {
-              "buy_template": "Only used in Template mode. `spot` and `time` (your local time) are available.",
-              "sell_template": "Only used in Template mode. `spot` and `time` (your local time) are available.",
-              "forecast_area": "Your bidding zone as the source names it, for example SE2 or DE.",
-              "forecast_provider": "Fills price hours your source has not published yet (for example tomorrow before the day-ahead auction) with a forecast, fitted to match your own prices. Off repeats the previous day instead. The key and area below are for the source chosen here. eupowerprices.com is for personal, non-commercial use only."
+              "buy_template": "Example: `{{ spot * 1.25 + 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
             }
           }
+        }
+      },
+      "sell_price": {
+        "title": "Sell price",
+        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "sell_mode": "Is it the price you get?",
+          "sell_multiplier": "Factor",
+          "sell_adder": "Amount per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Leave empty unless you need it. A formula replaces the choice above.",
+            "data": {
+              "sell_template": "My own formula"
+            },
+            "data_description": {
+              "sell_template": "Example: `{{ spot - 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+            }
+          }
+        }
+      },
+      "price_forecast": {
+        "title": "Look further ahead (optional)",
+        "description": "Prices for tomorrow are often published only in the afternoon. This fills in the hours that are not published yet, so the plan can look 48 hours ahead.\n\nYou can skip this. Plans for today and tomorrow work without it.",
+        "data": {
+          "forecast_provider": "Forecast source",
+          "forecast_area": "Area",
+          "forecast_api_key": "API key"
+        },
+        "data_description": {
+          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only.",
+          "forecast_area": "For example SE3, NO1 or DE.",
+          "forecast_api_key": "Needed for the sources that use one."
         }
       },
       "pv": {
@@ -461,7 +473,8 @@
       "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
-      "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
+      "price_profile_required": "Choose an integration from the list, or pick a fixed price.",
+      "template_required": "Enter your own formula under Advanced, or pick another choice.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
       "invalid_auth": "The API token is missing or incorrect.",
@@ -707,37 +720,81 @@
         }
       },
       "tariff": {
-        "title": "Buy and sell prices",
+        "title": "Where do the prices come from?",
+        "description": "Choose a fixed price, or an integration you already use. All prices are handled as standard decimal amounts in your chosen currency, not in cents.{uninstalled_profiles}\n\n\"Entity attribute\" can use a custom list of prices. **[How to set it up]({docs})**",
         "data": {
-          "profile": "Price source",
-          "buy_mode": "Import price method",
-          "buy_multiplier": "Import multiplier",
-          "buy_adder": "Import addition (source currency/kWh)",
-          "sell_mode": "Export price method",
-          "sell_multiplier": "Export multiplier",
-          "sell_adder": "Export addition (source currency/kWh)"
+          "price_kind": "Prices come from",
+          "profile": "Which integration?"
         },
-        "description": "Your price source provides raw spot prices. Add whatever your supplier and grid operator charge on top, and what you are paid for exports. Prices and additions use the same currency per kWh as your selected price source (for example, €/kWh for a euro-denominated source).\n\nUse **Linear** for VAT plus a fixed markup per kWh, **Already includes costs** if your price source already adds them, or **Template** for tiered or time-of-day pricing, which is entered under **Advanced settings**. See the [documentation]({docs}) for examples.\n\n**Supported providers not installed (if any)**\n{uninstalled_profiles}\n\nInstall a provider integration for live prices, or use **Prices from an entity attribute** if you already have a compatible price entity.",
         "data_description": {
-          "buy_adder": "Added after the multiplier. Use the same currency as the selected price source (€/kWh for a euro-denominated source).",
-          "sell_adder": "Added after the multiplier. Use the same currency as the selected price source."
-        },
+          "profile": "Only used when you choose an integration."
+        }
+      },
+      "price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
         "sections": {
           "advanced": {
             "name": "Advanced settings",
-            "description": "Price templates, only used when the method above is Template (the variables spot and time, your local time, are available), and the optional price forecast.",
+            "description": "Parsing details and fixed option names. The defaults suit most setups."
+          }
+        },
+        "data": {}
+      },
+      "buy_price": {
+        "title": "Buy price",
+        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "buy_mode": "Does the price include everything?",
+          "buy_multiplier": "VAT factor",
+          "buy_adder": "Fee per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Leave empty unless you need it. A formula replaces the choice above.",
             "data": {
-              "buy_template": "Import template",
-              "sell_template": "Export template",
-              "forecast_api_key": "Forecast API key",
-              "forecast_area": "Forecast area",
-              "forecast_provider": "Price forecast source"
+              "buy_template": "My own formula"
             },
             "data_description": {
-              "forecast_area": "Your bidding zone as the source names it, for example SE2 or DE.",
-              "forecast_provider": "Fills price hours your source has not published yet (for example tomorrow before the day-ahead auction) with a forecast, fitted to match your own prices. Off repeats the previous day instead. The key and area below are for the source chosen here. eupowerprices.com is for personal, non-commercial use only."
+              "buy_template": "Example: `{{ spot * 1.25 + 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
             }
           }
+        }
+      },
+      "sell_price": {
+        "title": "Sell price",
+        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "sell_mode": "Is it the price you get?",
+          "sell_multiplier": "Factor",
+          "sell_adder": "Amount per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Leave empty unless you need it. A formula replaces the choice above.",
+            "data": {
+              "sell_template": "My own formula"
+            },
+            "data_description": {
+              "sell_template": "Example: `{{ spot - 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+            }
+          }
+        }
+      },
+      "price_forecast": {
+        "title": "Look further ahead (optional)",
+        "description": "Prices for tomorrow are often published only in the afternoon. This fills in the hours that are not published yet, so the plan can look 48 hours ahead.\n\nYou can skip this. Plans for today and tomorrow work without it.",
+        "data": {
+          "forecast_provider": "Forecast source",
+          "forecast_area": "Area",
+          "forecast_api_key": "API key"
+        },
+        "data_description": {
+          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only.",
+          "forecast_area": "For example SE3, NO1 or DE.",
+          "forecast_api_key": "Needed for the sources that use one."
         }
       },
       "inverter": {
@@ -1012,8 +1069,8 @@
       "ac_output_required": "A shared inverter needs a positive AC output limit. Zero would block PV and the battery from reaching the house.",
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
-      "price_profile_required": "Choose a price source.",
-      "template_required": "Template mode needs a template. Enter it under Advanced settings, or pick another method.",
+      "price_profile_required": "Choose an integration from the list, or pick a fixed price.",
+      "template_required": "Enter your own formula under Advanced, or pick another choice.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
       "invalid_modul3_period": "Enter a valid, non-empty time window with different start and end times.",
@@ -1021,11 +1078,22 @@
     }
   },
   "selector": {
-    "tariff_mode": {
+    "price_kind": {
       "options": {
-        "linear": "Linear (multiplier and addition)",
-        "passthrough": "Already includes costs",
-        "template": "Template"
+        "fixed": "A fixed price. You pay the same price every day, or one price for day and one for night.",
+        "integration": "An integration I already use. Tibber, Nord Pool, ENTSO-E, Amber or similar. The price changes by the hour."
+      }
+    },
+    "buy_price_mode": {
+      "options": {
+        "passthrough": "Yes, it is the full price. I pay exactly this per kWh.",
+        "linear": "No, add VAT and a fee."
+      }
+    },
+    "sell_price_mode": {
+      "options": {
+        "passthrough": "Yes, I get that price. The market price, nothing added or taken off.",
+        "linear": "No, adjust it."
       }
     },
     "sense": {
@@ -1050,7 +1118,7 @@
     },
     "price_forecast_provider": {
       "options": {
-        "none": "Off",
+        "none": "None",
         "eupowerprices": "eupowerprices.com (Europe)"
       }
     },
