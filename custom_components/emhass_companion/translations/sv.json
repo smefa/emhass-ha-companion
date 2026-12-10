@@ -50,7 +50,7 @@
       },
       "buy_price": {
         "title": "Köppris",
-        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Ingår allt i priset?",
           "buy_multiplier": "Momsfaktor",
@@ -71,7 +71,7 @@
       },
       "sell_price": {
         "title": "Säljpris",
-        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Är det priset du får?",
           "sell_multiplier": "Faktor",
@@ -573,7 +573,7 @@
       },
       "buy_price": {
         "title": "Köppris",
-        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Ingår allt i priset?",
           "buy_multiplier": "Momsfaktor",
@@ -594,7 +594,7 @@
       },
       "sell_price": {
         "title": "Säljpris",
-        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Är det priset du får?",
           "sell_multiplier": "Faktor",

@@ -50,7 +50,7 @@
       },
       "buy_price": {
         "title": "Buy price",
-        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Does the price include everything?",
           "buy_multiplier": "VAT factor",
@@ -71,7 +71,7 @@
       },
       "sell_price": {
         "title": "Sell price",
-        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Is it the price you get?",
           "sell_multiplier": "Factor",
@@ -743,7 +743,7 @@
       },
       "buy_price": {
         "title": "Buy price",
-        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**What you pay when you buy electricity**\n\nDoes the price from {integration} already include VAT, grid fees and your supplier's markup?\n\nIf not, the buy price is the price × the VAT factor + the fee per kWh. Example: 25% VAT is a factor of 1.25. A fee can be added to every kWh. You can override this with a custom template under Advanced. [See examples]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Does the price include everything?",
           "buy_multiplier": "VAT factor",
@@ -764,7 +764,7 @@
       },
       "sell_price": {
         "title": "Sell price",
-        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**What you get when you sell electricity**\n\nIs the price from {integration} what you are paid when you sell?\n\nIf not, the sell price is the price × the factor + the amount per kWh. Example: a factor of 1 and an amount of -0.05 means 5 cents less than the market price. You can override this with a custom template under Advanced. [See examples]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Is it the price you get?",
           "sell_multiplier": "Factor",
