@@ -28,27 +28,19 @@
         }
       },
       "price": {
-        "title": "Elpriser",
-        "description": "Installerade källor kan väljas. Livepriser kräver en leverantörsintegration; installera en av integrationerna som listas som **Inte installerad (om någon)** nedan, eller använd en entitet som redan tillhandahåller prisdata.\n\n{profiles}\n\n**Inte installerade (om några)**\n{uninstalled_profiles}\n\nFast pris, Amber eller priser från en annan entitet? Öppna **Avancerade inställningar**.",
+        "title": "Var kommer priserna från?",
+        "description": "Välj ett fast pris, eller en integration du redan använder. Alla priser hanteras som vanliga decimalbelopp i din valda valuta, inte i ören.{uninstalled_profiles}\n\n\"Entitetsattribut\" kan använda en egen prislista. **[Så ställer du in det]({docs})**",
         "data": {
-          "profile": "Priskälla"
+          "price_kind": "Priserna kommer från",
+          "profile": "Vilken integration?"
         },
-        "sections": {
-          "advanced": {
-            "name": "Avancerade inställningar",
-            "description": "Andra priskällor.",
-            "data": {
-              "profile": "Annan priskälla"
-            },
-            "data_description": {
-              "profile": "1. Ett fast pris eller en enkel topp- och lågtaxa, när du saknar dynamisk prissättning.\n2. Läser en prisprognos från valfri entitet.\n3. Amber Electric-integrationen i Home Assistant core.\n4. Den anpassade integrationen Amber Express."
-            }
-          }
+        "data_description": {
+          "profile": "Används bara när du väljer en integration."
         }
       },
       "price_options": {
-        "title": "Konfigurera {profile}",
-        "description": "{notes}",
+        "title": "{heading}",
+        "description": "{lead}{notes}",
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
@@ -56,40 +48,60 @@
           }
         }
       },
-      "tariff": {
-        "title": "Köp- och säljpriser",
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.",
+      "buy_price": {
+        "title": "Köppris",
+        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
         "data": {
-          "buy_mode": "Metod för inköpspris",
-          "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
-          "sell_mode": "Metod för säljpris",
-          "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
-        },
-        "data_description": {
-          "buy_multiplier": "Multipliceras med spotpriset. Använd 1,25 för 25 % moms.",
-          "buy_adder": "Läggs på efter multiplikatorn. Nätavgift, energiskatt och påslag. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
-          "sell_adder": "Läggs på efter multiplikatorn. Eventuell ersättning per kWh för såld el, i samma valuta som den valda priskällan."
+          "buy_mode": "Ingår allt i priset?",
+          "buy_multiplier": "Momsfaktor",
+          "buy_adder": "Avgift per kWh"
         },
         "sections": {
           "advanced": {
-            "name": "Avancerade inställningar",
-            "description": "Prismallar, används bara när metoden ovan är Mall. Variablerna spot och time (din lokala tid) finns tillgängliga.",
+            "name": "Avancerat",
+            "description": "Lämna tomt om du inte behöver det. En formel ersätter valet ovan.",
             "data": {
-              "buy_template": "Mall för inköpspris",
-              "sell_template": "Mall för säljpris",
-              "forecast_api_key": "API-nyckel för prognosen",
-              "forecast_area": "Område för prognosen",
-              "forecast_provider": "Källa för prisprognos"
+              "buy_template": "Min egen formel"
             },
             "data_description": {
-              "buy_template": "Används bara i Mall-läget. `spot` och `time` (din lokala tid) är tillgängliga.",
-              "sell_template": "Används bara i Mall-läget. `spot` och `time` (din lokala tid) är tillgängliga.",
-              "forecast_area": "Ditt elområde så som källan namnger det, till exempel SE2 eller DE.",
-              "forecast_provider": "Fyller i pristimmar som din priskälla inte har publicerat ännu (till exempel i morgon före dagen före-auktionen) med en prognos, anpassad till dina egna priser. Av upprepar gårdagen i stället. Nyckeln och området nedan gäller källan som väljs här. eupowerprices.com är endast för personligt, icke-kommersiellt bruk."
+              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
+        }
+      },
+      "sell_price": {
+        "title": "Säljpris",
+        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "sell_mode": "Är det priset du får?",
+          "sell_multiplier": "Faktor",
+          "sell_adder": "Belopp per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Lämna tomt om du inte behöver det. En formel ersätter valet ovan.",
+            "data": {
+              "sell_template": "Min egen formel"
+            },
+            "data_description": {
+              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+            }
+          }
+        }
+      },
+      "price_forecast": {
+        "title": "Se längre fram (valfritt)",
+        "description": "Morgondagens priser publiceras ofta först på eftermiddagen. Det här fyller i timmarna som ännu inte är publicerade, så att planen kan se 48 timmar framåt.\n\nDu kan hoppa över detta. Planer för idag och imorgon fungerar utan.",
+        "data": {
+          "forecast_provider": "Prognoskälla",
+          "forecast_area": "Område",
+          "forecast_api_key": "API-nyckel"
+        },
+        "data_description": {
+          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk.",
+          "forecast_area": "Till exempel SE3, NO1 eller DE.",
+          "forecast_api_key": "Behövs för de källor som använder en."
         }
       },
       "pv": {
@@ -461,7 +473,8 @@
       "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
-      "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
+      "price_profile_required": "Välj en integration i listan, eller välj ett fast pris.",
+      "template_required": "Ange din egen formel under Avancerat, eller välj något annat.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
       "invalid_auth": "API-token saknas eller är felaktig.",
@@ -535,6 +548,84 @@
           }
         },
         "data": {}
+      },
+      "tariff": {
+        "title": "Var kommer priserna från?",
+        "description": "Välj ett fast pris, eller en integration du redan använder. Alla priser hanteras som vanliga decimalbelopp i din valda valuta, inte i ören.{uninstalled_profiles}\n\n\"Entitetsattribut\" kan använda en egen prislista. **[Så ställer du in det]({docs})**",
+        "data": {
+          "price_kind": "Priserna kommer från",
+          "profile": "Vilken integration?"
+        },
+        "data_description": {
+          "profile": "Används bara när du väljer en integration."
+        }
+      },
+      "price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Avancerade inställningar",
+            "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
+          }
+        },
+        "data": {}
+      },
+      "buy_price": {
+        "title": "Köppris",
+        "description": "**Vad du betalar när du köper el**\n\nInnehåller priset från {integration} redan moms, nätavgifter och elhandlarens pålägg?\n\nOm inte är köpriset priset × momsfaktorn + avgiften per kWh. Exempel: 25 % moms är en faktor på 1,25. En avgift kan läggas på varje kWh. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "buy_mode": "Ingår allt i priset?",
+          "buy_multiplier": "Momsfaktor",
+          "buy_adder": "Avgift per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Lämna tomt om du inte behöver det. En formel ersätter valet ovan.",
+            "data": {
+              "buy_template": "Min egen formel"
+            },
+            "data_description": {
+              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+            }
+          }
+        }
+      },
+      "sell_price": {
+        "title": "Säljpris",
+        "description": "**Vad du får när du säljer el**\n\nÄr priset från {integration} det du får betalt när du säljer?\n\nOm inte är säljpriset priset × faktorn + beloppet per kWh. Exempel: faktor 1 och belopp -0,05 ger 5 öre lägre än marknadspriset. Du kan åsidosätta detta med en egen mall under Avancerat. [Se exempel](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "data": {
+          "sell_mode": "Är det priset du får?",
+          "sell_multiplier": "Faktor",
+          "sell_adder": "Belopp per kWh"
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Lämna tomt om du inte behöver det. En formel ersätter valet ovan.",
+            "data": {
+              "sell_template": "Min egen formel"
+            },
+            "data_description": {
+              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+            }
+          }
+        }
+      },
+      "price_forecast": {
+        "title": "Se längre fram (valfritt)",
+        "description": "Morgondagens priser publiceras ofta först på eftermiddagen. Det här fyller i timmarna som ännu inte är publicerade, så att planen kan se 48 timmar framåt.\n\nDu kan hoppa över detta. Planer för idag och imorgon fungerar utan.",
+        "data": {
+          "forecast_provider": "Prognoskälla",
+          "forecast_area": "Område",
+          "forecast_api_key": "API-nyckel"
+        },
+        "data_description": {
+          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk.",
+          "forecast_area": "Till exempel SE3, NO1 eller DE.",
+          "forecast_api_key": "Behövs för de källor som använder en."
+        }
       },
       "pv": {
         "title": "Solprognos",
@@ -705,40 +796,6 @@
             }
           }
         }
-      },
-      "tariff": {
-        "title": "Köp- och säljpriser",
-        "data": {
-          "profile": "Priskälla",
-          "buy_mode": "Metod för inköpspris",
-          "buy_multiplier": "Multiplikator för inköp",
-          "buy_adder": "Tillägg (källans valuta/kWh) vid inköp",
-          "sell_mode": "Metod för säljpris",
-          "sell_multiplier": "Multiplikator för försäljning",
-          "sell_adder": "Tillägg (källans valuta/kWh) vid försäljning"
-        },
-        "data_description": {
-          "buy_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan (€/kWh för en källa i euro).",
-          "sell_adder": "Läggs på efter multiplikatorn. Använd samma valuta som den valda priskällan."
-        },
-        "sections": {
-          "advanced": {
-            "name": "Avancerade inställningar",
-            "description": "Prismallar, används bara när metoden ovan är Mall. Variablerna spot och time (din lokala tid) finns tillgängliga.",
-            "data": {
-              "buy_template": "Mall för inköpspris",
-              "sell_template": "Mall för säljpris",
-              "forecast_api_key": "API-nyckel för prognosen",
-              "forecast_area": "Område för prognosen",
-              "forecast_provider": "Källa för prisprognos"
-            },
-            "data_description": {
-              "forecast_area": "Ditt elområde så som källan namnger det, till exempel SE2 eller DE.",
-              "forecast_provider": "Fyller i pristimmar som din priskälla inte har publicerat ännu (till exempel i morgon före dagen före-auktionen) med en prognos, anpassad till dina egna priser. Av upprepar gårdagen i stället. Nyckeln och området nedan gäller källan som väljs här. eupowerprices.com är endast för personligt, icke-kommersiellt bruk."
-            }
-          }
-        },
-        "description": "Din priskälla ger rena spotpriser. Lägg till det som elhandlare och nätägare tar ut ovanpå, samt vad du får betalt för det du säljer.\n\nAnvänd **Linjär** för moms plus ett fast påslag per kWh, **Innehåller redan kostnader** om priskällan redan lägger på dem, eller **Mall** för tidsberoende eller stegvis prissättning.\n\nMallar anges under **Avancerade inställningar**. Se [dokumentationen]({docs}) för exempel.\n\n**Kompatibla leverantörer som inte är installerade (om några)**\n{uninstalled_profiles}\n\nInstallera en leverantörsintegration för livepriser, eller använd **Priser från ett entitetsattribut** om du redan har en kompatibel prisentitet."
       },
       "inverter": {
         "title": "Växelriktarprofil",
@@ -1012,8 +1069,8 @@
       "ac_output_required": "En delad växelriktare behöver en positiv AC-uteffektgräns. Noll skulle stoppa både sol och batteri från att nå huset.",
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
-      "price_profile_required": "Välj en priskälla.",
-      "template_required": "Mall-läget kräver en mall. Ange den under Avancerade inställningar, eller välj en annan metod.",
+      "price_profile_required": "Välj en integration i listan, eller välj ett fast pris.",
+      "template_required": "Ange din egen formel under Avancerat, eller välj något annat.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
       "invalid_modul3_period": "Ange ett giltigt, icke-tomt tidsfönster med olika start- och sluttid.",
@@ -1021,11 +1078,22 @@
     }
   },
   "selector": {
-    "tariff_mode": {
+    "price_kind": {
       "options": {
-        "linear": "Linjär (multiplikator och tillägg)",
-        "passthrough": "Innehåller redan kostnader",
-        "template": "Mall"
+        "fixed": "Ett fast pris. Du betalar samma pris varje dag, eller ett pris för dag och ett för natt.",
+        "integration": "En integration jag redan använder. Tibber, Nord Pool, ENTSO-E, Amber eller liknande. Priset ändras timme för timme."
+      }
+    },
+    "buy_price_mode": {
+      "options": {
+        "passthrough": "Ja, det är hela priset. Jag betalar exakt detta per kWh.",
+        "linear": "Nej, lägg till moms och en avgift."
+      }
+    },
+    "sell_price_mode": {
+      "options": {
+        "passthrough": "Ja, jag får det priset. Marknadspriset, inget tillagt eller avdraget.",
+        "linear": "Nej, justera det."
       }
     },
     "sense": {
@@ -1050,7 +1118,7 @@
     },
     "price_forecast_provider": {
       "options": {
-        "none": "Av",
+        "none": "Ingen",
         "eupowerprices": "eupowerprices.com (Europa)"
       }
     },

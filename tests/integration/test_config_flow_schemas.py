@@ -99,7 +99,7 @@ async def test_price_profile_uses_standard_config_entry_dropdown(
     flow.hass = hass
     flow._profiles = {key: Profile(key, str(path), "price", document["name"], document)}
 
-    form = await flow.async_step_price({CONF_PROFILE: key})
+    form = await flow.async_step_price({"price_kind": "integration", CONF_PROFILE: key})
 
     assert form["step_id"] == "price_options"
     field = form["data_schema"].schema[vol.Required("config_entry")]
@@ -119,6 +119,7 @@ async def test_price_setup_lists_uninstalled_provider_integrations(
     form = await flow.async_step_price()
     uninstalled_names = form["description_placeholders"]["uninstalled_profiles"]
 
+    assert uninstalled_names.startswith("\n\n**Not installed yet**")
     assert "**Nord Pool (Home Assistant core)**" in uninstalled_names
     assert "**ENTSO-E**" in uninstalled_names
 
@@ -126,3 +127,53 @@ async def test_price_setup_lists_uninstalled_provider_integrations(
     remaining = unavailable_profiles(hass, flow._profiles, "price")
     assert "price/entsoe" not in {profile.key for profile in remaining}
     assert "price/fixed" not in {profile.key for profile in remaining}
+
+
+async def test_first_run_fixed_price_skips_buy_sell_and_forecast_pages(
+    hass: HomeAssistant,
+) -> None:
+    flow = EmhassCompanionConfigFlow()
+    flow.hass = hass
+    flow._profiles = (await async_load_profiles(hass)).profiles
+
+    form = await flow.async_step_price({"price_kind": "fixed"})
+    assert form["step_id"] == "price_options"
+    assert form["last_step"] is False
+
+    form = await flow.async_step_price_options({"peak_cost": 0.3, "offpeak_cost": 0.2})
+
+    assert form["step_id"] == "pv"
+    assert flow._options["price"]["profile"] == "price/fixed"
+    assert flow._options["tariff"]["buy"]["mode"] == "passthrough"
+    assert flow._options["price_forecast"] == {}
+
+
+async def test_first_run_integration_price_needs_an_integration(hass: HomeAssistant) -> None:
+    flow = EmhassCompanionConfigFlow()
+    flow.hass = hass
+    flow._profiles = (await async_load_profiles(hass)).profiles
+
+    form = await flow.async_step_price({"price_kind": "integration"})
+    assert form["step_id"] == "price"
+    assert form["errors"] == {"base": "price_profile_required"}
+
+    form = await flow.async_step_price(
+        {"price_kind": "integration", CONF_PROFILE: "price/generic_attribute"}
+    )
+    assert form["step_id"] == "price_options"
+    form = await flow.async_step_price_options(
+        {"entity": "sensor.prices", "attribute": "raw_today"}
+    )
+    assert form["step_id"] == "buy_price"
+    form = await flow.async_step_buy_price({"buy_mode": "passthrough"})
+    assert form["step_id"] == "sell_price"
+    form = await flow.async_step_sell_price({"sell_mode": "passthrough"})
+    assert form["step_id"] == "price_forecast"
+    assert form["last_step"] is False
+    form = await flow.async_step_price_forecast({})
+
+    assert form["step_id"] == "pv"
+    assert flow._options["tariff"] == {
+        "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+        "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+    }
