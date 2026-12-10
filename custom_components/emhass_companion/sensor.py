@@ -1241,7 +1241,6 @@ class EmhassDecisionSensor(EmhassEntity, SensorEntity):
         decision = executor.last_decision
         attributes: dict[str, Any] = {
             "control_enabled": executor.control_enabled,
-            "write_counts": executor.write_counts,
         }
         if decision is not None:
             attributes.update(decision.as_attributes())

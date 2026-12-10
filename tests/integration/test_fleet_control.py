@@ -149,38 +149,34 @@ async def test_nothing_is_written_while_the_master_switch_is_off(
     assert "batteries" in decision.as_attributes()
 
 
-async def test_a_dry_run_counts_the_writes_it_would_make_once_per_change(
+async def test_a_dry_run_fires_the_event_once_per_change_flagged_dry_run(
     hass: HomeAssistant, monkeypatch
 ) -> None:
     topology = _controlled(_tester_topology())
     entry = await _setup(hass, monkeypatch, topology)
     calls = _record(hass)
-    executor = entry.runtime_data.executor
+    events = async_capture_events(hass, "emhass_companion_inverter_write")
 
     await _apply(hass, entry, topology, master=False)
     await _apply(hass, entry, topology, master=False)
+    await hass.async_block_till_done()
 
-    counts = executor.write_counts["inverters"]
     assert calls == []
-    assert {k: v["would_write"] for k, v in counts.items()} == {
-        "inverter_0": 1,
-        "inverter_1": 1,
-    }
-    assert all(v["ok"] == 0 for v in counts.values())
+    assert sorted(e.data["inverter_id"] for e in events) == ["inverter_0", "inverter_1"]
+    assert all(e.data["dry_run"] and e.data["ok"] for e in events)
 
 
-async def test_real_writes_are_counted_per_inverter(hass: HomeAssistant, monkeypatch) -> None:
+async def test_real_writes_are_not_flagged_dry_run(hass: HomeAssistant, monkeypatch) -> None:
     topology = _controlled(_tester_topology())
     entry = await _setup(hass, monkeypatch, topology)
     _record(hass)
+    events = async_capture_events(hass, "emhass_companion_inverter_write")
 
     await _apply(hass, entry, topology)
     await hass.async_block_till_done()
 
-    counts = entry.runtime_data.executor.write_counts["inverters"]
-    assert counts["inverter_0"]["ok"] >= 1
-    assert counts["inverter_1"]["ok"] >= 1
-    assert counts["inverter_0"]["would_write"] == 0
+    assert events
+    assert not any(e.data["dry_run"] for e in events)
 
 
 async def test_an_unarmed_site_is_not_commanded(hass: HomeAssistant, monkeypatch) -> None:

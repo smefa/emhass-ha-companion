@@ -266,43 +266,18 @@ class Executor:
         # lifetime as the matching entry in `_held`.
         self._fleet_owned: dict[str, _Owned] = {}
         self._fleet_prepared: set[str] = set()
-        # Per-inverter write tallies since startup (or `reset_write_counts`).
-        # `would_write` is what a gated (dry-run) cycle would have sent, judged
-        # by the same deadband and interval rules against `_dry_applied`, a
-        # shadow of `_last_applied` that never touches the real one.
-        self._write_counts: dict[str, dict[str, int]] = {}
-        self._write_counts_since = dt_util.utcnow()
+        # What a gated (dry-run) cycle would have written, judged by the same
+        # deadband and interval rules as a real write against this shadow of
+        # `_last_applied`, which the gate never touches.
         self._dry_applied: dict[str, _Command] = {}
-
-    # -- write counters -------------------------------------------------------
-
-    def _count_write(self, inverter_id: str | None, key: str) -> None:
-        counts = self._write_counts.setdefault(inverter_id or PRIMARY_INVERTER_ID, {})
-        counts[key] = counts.get(key, 0) + 1
-
-    def reset_write_counts(self) -> None:
-        self._write_counts.clear()
-        self._dry_applied.clear()
-        self._write_counts_since = dt_util.utcnow()
-
-    @property
-    def write_counts(self) -> dict[str, Any]:
-        """Per-inverter write tallies, for the action sensor and diagnostics."""
-        return {
-            "since": self._write_counts_since.isoformat(),
-            "inverters": {
-                inverter_id: {
-                    key: counts.get(key, 0)
-                    for key in ("ok", "failed", "restore_ok", "restore_failed", "would_write")
-                }
-                for inverter_id, counts in sorted(self._write_counts.items())
-            },
-        }
 
     def _note_would_write(
         self,
         *,
-        inverter_id: str,
+        kind: str,
+        inverter: Inverter | None = None,
+        inverter_id: str | None = None,
+        battery_ids: list[str] | None = None,
         axis: str,
         action: str,
         power_w: float,
@@ -311,7 +286,7 @@ class Executor:
         now: datetime,
         safety_cut: bool = False,
     ) -> None:
-        """Count a write the gate held back, if it would have gone out."""
+        """Announce a write the gate held back, if it would have gone out."""
         if self._should_issue(
             axis=axis,
             action=action,
@@ -323,7 +298,16 @@ class Executor:
             ledger=self._dry_applied,
         ):
             self._dry_applied[axis] = _Command(action, power_w, now)
-            self._count_write(inverter_id, "would_write")
+            self._fire_write(
+                kind,
+                action,
+                power_w,
+                ok=True,
+                dry_run=True,
+                inverter=inverter,
+                inverter_id=inverter_id,
+                battery_ids=battery_ids,
+            )
 
     # -- gates ----------------------------------------------------------------
 
@@ -506,6 +490,7 @@ class Executor:
         ):
             if steps:
                 self._note_would_write(
+                    kind="battery" if axis == AXIS_BATTERY else "curtailment",
                     inverter_id=PRIMARY_INVERTER_ID,
                     axis=axis,
                     action=action,
@@ -1330,6 +1315,7 @@ class Executor:
         *,
         ok: bool,
         error: str | None = None,
+        dry_run: bool = False,
         inverter: Inverter | None = None,
         inverter_id: str | None = None,
         battery_ids: list[str] | None = None,
@@ -1337,7 +1323,8 @@ class Executor:
         """Announce one write to an inverter, for users' own counters and automations.
 
         Fired once per attempt that reached the hardware path, never for a write
-        the deadband or the unchanged check suppressed.
+        the deadband or the unchanged check suppressed. With the control switch
+        off it fires the same event with `dry_run` set, for what would have gone out.
         """
         if battery_ids is None:
             battery_ids = [PRIMARY_BATTERY_ID] if inverter is None and inverter_id is None else []
@@ -1346,10 +1333,6 @@ class Executor:
             wanted = inverter_id or PRIMARY_INVERTER_ID
             inverter = topology.inverter_by_id(wanted)
             inverter_id = wanted
-        self._count_write(
-            inverter.id if inverter else inverter_id,
-            ("restore_" if kind == "restore" else "") + ("ok" if ok else "failed"),
-        )
         self.hass.bus.async_fire(
             EVENT_INVERTER_WRITE,
             {
@@ -1361,6 +1344,7 @@ class Executor:
                 "power_w": round(power_w),
                 "ok": ok,
                 "error": error,
+                "dry_run": dry_run,
             },
         )
 
@@ -1537,7 +1521,9 @@ class Executor:
             now = dt_util.utcnow()
             for item in work:
                 self._note_would_write(
-                    inverter_id=item.inverter.id,
+                    kind="battery",
+                    inverter=item.inverter,
+                    battery_ids=[item.battery.id],
                     axis=FLEET_AXIS_PREFIX + item.inverter.id,
                     action=item.command.action,
                     power_w=item.command.power_w,
