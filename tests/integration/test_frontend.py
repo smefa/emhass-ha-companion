@@ -242,7 +242,7 @@ async def test_bundle_is_gzipped_when_the_client_allows_it(
     assert response.headers["Content-Encoding"] == "gzip"
     assert response.headers["Vary"] == "Accept-Encoding"
 
-    raw = _bundle_path(CORE_FILENAME).read_bytes()
+    raw = frontend._read_and_compress(_bundle_path(CORE_FILENAME), "1.0.0").raw
     assert await response.read() == raw
     assert response.content_length < len(raw)
 
@@ -259,7 +259,7 @@ async def test_bundle_falls_back_to_plain_text_without_gzip_support(
     assert response.status == 200
     assert "Content-Encoding" not in response.headers
 
-    raw = _bundle_path(CORE_FILENAME).read_bytes()
+    raw = frontend._read_and_compress(_bundle_path(CORE_FILENAME), "1.0.0").raw
     assert await response.read() == raw
 
 
@@ -327,7 +327,7 @@ async def test_the_dashboard_strategy_is_served(hass: HomeAssistant, hass_client
     response = await client.get(DASHBOARD_URL, headers={"Accept-Encoding": "identity"})
 
     assert response.status == 200
-    assert await response.read() == _bundle_path(DASHBOARD_FILENAME).read_bytes()
+    assert await response.read() == frontend._read_and_compress(_bundle_path(DASHBOARD_FILENAME), "1.0.0").raw
 
 
 _TRENDS_HARNESS = """

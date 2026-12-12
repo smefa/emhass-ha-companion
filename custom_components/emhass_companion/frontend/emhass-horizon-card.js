@@ -49,6 +49,7 @@ import {
   stateOf,
   STUDIO_TOKENS,
   svg,
+  t,
   tag,
   valueAt,
 } from "./emhass-core.js?v=__VERSION__";
@@ -56,21 +57,21 @@ import {
 /* ---------------------------------------------------------------- options */
 
 const HORIZON_SECTIONS = [
-  ["show_readout", "Readout", "Every series and its value at the cursor, or now"],
-  ["show_power", "Power panel", "Where the energy comes from and where it goes"],
-  ["show_price", "Price panel", "One bar per price interval"],
-  ["show_soc", "Battery panel", "The planned charge level, 0 to 100 %"],
-  ["show_loads", "Load rows", "One rail per deferrable load"],
-  ["show_totals", "Totals", "Energy and balance for the rest of the plan"],
+  ["show_readout"],
+  ["show_power"],
+  ["show_price"],
+  ["show_soc"],
+  ["show_loads"],
+  ["show_totals"],
 ];
 
 const HORIZON_SERIES = [
-  ["show_solar", "Solar", "Solar production in the power panel"],
-  ["show_battery", "Battery", "Battery charge and discharge in the power panel"],
-  ["show_grid", "Grid", "Import and export in the power panel"],
-  ["show_house", "Consumption", "The house consumption line"],
-  ["show_sell", "Export price", "The export price line in the price panel"],
-  ["show_extremes", "Price labels", "Name the cheapest and the dearest interval ahead"],
+  ["show_solar"],
+  ["show_battery"],
+  ["show_grid"],
+  ["show_house"],
+  ["show_sell"],
+  ["show_extremes"],
 ];
 
 // Where each series' recorded side comes from; the same options as the plan
@@ -303,16 +304,20 @@ class EmhassHorizonCard extends LiveCard {
     const status = stateOf(hass, hub["sensor.optimization_status"]);
     const stale = stateOf(hass, hub["binary_sensor.plan_stale"]);
     const isStale = Boolean(stale) && stale.state === "on";
-    ui.name.textContent = this._config.title || "Energy plan";
+    ui.name.textContent = this._config.title || t(hass, "horizon.title");
     ui.pill.className = `pill ${isStale ? "warn" : "on"}`;
-    ui.pillText.textContent = isStale ? "Out of date" : status ? labelFor(hass, status) : "–";
+    ui.pillText.textContent = isStale
+      ? t(hass, "horizon.pill.stale")
+      : status
+        ? labelFor(hass, status)
+        : "–";
 
     const model = this._model(hass, hub, loads, past, now, width);
     this._modelNow = model;
     ui.body.textContent = "";
     if (!model) {
       ui.sub.textContent = "";
-      tag("div", "empty", ui.body, "No plan yet. It appears after the first optimisation runs.");
+      tag("div", "empty", ui.body, t(hass, "horizon.empty"));
       if (ui.readout) ui.readout.textContent = "";
       if (ui.totals) ui.totals.textContent = "";
       return;
@@ -322,9 +327,10 @@ class EmhassHorizonCard extends LiveCard {
     const plannedAt = staleAttrs.last_successful_run
       ? Date.parse(staleAttrs.last_successful_run)
       : NaN;
-    ui.sub.textContent =
-      formatSpan(model.t0, model.t1, hass) +
-      (Number.isFinite(plannedAt) ? ` · planned ${formatAgo(plannedAt, hass)}` : "");
+    const span = formatSpan(model.t0, model.t1, hass);
+    ui.sub.textContent = Number.isFinite(plannedAt)
+      ? t(hass, "horizon.sub_planned", { span: span, ago: formatAgo(plannedAt, hass) })
+      : span;
 
     if (ui.readout) this._buildReadout(model);
     ui.body.appendChild(this._chart(model, hass));
@@ -436,10 +442,11 @@ class EmhassHorizonCard extends LiveCard {
 
   _buildReadout(model) {
     const ui = this._ui;
+    const hass = model.hass;
     ui.readout.textContent = "";
     ui.rows = {};
     const when = tag("div", "when", ui.readout);
-    ui.whenKind = tag("div", "eyebrow", when, "Now");
+    ui.whenKind = tag("div", "eyebrow", when, t(hass, "horizon.readout.now"));
     ui.whenTime = tag("div", "clock", when, "–");
 
     const cell = (key, label, swatch) => {
@@ -452,14 +459,20 @@ class EmhassHorizonCard extends LiveCard {
       ui.rows[key] = { value, note };
     };
     const power = this._shows("show_power");
-    if (power && this._shows("show_solar")) cell("pv", "Solar", "solar");
-    if (power && this._shows("show_house")) cell("load", "House", "house line");
-    if (power && this._shows("show_battery") && model.hasBattery) {
-      cell("battery", "Battery", "battery");
+    if (power && this._shows("show_solar")) cell("pv", t(hass, "horizon.readout.solar"), "solar");
+    if (power && this._shows("show_house")) {
+      cell("load", t(hass, "horizon.readout.house"), "house line");
     }
-    if (power && this._shows("show_grid")) cell("grid", "Grid", "grid");
-    if (this._shows("show_soc") && model.rawSoc.length) cell("soc", "Charge level", "battery line");
-    if (this._shows("show_price") && model.rawBuy.length) cell("price", "Price", "price");
+    if (power && this._shows("show_battery") && model.hasBattery) {
+      cell("battery", t(hass, "horizon.readout.battery"), "battery");
+    }
+    if (power && this._shows("show_grid")) cell("grid", t(hass, "horizon.readout.grid"), "grid");
+    if (this._shows("show_soc") && model.rawSoc.length) {
+      cell("soc", t(hass, "horizon.readout.soc"), "battery line");
+    }
+    if (this._shows("show_price") && model.rawBuy.length) {
+      cell("price", t(hass, "horizon.readout.price"), "price");
+    }
   }
 
   /** Fill the readout for one instant; null means "now". */
@@ -468,9 +481,9 @@ class EmhassHorizonCard extends LiveCard {
     const ui = this._ui;
     if (!model) return;
     const hovering = Number.isFinite(time);
-    const t = hovering ? Math.min(Math.max(time, model.t0), model.t1 - 1) : model.now;
+    const when = hovering ? Math.min(Math.max(time, model.t0), model.t1 - 1) : model.now;
     const index = Math.min(
-      Math.max(Math.floor((t - model.first) / model.step), 0),
+      Math.max(Math.floor((when - model.first) / model.step), 0),
       model.starts.length - 1,
     );
     const from = model.starts[index];
@@ -491,10 +504,13 @@ class EmhassHorizonCard extends LiveCard {
       const language = model.hass.locale ? model.hass.locale.language : undefined;
       const weekday =
         day === today ? "" : `${new Date(from).toLocaleDateString(language, { weekday: "short" })} `;
-      ui.whenKind.textContent = from + model.step <= model.now ? "Recorded" : "Planned";
+      ui.whenKind.textContent =
+        from + model.step <= model.now
+          ? t(model.hass, "horizon.readout.recorded")
+          : t(model.hass, "horizon.readout.planned");
       ui.whenTime.textContent = `${weekday}${formatTime(from, model.hass)}`;
     } else {
-      ui.whenKind.textContent = "Now";
+      ui.whenKind.textContent = t(model.hass, "horizon.readout.now");
       ui.whenTime.textContent = formatTime(model.now, model.hass);
     }
 
@@ -507,30 +523,37 @@ class EmhassHorizonCard extends LiveCard {
     const at = (name) => model.bins[name][index];
     set("pv", formatPower(at("pv")));
     set("load", formatPower(at("load")));
+    const hass = model.hass;
     const battery = at("battery");
     set(
       "battery",
       formatPower(Math.abs(battery)),
       !Number.isFinite(battery) || Math.abs(battery) < 1
-        ? "idle"
+        ? t(hass, "horizon.readout.idle")
         : battery > 0
-          ? "discharging"
-          : "charging",
+          ? t(hass, "horizon.readout.discharging")
+          : t(hass, "horizon.readout.charging"),
     );
     const grid = at("grid");
     set(
       "grid",
       formatPower(Math.abs(grid)),
-      !Number.isFinite(grid) || Math.abs(grid) < 1 ? "balanced" : grid > 0 ? "importing" : "exporting",
+      !Number.isFinite(grid) || Math.abs(grid) < 1
+        ? t(hass, "horizon.readout.balanced")
+        : grid > 0
+          ? t(hass, "horizon.readout.importing")
+          : t(hass, "horizon.readout.exporting"),
     );
-    const soc = valueAt(model.rawSoc, t);
+    const soc = valueAt(model.rawSoc, when);
     set("soc", Number.isFinite(soc) ? `${Math.round(soc)} %` : "–");
-    const buy = valueAt(model.rawBuy, t, model.priceStep);
-    const sell = valueAt(model.rawSell, t, model.priceStep);
+    const buy = valueAt(model.rawBuy, when, model.priceStep);
+    const sell = valueAt(model.rawSell, when, model.priceStep);
     set(
       "price",
       Number.isFinite(buy) ? buy.toFixed(2) : "–",
-      Number.isFinite(sell) && this._shows("show_sell") ? `export ${sell.toFixed(2)}` : model.priceUnit,
+      Number.isFinite(sell) && this._shows("show_sell")
+        ? t(hass, "horizon.readout.export_price", { value: sell.toFixed(2) })
+        : model.priceUnit,
     );
   }
 
@@ -578,7 +601,7 @@ class EmhassHorizonCard extends LiveCard {
       width: model.width,
       height,
       role: "img",
-      "aria-label": "Energy plan chart",
+      "aria-label": t(hass, "horizon.chart_label"),
     });
     const plotTop = panels.length ? panels[0].top : 0;
     const plotBottom = panels.length ? panels[panels.length - 1].top + panels[panels.length - 1].height : 0;
@@ -632,7 +655,7 @@ class EmhassHorizonCard extends LiveCard {
       const text = svg("text", {
         class: "nowtext", x: px(pillX + 17), y: axisTop + 13.5, "text-anchor": "middle",
       }, root);
-      text.textContent = "Now";
+      text.textContent = t(hass, "horizon.readout.now");
     }
 
     // The cursor, drawn once and moved; the readout above carries its values.
@@ -763,7 +786,8 @@ class EmhassHorizonCard extends LiveCard {
       );
     }
     this._frame(
-      root, model, panel, "Power", compressed ? "kW · compressed scale" : "kW", rules,
+      root, model, panel, t(model.hass, "horizon.panel.power"),
+      compressed ? t(model.hass, "horizon.panel.power_compressed") : "kW", rules,
       (kw) => y(kw * 1000),
       (kw) => String(Math.round(kw * 10) / 10),
     );
@@ -790,12 +814,12 @@ class EmhassHorizonCard extends LiveCard {
       const used = svg("text", {
         class: "side", x: model.left + model.plotW, y: panel.top + 10, "text-anchor": "end",
       }, root);
-      used.textContent = "supply";
+      used.textContent = t(model.hass, "horizon.panel.supply");
       const spare = svg("text", {
         class: "side", x: model.left + model.plotW, y: panel.top + panel.height - 4,
         "text-anchor": "end",
       }, root);
-      spare.textContent = "stored · sold";
+      spare.textContent = t(model.hass, "horizon.panel.stored_sold");
     }
   }
 
@@ -842,13 +866,15 @@ class EmhassHorizonCard extends LiveCard {
     if (lo >= 0) floor = Math.max(floor, 0);
     const offScale = model.sell.length > 0 && model.buy.length > 0 && !sold;
     const unit = offScale
-      ? `${model.priceUnit ? `${model.priceUnit} · ` : ""}export price off this scale`
+      ? model.priceUnit
+        ? t(model.hass, "horizon.panel.price_off_scale_unit", { unit: model.priceUnit })
+        : t(model.hass, "horizon.panel.price_off_scale")
       : model.priceUnit;
     const scale = niceScale(floor, top, 5);
     const rules = scale.ticks.filter((value) => value <= hi + span * 0.05 && value >= floor);
     const y = (value) => panel.top + panel.height - ((value - floor) / (top - floor)) * panel.height;
     const decimals = scale.step < 0.1 ? 2 : scale.step < 1 ? 1 : 0;
-    this._frame(root, model, panel, "Price", unit, rules, y, (value) =>
+    this._frame(root, model, panel, t(model.hass, "horizon.panel.price"), unit, rules, y, (value) =>
       value.toFixed(decimals),
     );
 
@@ -908,7 +934,11 @@ class EmhassHorizonCard extends LiveCard {
         class: "note", x: px(x), "text-anchor": "middle",
         y: px(under ? mark.top + 14 : Math.max(mark.top - 6, panel.top + 9)),
       }, root);
-      label.textContent = `${word} ${mark.v.toFixed(2)}`;
+      label.textContent = t(
+        model.hass,
+        word === "low" ? "horizon.panel.price_low" : "horizon.panel.price_peak",
+        { value: mark.v.toFixed(2) },
+      );
     };
     name(dearest, "peak");
     // Two labels a few pixels apart are one unreadable label.
@@ -918,7 +948,7 @@ class EmhassHorizonCard extends LiveCard {
   _soc(root, model, panel) {
     const y = (value) =>
       panel.top + panel.height - (Math.min(Math.max(value, 0), 100) / 100) * panel.height;
-    this._frame(root, model, panel, "Battery", "%", [0, 50, 100], y, (value) => String(value));
+    this._frame(root, model, panel, t(model.hass, "horizon.panel.battery"), "%", [0, 50, 100], y, (value) => String(value));
 
     const points = model.soc;
     let d = "";
@@ -937,13 +967,17 @@ class EmhassHorizonCard extends LiveCard {
       class: "note", x: lastX - 7, y: px(Math.min(Math.max(y(lastPoint.v) - 7, panel.top + 9), panel.top + panel.height - 4)),
       "text-anchor": "end",
     }, root);
-    const goal = Number.isFinite(model.target) ? ` · target ${Math.round(model.target)} %` : "";
-    endLabel.textContent = `${Math.round(lastPoint.v)} %${goal}`;
+    endLabel.textContent = Number.isFinite(model.target)
+      ? t(model.hass, "horizon.panel.soc_end_target", {
+          level: Math.round(lastPoint.v),
+          target: Math.round(model.target),
+        })
+      : `${Math.round(lastPoint.v)} %`;
   }
 
   _loads(root, model, panel, hass) {
     const caption = svg("text", { class: "cap", x: model.left, y: panel.top - 7 }, root);
-    caption.textContent = "Loads";
+    caption.textContent = t(hass, "horizon.panel.loads");
     model.loads.forEach((view, row) => {
       const top = panel.top + row * 30;
       const label = svg("text", { class: "lname", x: model.left + 2, y: top + 10 }, root);
@@ -955,16 +989,31 @@ class EmhassHorizonCard extends LiveCard {
       // Always with the time it ends, and the deadline when the load has one.
       const next = upcoming.length ? upcoming[0] : null;
       const started = next && next.start <= model.now;
-      const due = view.deadline && view.deadline > model.now
-        ? ` · by ${formatTime(view.deadline, hass)}`
-        : "";
-      summary.textContent = next
-        ? (started || view.status === "running"
-            ? `running until ${formatTime(next.end, hass)}`
-            : `${formatTime(next.start, hass)} – ${formatTime(next.end, hass)}`) + due
-        : view.status === "running"
-          ? `running now${due}`
-          : `not scheduled${due}`;
+      const deadline =
+        view.deadline && view.deadline > model.now ? formatTime(view.deadline, hass) : "";
+      const running = started || view.status === "running";
+      if (next) {
+        summary.textContent = running
+          ? deadline
+            ? t(hass, "horizon.loads.running_until_due", {
+                time: formatTime(next.end, hass), deadline: deadline,
+              })
+            : t(hass, "horizon.loads.running_until", { time: formatTime(next.end, hass) })
+          : deadline
+            ? t(hass, "horizon.loads.window_due", {
+                window: `${formatTime(next.start, hass)} – ${formatTime(next.end, hass)}`,
+                deadline: deadline,
+              })
+            : `${formatTime(next.start, hass)} – ${formatTime(next.end, hass)}`;
+      } else if (view.status === "running") {
+        summary.textContent = deadline
+          ? t(hass, "horizon.loads.running_now_due", { deadline: deadline })
+          : t(hass, "horizon.loads.running_now");
+      } else {
+        summary.textContent = deadline
+          ? t(hass, "horizon.loads.not_scheduled_due", { deadline: deadline })
+          : t(hass, "horizon.loads.not_scheduled");
+      }
       svg("rect", {
         class: "rail", x: model.left, y: top + 16, width: model.plotW, height: 6, rx: 3,
       }, root);
@@ -999,18 +1048,26 @@ class EmhassHorizonCard extends LiveCard {
       if (note) tag("div", "n", root, note);
     };
     const energy = (points, side) => (points.length ? formatEnergy(ahead(points)[side]) : null);
-    if (this._shows("show_solar")) item("Solar ahead", energy(model.plan.pv, "up"));
-    if (this._shows("show_house")) item("Consumption", energy(model.plan.load, "up"));
+    if (this._shows("show_solar")) {
+      item(t(hass, "horizon.totals.solar_ahead"), energy(model.plan.pv, "up"));
+    }
+    if (this._shows("show_house")) {
+      item(t(hass, "horizon.totals.consumption"), energy(model.plan.load, "up"));
+    }
     if (this._shows("show_grid")) {
-      item("Import", energy(model.plan.grid, "up"));
-      item("Export", energy(model.plan.grid, "down"));
+      item(t(hass, "horizon.totals.import"), energy(model.plan.grid, "up"));
+      item(t(hass, "horizon.totals.export"), energy(model.plan.grid, "down"));
     }
     if (this._shows("show_battery") && model.plan.battery.length) {
       const flow = ahead(model.plan.battery);
-      item("Battery", `${formatEnergy(flow.down)} in`, `${formatEnergy(flow.up)} out`);
+      item(
+        t(hass, "horizon.totals.battery"),
+        t(hass, "horizon.totals.battery_in", { energy: formatEnergy(flow.down) }),
+        t(hass, "horizon.totals.battery_out", { energy: formatEnergy(flow.up) }),
+      );
     }
     const cost = stateOf(hass, hub["sensor.forecast_cost_24h"]);
-    if (isUsable(cost)) item("Balance, 24 h", balanceText(cost).text);
+    if (isUsable(cost)) item(t(hass, "horizon.totals.balance"), balanceText(cost).text);
   }
 }
 
@@ -1092,62 +1149,40 @@ EmhassHorizonCard.css = STUDIO_TOKENS + `
 
 /* ----------------------------------------------------------------- editor */
 
-const HORIZON_LABELS = {
-  title: "Title",
-  history_hours: "Hours of history",
-  horizon_hours: "Hours ahead",
-  solar_entity: "Measured solar power",
-  house_entity: "Measured house consumption",
-  grid_entity: "Measured grid power",
-  battery_entity: "Measured battery power",
-  invert_battery: "That battery sensor is positive when charging",
-  power_scale: "Power axis",
-  price_scale: "Price axis",
-};
-const HORIZON_HELPERS = {
-  power_scale:
-    "Compressed gives short peaks less height so the ordinary hours show more detail. Automatic compresses only when a peak dwarfs the rest.",
-  price_scale:
-    "Fitted starts the axis near the lowest price, which shows small differences. An export price far below the buy price is then left to the readout.",
-  history_hours: "How far back the chart reaches before now. 0 starts it at now.",
-  horizon_hours: "How far ahead the chart reaches. 0 draws the whole plan.",
-  solar_entity: "Left empty, the past is drawn from the forecast the plan used.",
-  house_entity: "Left empty, the past is drawn from the plan's own consumption forecast.",
-  grid_entity: "Left empty, the past is drawn from the plan's own grid figure.",
-  battery_entity:
-    "Left empty, the Companion's own battery power sensor is used, and the plan's figure if it has none.",
-  invert_battery: "Only read when a sensor is named above.",
-};
-for (const row of HORIZON_SECTIONS.concat(HORIZON_SERIES)) {
-  HORIZON_LABELS[row[0]] = row[1];
-  HORIZON_HELPERS[row[0]] = row[2];
-}
-
 const HORIZON_SCALES = {
-  power_scale: [["auto", "Automatic"], ["linear", "Linear"], ["compressed", "Compressed"]],
-  price_scale: [
-    ["fit", "Fitted to the buy price"],
-    ["both", "Fitted to buy and export"],
-    ["zero", "From zero"],
-  ],
+  power_scale: ["auto", "linear", "compressed"],
+  price_scale: ["fit", "both", "zero"],
 };
 
 const HORIZON_ENTITY_OPTIONS = ["solar_entity", "house_entity", "grid_entity", "battery_entity"];
 
-const HORIZON_SCHEMA = [
+function scaleLabels(hass) {
+  return {
+    auto: t(hass, "horizon.editor.scale.auto"),
+    linear: t(hass, "horizon.editor.scale.linear"),
+    compressed: t(hass, "horizon.editor.scale.compressed"),
+    fit: t(hass, "horizon.editor.scale.fit"),
+    both: t(hass, "horizon.editor.scale.both"),
+    zero: t(hass, "horizon.editor.scale.zero"),
+  };
+}
+
+function horizonSchema(hass) {
+  const scales = scaleLabels(hass);
+  return [
   { name: "title", selector: { text: {} } },
   sectionGrid(HORIZON_SECTIONS),
   {
     name: "",
     type: "expandable",
-    title: "Series",
+    title: t(hass, "horizon.editor.group.series"),
     icon: "mdi:chart-timeline-variant",
     schema: [sectionGrid(HORIZON_SERIES)],
   },
   {
     name: "",
     type: "expandable",
-    title: "Axes",
+    title: t(hass, "horizon.editor.group.axes"),
     icon: "mdi:axis-arrow",
     schema: [
       {
@@ -1159,7 +1194,7 @@ const HORIZON_SCHEMA = [
           selector: {
             select: {
               mode: "dropdown",
-              options: HORIZON_SCALES[name].map((row) => ({ value: row[0], label: row[1] })),
+              options: HORIZON_SCALES[name].map((id) => ({ value: id, label: scales[id] })),
             },
           },
         })),
@@ -1169,7 +1204,7 @@ const HORIZON_SCHEMA = [
   {
     name: "",
     type: "expandable",
-    title: "Window and history",
+    title: t(hass, "horizon.editor.group.window"),
     icon: "mdi:history",
     schema: [
       {
@@ -1199,19 +1234,67 @@ const HORIZON_SCHEMA = [
       { name: "invert_battery", selector: { boolean: {} } },
     ],
   },
-];
+  ];
+}
 
 class EmhassHorizonCardEditor extends CardEditor {
   get labels() {
-    return HORIZON_LABELS;
+    const hass = this._hass;
+    return {
+      title: t(hass, "horizon.editor.title"),
+      history_hours: t(hass, "horizon.editor.history_hours"),
+      horizon_hours: t(hass, "horizon.editor.horizon_hours"),
+      solar_entity: t(hass, "horizon.editor.solar_entity"),
+      house_entity: t(hass, "horizon.editor.house_entity"),
+      grid_entity: t(hass, "horizon.editor.grid_entity"),
+      battery_entity: t(hass, "horizon.editor.battery_entity"),
+      invert_battery: t(hass, "horizon.editor.invert_battery"),
+      power_scale: t(hass, "horizon.editor.power_scale"),
+      price_scale: t(hass, "horizon.editor.price_scale"),
+      show_readout: t(hass, "horizon.editor.show_readout"),
+      show_power: t(hass, "horizon.editor.show_power"),
+      show_price: t(hass, "horizon.editor.show_price"),
+      show_soc: t(hass, "horizon.editor.show_soc"),
+      show_loads: t(hass, "horizon.editor.show_loads"),
+      show_totals: t(hass, "horizon.editor.show_totals"),
+      show_solar: t(hass, "horizon.editor.show_solar"),
+      show_battery: t(hass, "horizon.editor.show_battery"),
+      show_grid: t(hass, "horizon.editor.show_grid"),
+      show_house: t(hass, "horizon.editor.show_house"),
+      show_sell: t(hass, "horizon.editor.show_sell"),
+      show_extremes: t(hass, "horizon.editor.show_extremes"),
+    };
   }
 
   get helpers() {
-    return HORIZON_HELPERS;
+    const hass = this._hass;
+    return {
+      power_scale: t(hass, "horizon.editor.power_scale_help"),
+      price_scale: t(hass, "horizon.editor.price_scale_help"),
+      history_hours: t(hass, "horizon.editor.history_hours_help"),
+      horizon_hours: t(hass, "horizon.editor.horizon_hours_help"),
+      solar_entity: t(hass, "horizon.editor.solar_entity_help"),
+      house_entity: t(hass, "horizon.editor.house_entity_help"),
+      grid_entity: t(hass, "horizon.editor.grid_entity_help"),
+      battery_entity: t(hass, "horizon.editor.battery_entity_help"),
+      invert_battery: t(hass, "horizon.editor.invert_battery_help"),
+      show_readout: t(hass, "horizon.editor.show_readout_help"),
+      show_power: t(hass, "horizon.editor.show_power_help"),
+      show_price: t(hass, "horizon.editor.show_price_help"),
+      show_soc: t(hass, "horizon.editor.show_soc_help"),
+      show_loads: t(hass, "horizon.editor.show_loads_help"),
+      show_totals: t(hass, "horizon.editor.show_totals_help"),
+      show_solar: t(hass, "horizon.editor.show_solar_help"),
+      show_battery: t(hass, "horizon.editor.show_battery_help"),
+      show_grid: t(hass, "horizon.editor.show_grid_help"),
+      show_house: t(hass, "horizon.editor.show_house_help"),
+      show_sell: t(hass, "horizon.editor.show_sell_help"),
+      show_extremes: t(hass, "horizon.editor.show_extremes_help"),
+    };
   }
 
-  schema() {
-    return HORIZON_SCHEMA;
+  schema(hass) {
+    return horizonSchema(hass);
   }
 
   data() {
@@ -1225,7 +1308,7 @@ class EmhassHorizonCardEditor extends CardEditor {
     data.horizon_hours = Number.isFinite(ahead) ? ahead : 0;
     data.invert_battery = this._config.invert_battery === true;
     for (const name of Object.keys(HORIZON_SCALES)) {
-      const known = HORIZON_SCALES[name].map((row) => row[0]);
+      const known = HORIZON_SCALES[name];
       data[name] = known.indexOf(this._config[name]) >= 0 ? this._config[name] : known[0];
     }
     for (const key of HORIZON_ENTITY_OPTIONS) {
@@ -1250,7 +1333,7 @@ class EmhassHorizonCardEditor extends CardEditor {
     }
     if (!Number(config.horizon_hours)) delete config.horizon_hours;
     for (const name of Object.keys(HORIZON_SCALES)) {
-      if (!config[name] || config[name] === HORIZON_SCALES[name][0][0]) delete config[name];
+      if (!config[name] || config[name] === HORIZON_SCALES[name][0]) delete config[name];
     }
     return config;
   }

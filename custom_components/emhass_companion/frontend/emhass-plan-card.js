@@ -27,6 +27,7 @@ import {
   showsSection,
   stateOf,
   svg,
+  t,
 } from "./emhass-core.js?v=__VERSION__";
 
 
@@ -69,11 +70,11 @@ function timeExtent(lists) {
  * editor without the editor being touched.
  */
 const PLAN_SECTIONS = [
-  ["show_power", "Power panel", "Solar, consumption, grid and battery"],
-  ["show_price", "Price panel", "Import and export price"],
-  ["show_soc", "Charge level", "The planned battery level, over the price panel"],
-  ["show_loads", "Load rows", "One row per deferrable load, when it is scheduled"],
-  ["show_legend", "Legend", "The colour key under the chart"],
+  ["show_power"],
+  ["show_price"],
+  ["show_soc"],
+  ["show_loads"],
+  ["show_legend"],
 ];
 
 /**
@@ -252,7 +253,7 @@ class EmhassPlanCard extends HTMLElement {
     const sell = mergeHistory(past.sell, planned("sensor.sell_price"));
 
     this.shadowRoot.querySelector(".title").textContent =
-      this._config.title || "Energy plan";
+      this._config.title || t(hass, "plan.title");
     this.shadowRoot.querySelector(".status").textContent = status ? `${status.state}` : "";
 
     const body = this.shadowRoot.querySelector(".body");
@@ -261,7 +262,7 @@ class EmhassPlanCard extends HTMLElement {
     if (!pv.length && !load.length && !grid.length && !buy.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "No plan yet. It appears after the first optimisation runs.";
+      empty.textContent = t(hass, "plan.empty");
       body.appendChild(empty);
       this.shadowRoot.querySelector(".legend").textContent = "";
       return;
@@ -280,10 +281,10 @@ class EmhassPlanCard extends HTMLElement {
     body.appendChild(
       this._chart({ pv, load, grid, battery, soc, buy, sell, loads, now, width: this._width }),
     );
-    this._legend(loads.length > 0);
+    this._legend(hass, loads.length > 0);
   }
 
-  _legend(hasLoads) {
+  _legend(hass, hasLoads) {
     const node = this.shadowRoot.querySelector(".legend");
     if (!showsSection(this._config, "show_legend")) {
       node.textContent = "";
@@ -292,17 +293,20 @@ class EmhassPlanCard extends HTMLElement {
     const items = [];
     if (showsSection(this._config, "show_power")) {
       items.push(
-        ["Solar", COLORS.pv],
-        ["Consumption", COLORS.load],
-        ["Grid", COLORS.gridIn],
-        ["Battery", COLORS.battery],
+        [t(hass, "plan.legend.solar"), COLORS.pv],
+        [t(hass, "plan.legend.consumption"), COLORS.load],
+        [t(hass, "plan.legend.grid"), COLORS.gridIn],
+        [t(hass, "plan.legend.battery"), COLORS.battery],
       );
     }
-    if (showsSection(this._config, "show_soc")) items.push(["Charge level", COLORS.soc]);
+    if (showsSection(this._config, "show_soc")) items.push([t(hass, "plan.legend.charge_level"), COLORS.soc]);
     if (showsSection(this._config, "show_price")) {
-      items.push(["Import price", COLORS.buy], ["Export price", COLORS.sell]);
+      items.push(
+        [t(hass, "plan.legend.import_price"), COLORS.buy],
+        [t(hass, "plan.legend.export_price"), COLORS.sell],
+      );
     }
-    if (hasLoads) items.push(["Scheduled loads", COLORS.gridOut]);
+    if (hasLoads) items.push([t(hass, "plan.legend.scheduled_loads"), COLORS.gridOut]);
     node.textContent = "";
     for (const [label, color] of items) {
       const span = document.createElement("span");
@@ -323,7 +327,7 @@ class EmhassPlanCard extends HTMLElement {
       swatch.className = "swatch band";
       swatch.style.background = COLORS.past;
       span.appendChild(swatch);
-      span.appendChild(document.createTextNode(`Recorded, last ${formatHours(hours)}`));
+      span.appendChild(document.createTextNode(t(hass, "plan.legend.recorded", { span: formatHours(hours, hass) })));
       node.appendChild(span);
     }
   }
@@ -394,7 +398,7 @@ class EmhassPlanCard extends HTMLElement {
       const lo = Math.min(pLo, 0);
       const y = (v) => top + powerH - ((v - lo) / (pHi - lo || 1)) * powerH;
 
-      this._panel(root, ctx, top, powerH, "Power");
+      this._panel(root, ctx, top, powerH, t(this._hass, "plan.panel.power"));
       this._axis(root, padL, width - padR, top, powerH, [lo, pHi], formatPower);
       if (lo < 0) {
         // Zero line matters here: above it is import, below is export.
@@ -425,7 +429,11 @@ class EmhassPlanCard extends HTMLElement {
         ctx,
         top,
         priceH,
-        showPrice && showSoc ? "Price and charge level" : showPrice ? "Price" : "Charge level",
+        showPrice && showSoc
+          ? t(this._hass, "plan.panel.price_and_charge")
+          : showPrice
+            ? t(this._hass, "plan.panel.price")
+            : t(this._hass, "plan.panel.charge_level"),
       );
       if (showPrice) {
         const [cLo, cHi] = extent([buy, sell]);
@@ -459,7 +467,7 @@ class EmhassPlanCard extends HTMLElement {
     if (loadsH) {
       svg("text", {
         x: padL, y: top - 10, fill: COLORS.muted, "font-size": 11, "font-weight": 500,
-      }, root).textContent = "Deferrable loads";
+      }, root).textContent = t(this._hass, "plan.panel.deferrable_loads");
       let rowY = top;
       data.loads.forEach((entry) => {
         this._panel(root, ctx, rowY, loadH);
@@ -682,34 +690,11 @@ class EmhassPlanCard extends HTMLElement {
 
 /* ------------------------------------------------------- plan card editor */
 
-const PLAN_LABELS = {
-  title: "Title",
-  history_hours: "Hours of history",
-  solar_entity: "Measured solar power",
-  house_entity: "Measured house consumption",
-  grid_entity: "Measured grid power",
-  battery_entity: "Measured battery power",
-  invert_battery: "That battery sensor is positive when charging",
-};
-const PLAN_HELPERS = {
-  history_hours: "How far back the chart reaches before now. 0 starts it at now.",
-  solar_entity: "Left empty, the past is drawn from the forecast the plan used.",
-  house_entity: "Left empty, the past is drawn from the plan's own consumption forecast.",
-  grid_entity: "Left empty, the past is drawn from the plan's own grid figure.",
-  battery_entity:
-    "Left empty, the Companion's own battery power sensor is used, and the plan's figure if it has none. Set here only to draw this card from a different meter.",
-  invert_battery:
-    "Only read when a sensor is named above; the Companion carries its own convention. The chart draws positive as charge.",
-};
-for (const section of PLAN_SECTIONS) {
-  PLAN_LABELS[section[0]] = section[1];
-  PLAN_HELPERS[section[0]] = section[2];
-}
-
 // The entity overrides, in the order the lanes are drawn.
 const PLAN_ENTITY_OPTIONS = ["solar_entity", "house_entity", "grid_entity", "battery_entity"];
 
-const PLAN_SCHEMA = [
+function planSchema(hass) {
+  return [
   { name: "title", selector: { text: {} } },
   sectionGrid(PLAN_SECTIONS),
   // Folded away by default: the window and four pickers are worth having, but
@@ -717,7 +702,7 @@ const PLAN_SCHEMA = [
   {
     name: "",
     type: "expandable",
-    title: "History",
+    title: t(hass, "plan.editor.history"),
     icon: "mdi:history",
     schema: [
       {
@@ -736,20 +721,48 @@ const PLAN_SCHEMA = [
       { name: "invert_battery", selector: { boolean: {} } },
     ],
   },
-];
+  ];
+}
 
 /** What the plan card draws, and where its historic side comes from. */
 class EmhassPlanCardEditor extends CardEditor {
   get labels() {
-    return PLAN_LABELS;
+    const hass = this._hass;
+    return {
+      title: t(hass, "plan.editor.title"),
+      history_hours: t(hass, "plan.editor.history_hours"),
+      solar_entity: t(hass, "plan.editor.solar_entity"),
+      house_entity: t(hass, "plan.editor.house_entity"),
+      grid_entity: t(hass, "plan.editor.grid_entity"),
+      battery_entity: t(hass, "plan.editor.battery_entity"),
+      invert_battery: t(hass, "plan.editor.invert_battery"),
+      show_power: t(hass, "plan.editor.show_power"),
+      show_price: t(hass, "plan.editor.show_price"),
+      show_soc: t(hass, "plan.editor.show_soc"),
+      show_loads: t(hass, "plan.editor.show_loads"),
+      show_legend: t(hass, "plan.editor.show_legend"),
+    };
   }
 
   get helpers() {
-    return PLAN_HELPERS;
+    const hass = this._hass;
+    return {
+      history_hours: t(hass, "plan.editor.history_hours_help"),
+      solar_entity: t(hass, "plan.editor.solar_entity_help"),
+      house_entity: t(hass, "plan.editor.house_entity_help"),
+      grid_entity: t(hass, "plan.editor.grid_entity_help"),
+      battery_entity: t(hass, "plan.editor.battery_entity_help"),
+      invert_battery: t(hass, "plan.editor.invert_battery_help"),
+      show_power: t(hass, "plan.editor.show_power_help"),
+      show_price: t(hass, "plan.editor.show_price_help"),
+      show_soc: t(hass, "plan.editor.show_soc_help"),
+      show_loads: t(hass, "plan.editor.show_loads_help"),
+      show_legend: t(hass, "plan.editor.show_legend_help"),
+    };
   }
 
-  schema() {
-    return PLAN_SCHEMA;
+  schema(hass) {
+    return planSchema(hass);
   }
 
   data() {

@@ -1,0 +1,8 @@
+{
+  "overdue": "en retard",
+  "never": "jamais",
+  "tomorrow": "demain",
+  "next_start.no_plan": "Pas encore de plan",
+  "next_start.already_running": "En marche",
+  "next_start.not_scheduled": "Non planifié"
+}

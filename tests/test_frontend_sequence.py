@@ -27,11 +27,14 @@ const formatHours = (h) => h.toFixed(2) + " h";
 const sequenceOf = new Function(grab(core, "sequenceOf") + "; return sequenceOf;")();
 const cycleRuns = new Function(grab(core, "cycleRuns") + "; return cycleRuns;")();
 const loadView = new Function(
-  "sequenceOf", "cycleRuns",
+  "sequenceOf", "cycleRuns", "t",
   ["stateOf", "num", "series", "windows", "isUsable", "formatTime", "loadView"]
     .map((name) => grab(core, name)).join(" ") + "; return loadView;"
-)(sequenceOf, cycleRuns);
-const progressOf = new Function("formatHours", grab(cards, "progressOf") + "; return progressOf;")(formatHours);
+)(sequenceOf, cycleRuns, (hass, key) => key);
+const en = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+const t = (hass, key, vars) =>
+  en[key.replace(/^load\\./, "")].replace(/\\{(\\w+)\\}/g, (m, name) => String(vars[name]));
+const progressOf = new Function("formatHours", "t", grab(cards, "progressOf") + "; return progressOf;")(formatHours, t);
 const { op, args } = JSON.parse(process.argv[3]);
 Date.now = () => 10 * 3600000;
 const fns = { sequenceOf, cycleRuns, progressOf, loadView };
@@ -43,7 +46,15 @@ H = 3_600_000
 
 def _run(op: str, *args):
     out = subprocess.run(
-        ["node", "-e", _SCRIPT, str(CORE), str(CARDS), json.dumps({"op": op, "args": args})],
+        [
+            "node",
+            "-e",
+            _SCRIPT,
+            str(CORE),
+            str(CARDS),
+            json.dumps({"op": op, "args": args}),
+            str(CARDS.parent / "translations/en/load.json"),
+        ],
         check=True,
         capture_output=True,
         text=True,

@@ -22,6 +22,7 @@ import {
   sectionGrid,
   series,
   stateOf,
+  t,
   tag,
   valueBox,
 } from "./emhass-core.js?v=__VERSION__";
@@ -36,15 +37,19 @@ import {
  * carries the wall-clock time on its second line, which is what "ago" would
  * otherwise be needed to disambiguate.
  */
-function formatAgoShort(ms) {
-  if (!Number.isFinite(ms)) return "never";
+function formatAgoShort(ms, hass) {
+  if (!Number.isFinite(ms)) return t(hass, "status.ago.never");
   const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (seconds < 60) return "just now";
+  if (seconds < 60) return t(hass, "status.ago.just_now");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t(hass, "status.ago.minutes", { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h`;
-  return `${Math.round(hours / 24)} d`;
+  if (hours < 24) return t(hass, "status.ago.hours", { count: hours });
+  return t(hass, "status.ago.days", { count: Math.round(hours / 24) });
+}
+
+function languageOf(hass) {
+  return (hass && ((hass.locale && hass.locale.language) || hass.language)) || "";
 }
 
 /**
@@ -141,12 +146,13 @@ function socBar(parent, label, tooltip) {
 
   root.set = (info) => {
     last = info;
+    const hass = info.hass;
     const range = info[mode] || {};
-    toggle.textContent = mode === "today" ? "today" : "ahead";
+    toggle.textContent = mode === "today" ? t(hass, "status.soc.today") : t(hass, "status.soc.ahead");
     toggle.title =
       mode === "today"
-        ? "Low and peak for all of today, including what has already happened. Click for the plan ahead."
-        : "Low and peak of the plan from now on. Click for all of today.";
+        ? t(hass, "status.soc.tip_today")
+        : t(hass, "status.soc.tip_ahead");
     const planned = info.planned;
     const peak = range.peak;
     const low = range.low;
@@ -181,16 +187,24 @@ function socBar(parent, label, tooltip) {
       mark.style.display = "none";
     }
 
-    value.textContent = hasPlan ? `${planned.toFixed(0)} %` : "no plan";
-    legNow.set(Number.isFinite(measured) ? `now ${measured.toFixed(0)} %` : "");
-    legPlan.set(hasPlan ? `plan ${planned.toFixed(0)} %` : "");
+    value.textContent = hasPlan ? `${planned.toFixed(0)} %` : t(hass, "status.soc.no_plan");
+    legNow.set(
+      Number.isFinite(measured) ? t(hass, "status.soc.now", { value: measured.toFixed(0) }) : "",
+    );
+    legPlan.set(hasPlan ? t(hass, "status.soc.plan", { value: planned.toFixed(0) }) : "");
     legLow.set(
-      Number.isFinite(low) ? `low ${low.toFixed(0)} %${range.lowAt ? ` · ${range.lowAt}` : ""}` : "",
+      Number.isFinite(low)
+        ? range.lowAt
+          ? t(hass, "status.soc.low_at", { value: low.toFixed(0), time: range.lowAt })
+          : t(hass, "status.soc.low", { value: low.toFixed(0) })
+        : "",
       isDeep ? "var(--emh-bad)" : "",
     );
     legPeak.set(
       Number.isFinite(peak)
-        ? `peak ${peak.toFixed(0)} %${range.peakAt ? ` · ${range.peakAt}` : ""}`
+        ? range.peakAt
+          ? t(hass, "status.soc.peak_at", { value: peak.toFixed(0), time: range.peakAt })
+          : t(hass, "status.soc.peak", { value: peak.toFixed(0) })
         : "",
     );
   };
@@ -206,12 +220,12 @@ function socBar(parent, label, tooltip) {
  * added here shows up in the editor without the editor being touched.
  */
 const STATUS_SECTIONS = [
-  ["show_banner", "Control banner", "Whether the Companion is actually in charge"],
-  ["show_decision", "Battery decision", "What it decided, why, and at what power"],
-  ["show_soc", "Planned battery level", "The plan's level, its low and peak, and the measured one"],
-  ["show_battery", "Battery tiles", "The numbers under the rail"],
-  ["show_system", "System tiles", "Mode, cost function, curtailment, loads, timing"],
-  ["show_rules", "Why it decided that", "The executor's own rule trace"],
+  ["show_banner", "status.section.banner", "status.section.banner_desc"],
+  ["show_decision", "status.section.decision", "status.section.decision_desc"],
+  ["show_soc", "status.section.soc", "status.section.soc_desc"],
+  ["show_battery", "status.section.battery", "status.section.battery_desc"],
+  ["show_system", "status.section.system", "status.section.system_desc"],
+  ["show_rules", "status.section.rules", "status.section.rules_desc"],
 ];
 
 /** A section's own blurb, keyed the same way `showsStatusPart` is -- the text
@@ -229,19 +243,19 @@ const ACTION_CHANGE_TOLERANCE_MS = 15000;
 
 /** Every tile, as `[section, key, label, description]`. */
 const STATUS_TILES = [
-  ["show_battery", "show_level", "Level now", "Measured level, and its gap to the plan"],
-  ["show_battery", "show_power", "Battery power", "What the plan has the battery doing now"],
-  ["show_battery", "show_target", "End target", "The end-SOC target being steered for"],
-  ["show_battery", "show_plan_end", "Plan ends at", "Where the plan actually lands, and when"],
-  ["show_battery", "show_low", "Planned low", "Today's lowest planned level"],
-  ["show_battery", "show_high", "Planned high", "Today's highest planned level"],
-  ["show_system", "show_mode", "Mode", "The mode the Companion is running in"],
-  ["show_system", "show_cost", "Optimising for", "The cost function EMHASS is solving"],
-  ["show_system", "show_curtail", "Curtailment", "Whether export is capped, and at what"],
-  ["show_system", "show_loads", "Loads on", "How many deferrable loads are switched on"],
-  ["show_system", "show_optim", "Optim status", "How the last optimisation run ended"],
-  ["show_system", "show_decided", "Decided", "How long ago the decision was taken"],
-  ["show_system", "show_commands", "Commands", "How many service calls it resolved to"],
+  ["show_battery", "show_level", "status.tile.level", "status.tile.level_desc"],
+  ["show_battery", "show_power", "status.tile.power", "status.tile.power_desc"],
+  ["show_battery", "show_target", "status.tile.target", "status.tile.target_desc"],
+  ["show_battery", "show_plan_end", "status.tile.plan_end", "status.tile.plan_end_desc"],
+  ["show_battery", "show_low", "status.tile.low", "status.tile.low_desc"],
+  ["show_battery", "show_high", "status.tile.high", "status.tile.high_desc"],
+  ["show_system", "show_mode", "status.tile.mode", "status.tile.mode_desc"],
+  ["show_system", "show_cost", "status.tile.cost", "status.tile.cost_desc"],
+  ["show_system", "show_curtail", "status.tile.curtail", "status.tile.curtail_desc"],
+  ["show_system", "show_loads", "status.tile.loads", "status.tile.loads_desc"],
+  ["show_system", "show_optim", "status.tile.optim", "status.tile.optim_desc"],
+  ["show_system", "show_decided", "status.tile.decided", "status.tile.decided_desc"],
+  ["show_system", "show_commands", "status.tile.commands", "status.tile.commands_desc"],
 ];
 
 /**
@@ -275,20 +289,20 @@ function setBox(box, value, detail) {
  * the entity's own translated label.
  */
 const SHORT_STATES = {
-  profit: "Max profit",
-  cost: "Min cost",
-  "self-consumption": "Self-use",
-  self_consume: "Self-use",
+  profit: "status.short.max_profit",
+  cost: "status.short.min_cost",
+  "self-consumption": "status.short.self_use",
+  self_consume: "status.short.self_use",
 };
 
 function shortLabel(hass, stateObj) {
   if (!stateObj) return "–";
   const short = SHORT_STATES[stateObj.state];
-  return short ? short : labelFor(hass, stateObj);
+  return short ? t(hass, short) : labelFor(hass, stateObj);
 }
 
 /** How a run ended, in a tile's width. */
-const OPTIM_STATUS_LABELS = { ok: "OK", "no-run": "Never run" };
+const OPTIM_STATUS_LABELS = { ok: "status.optim.ok", "no-run": "status.optim.never_run" };
 
 /**
  * What the Companion is currently doing to the house -- read only.
@@ -338,6 +352,8 @@ class EmhassStatusCard extends LiveCard {
   build(card) {
     const ui = {};
     this._ui = ui;
+    const hass = this._hass;
+    this._lang = languageOf(hass);
     // Boxes live in a map keyed by their config key, so `update` can write to
     // one without knowing whether it was built: `setBox` no-ops on undefined.
     ui.box = {};
@@ -346,7 +362,7 @@ class EmhassStatusCard extends LiveCard {
 
     if (shows("show_banner")) {
       ui.banner = tag("div", "banner", pad);
-      ui.banner.title = STATUS_SECTION_DESC.show_banner;
+      ui.banner.title = t(hass, STATUS_SECTION_DESC.show_banner);
       const bannerIcon = tag("div", "sq", ui.banner);
       ui.bannerIconEl = document.createElement("ha-icon");
       bannerIcon.appendChild(ui.bannerIconEl);
@@ -364,12 +380,12 @@ class EmhassStatusCard extends LiveCard {
 
     const batteryTiles = this._tilesIn("show_battery");
     if (shows("show_decision") || shows("show_soc") || batteryTiles.length) {
-      tag("div", "section", pad, "Battery");
+      tag("div", "section", pad, t(hass, "status.heading.battery"));
     }
 
     if (shows("show_decision")) {
       const decision = tag("div", "decision", pad);
-      decision.title = STATUS_SECTION_DESC.show_decision;
+      decision.title = t(hass, STATUS_SECTION_DESC.show_decision);
       ui.decisionIconWrap = tag("div", "sq big", decision);
       ui.decisionIcon = document.createElement("ha-icon");
       ui.decisionIconWrap.appendChild(ui.decisionIcon);
@@ -388,25 +404,34 @@ class EmhassStatusCard extends LiveCard {
     }
 
     if (shows("show_soc")) {
-      ui.soc = socBar(pad, "Planned battery level", STATUS_SECTION_DESC.show_soc);
+      ui.soc = socBar(
+        pad,
+        t(hass, "status.section.soc"),
+        t(hass, STATUS_SECTION_DESC.show_soc),
+      );
     }
 
     if (batteryTiles.length) {
       const stats = tag("div", "stats", pad);
-      for (const tile of batteryTiles) ui.box[tile[1]] = valueBox(stats, tile[2], tile[3]);
+      for (const tile of batteryTiles) ui.box[tile[1]] = valueBox(stats, t(hass, tile[2]), t(hass, tile[3]));
     }
 
     const systemTiles = this._tilesIn("show_system");
     if (systemTiles.length) {
-      tag("div", "section", pad, "System");
+      tag("div", "section", pad, t(hass, "status.heading.system"));
       const stats = tag("div", "stats", pad);
-      for (const tile of systemTiles) ui.box[tile[1]] = valueBox(stats, tile[2], tile[3]);
+      for (const tile of systemTiles) ui.box[tile[1]] = valueBox(stats, t(hass, tile[2]), t(hass, tile[3]));
     }
 
     ui.problems = tag("div", "problems", pad);
   }
 
   update(hass) {
+    // Labels are written once by build(), so a language change redraws.
+    if (this._lang !== languageOf(hass)) {
+      this.shadowRoot.innerHTML = "";
+      this._buildRoot();
+    }
     const ui = this._ui;
     this._hub = findHub(hass);
     const hub = this._hub;
@@ -455,15 +480,15 @@ class EmhassStatusCard extends LiveCard {
 
     let cls = "";
     let icon = "mdi:eye-outline";
-    let title = "Dry run";
-    let sub = "Computed, not applied";
-    let pillText = "Watching";
+    let title = t(hass, "status.banner.dry_run");
+    let sub = t(hass, "status.banner.dry_run_sub");
+    let pillText = t(hass, "status.banner.watching");
     if (failed) {
       cls = "bad";
       icon = "mdi:alert-circle-outline";
-      title = "Control failed";
-      sub = "The last command did not go through";
-      pillText = "Error";
+      title = t(hass, "status.banner.failed");
+      sub = t(hass, "status.banner.failed_sub");
+      pillText = t(hass, "status.banner.error");
     } else if (armed && !steps.length) {
       // Nothing resolved at all -- no inverter profile, or the profile defines
       // no action for what was decided. Loads are still switched; the battery
@@ -479,20 +504,22 @@ class EmhassStatusCard extends LiveCard {
         attrs.loads && typeof attrs.loads === "object" ? Object.keys(attrs.loads) : [];
       cls = "warn";
       icon = "mdi:shield-alert-outline";
-      title = "Armed";
-      sub = loadKeys.length ? "Loads only — no inverter command" : "No inverter command";
-      pillText = "No command";
+      title = t(hass, "status.banner.armed");
+      sub = loadKeys.length
+        ? t(hass, "status.banner.armed_loads_sub")
+        : t(hass, "status.banner.armed_none_sub");
+      pillText = t(hass, "status.banner.no_command");
     } else if (armed && applied && justChanged) {
       // The plan has actually changed its mind, and the new decision went out
       // on this run. That is news; a power refresh within the same action is
       // not, and lands on the settled branch below.
       cls = "wait";
       icon = "mdi:shield-sync";
-      title = "Controlling your house";
+      title = t(hass, "status.banner.controlling");
       // The label as the translation gives it: lowercasing it to fit the
       // sentence would be wrong in every language that capitalises nouns.
-      sub = `New decision sent: ${labelFor(hass, action)}`;
-      pillText = "Updated";
+      sub = t(hass, "status.banner.new_decision", { action: labelFor(hass, action) });
+      pillText = t(hass, "status.banner.updated");
     } else if (armed) {
       // Armed, resolved, and the hardware is doing what the plan asks --
       // whether that took a write this run or not. The executor writes only
@@ -507,9 +534,9 @@ class EmhassStatusCard extends LiveCard {
       // command that started it predated the run being reported on.
       cls = "on";
       icon = "mdi:shield-check";
-      title = "Controlling your house";
-      sub = applied ? "Tracking the plan — command refreshed" : "In sync with the plan";
-      pillText = "In sync";
+      title = t(hass, "status.banner.controlling");
+      sub = applied ? t(hass, "status.banner.tracking_sub") : t(hass, "status.banner.in_sync_sub");
+      pillText = t(hass, "status.banner.in_sync");
     }
     if (ui.banner) {
       ui.banner.className = `banner ${cls}`;
@@ -561,14 +588,14 @@ class EmhassStatusCard extends LiveCard {
       // working. Split the false case by *why* nothing was sent instead.
       ui.decisionWhy.textContent = `${
         failed
-          ? "Failed"
+          ? t(hass, "status.why.failed")
           : applied
-            ? "Sent to your inverter"
+            ? t(hass, "status.why.sent")
             : !armed
-              ? "Dry run — not sent"
+              ? t(hass, "status.why.dry_run")
               : steps.length
-                ? "Already in effect"
-                : "Nothing to send"
+                ? t(hass, "status.why.in_effect")
+                : t(hass, "status.why.nothing")
       }${reason ? ` · ${reason}` : ""}`;
 
       // What the battery is measurably doing wins, whenever the card has been
@@ -603,13 +630,23 @@ class EmhassStatusCard extends LiveCard {
         const signed = typeof live.invert === "boolean" ? (live.invert ? -liveW : liveW) : NaN;
         // NaN falls through both comparisons to the bare "now", which is the
         // honest answer when the convention is unknown.
-        powerNote = signed > 1 ? "discharging now" : signed < -1 ? "charging now" : "now";
+        powerNote =
+          signed > 1
+            ? t(hass, "status.power.discharging_now")
+            : signed < -1
+              ? t(hass, "status.power.charging_now")
+              : t(hass, "status.power.now");
       } else if (Number.isFinite(targetW) && Math.abs(targetW) >= 1) {
         powerText = formatPower(Math.abs(targetW));
-        powerNote = "target";
+        powerNote = t(hass, "status.power.target");
       } else if (Number.isFinite(watts)) {
         powerText = formatPower(Math.abs(watts));
-        powerNote = watts > 1 ? "planned out" : watts < -1 ? "planned in" : "planned";
+        powerNote =
+          watts > 1
+            ? t(hass, "status.power.planned_out")
+            : watts < -1
+              ? t(hass, "status.power.planned_in")
+              : t(hass, "status.power.planned");
       }
       ui.decisionPower.textContent = powerText;
       ui.decisionPowerNote.textContent = powerNote;
@@ -628,6 +665,7 @@ class EmhassStatusCard extends LiveCard {
     const measured = num(stateOf(hass, socEntity));
     if (ui.soc) {
       ui.soc.set({
+        hass,
         planned: isUsable(soc) ? num(soc) : NaN,
         today: socExtremes(today, hass),
         ahead: socExtremes(ahead, hass),
@@ -644,12 +682,15 @@ class EmhassStatusCard extends LiveCard {
       ui.box.show_level,
       Number.isFinite(measured) ? `${measured.toFixed(0)} %` : "–",
       !Number.isFinite(measured)
-        ? "no battery level sensor set"
+        ? t(hass, "status.tile.level_no_sensor")
         : !Number.isFinite(drift)
           ? ""
           : Math.abs(drift) < 1
-            ? "matches the plan"
-            : `${drift > 0 ? "+" : "−"}${Math.abs(drift).toFixed(0)} % vs plan`,
+            ? t(hass, "status.tile.level_matches")
+            : t(hass, "status.tile.level_drift", {
+                sign: drift > 0 ? "+" : "−",
+                value: Math.abs(drift).toFixed(0),
+              }),
     );
 
     setBox(
@@ -659,10 +700,10 @@ class EmhassStatusCard extends LiveCard {
       // charging without being told, and the tile has room to say it.
       Number.isFinite(watts)
         ? watts > 1
-          ? "discharging"
+          ? t(hass, "status.power.discharging")
           : watts < -1
-            ? "charging"
-            : "idle"
+            ? t(hass, "status.power.charging")
+            : t(hass, "status.power.idle")
         : "",
     );
     const targetAttrs = target && target.attributes ? target.attributes : {};
@@ -694,8 +735,8 @@ class EmhassStatusCard extends LiveCard {
     const curtailW = Number(attrs.curtail_w);
     setBox(
       ui.box.show_curtail,
-      attrs.curtail === true ? formatPower(Number.isFinite(curtailW) ? curtailW : NaN) : "Off",
-      attrs.curtail === true ? "solar capped" : "",
+      attrs.curtail === true ? formatPower(Number.isFinite(curtailW) ? curtailW : NaN) : t(hass, "status.tile.curtail_off"),
+      attrs.curtail === true ? t(hass, "status.tile.curtail_capped") : "",
     );
     // The battery is not the only thing the executor touches: it also switches
     // the deferrable loads, and nothing else on this card admits that. Counted
@@ -704,7 +745,11 @@ class EmhassStatusCard extends LiveCard {
     const decided = attrs.loads && typeof attrs.loads === "object" ? attrs.loads : {};
     const ids = Object.keys(decided);
     const on = ids.filter((id) => decided[id] === true).length;
-    setBox(ui.box.show_loads, ids.length ? String(on) : "–", ids.length ? `of ${ids.length}` : "no loads");
+    setBox(
+      ui.box.show_loads,
+      ids.length ? String(on) : "–",
+      ids.length ? t(hass, "status.tile.loads_of", { count: ids.length }) : t(hass, "status.tile.loads_none"),
+    );
 
     // How the last EMHASS run itself ended. Every other value on this card is
     // downstream of it: a decision taken off an infeasible or failed run is
@@ -712,11 +757,17 @@ class EmhassStatusCard extends LiveCard {
     // it. The health card has the full account; this is the one line of it.
     const optimAttrs = optim && optim.attributes ? optim.attributes : {};
     const optimLabel = optim
-      ? OPTIM_STATUS_LABELS[optim.state] || labelFor(hass, optim)
+      ? OPTIM_STATUS_LABELS[optim.state]
+        ? t(hass, OPTIM_STATUS_LABELS[optim.state])
+        : labelFor(hass, optim)
       : "–";
     setBox(
       ui.box.show_optim,
-      optimAttrs.error_message ? "Failed" : optimAttrs.infeasible === true ? "Infeasible" : optimLabel,
+      optimAttrs.error_message
+        ? t(hass, "status.optim.failed")
+        : optimAttrs.infeasible === true
+          ? t(hass, "status.optim.infeasible")
+          : optimLabel,
       optimAttrs.error_message
         ? String(optimAttrs.error_message)
         : optimAttrs.action
@@ -730,18 +781,22 @@ class EmhassStatusCard extends LiveCard {
     setBox(
       ui.box.show_commands,
       String(steps.length),
-      steps.length ? (applied ? "sent" : "resolved, not sent") : "no inverter action",
+      steps.length
+        ? applied
+          ? t(hass, "status.commands.sent")
+          : t(hass, "status.commands.resolved")
+        : t(hass, "status.commands.none"),
     );
 
     // `decidedAt` is the same instant the change badge above is keyed to, and
     // is already parsed at the top of this method.
     setBox(
       ui.box.show_decided,
-      formatAgoShort(decidedAt),
+      formatAgoShort(decidedAt, hass),
       Number.isFinite(decidedAt) ? formatTime(decidedAt, hass) : "",
     );
 
-    this._problems(attrs, stateOf(hass, hub["binary_sensor.snow_cover"]));
+    this._problems(attrs, stateOf(hass, hub["binary_sensor.snow_cover"]), hass);
   }
 
   /**
@@ -761,7 +816,7 @@ class EmhassStatusCard extends LiveCard {
     return { low: read(`${prefix}_low`), high: read(`${prefix}_high`) };
   }
 
-  _problems(attrs, snow) {
+  _problems(attrs, snow, hass) {
     const ui = this._ui;
     ui.problems.textContent = "";
     // The error is not part of the rule trace and is not hideable with it: a
@@ -786,7 +841,7 @@ class EmhassStatusCard extends LiveCard {
         "span",
         null,
         box,
-        `Solar forecast reduced ${Math.round((1 - factor) * 100)} %: panels look snow covered`,
+        t(hass, "status.problems.snow", { percent: Math.round((1 - factor) * 100) }),
       );
       box.addEventListener("click", () =>
         moreInfo(this, this._hub["binary_sensor.snow_cover"]),
@@ -893,23 +948,27 @@ EmhassStatusCard.css = `
 
 /* --------------------------------------------------- status visual editor */
 
-const STATUS_LABELS = {
-  soc_entity: "Battery level sensor",
-  power_entity: "Battery power sensor",
+const STATUS_LABEL_KEYS = {
+  soc_entity: "status.editor.soc_entity",
+  power_entity: "status.editor.power_entity",
 };
-const STATUS_HELPERS = {
-  soc_entity:
-    "Left empty, the Companion's own battery level sensor is used -- it already has one, since it is what the plan starts from.",
-  power_entity:
-    "Left empty, the Companion's own battery power sensor is used, which also lets this card say whether the battery is charging or discharging rather than only how hard.",
+const STATUS_HELPER_KEYS = {
+  soc_entity: "status.editor.soc_entity_desc",
+  power_entity: "status.editor.power_entity_desc",
 };
 for (const section of STATUS_SECTIONS) {
-  STATUS_LABELS[section[0]] = section[1];
-  STATUS_HELPERS[section[0]] = section[2];
+  STATUS_LABEL_KEYS[section[0]] = section[1];
+  STATUS_HELPER_KEYS[section[0]] = section[2];
 }
 for (const tile of STATUS_TILES) {
-  STATUS_LABELS[tile[1]] = tile[2];
-  STATUS_HELPERS[tile[1]] = tile[3];
+  STATUS_LABEL_KEYS[tile[1]] = tile[2];
+  STATUS_HELPER_KEYS[tile[1]] = tile[3];
+}
+
+function translated(hass, keys) {
+  const out = {};
+  for (const name of Object.keys(keys)) out[name] = t(hass, keys[name]);
+  return out;
 }
 
 /** The switches for one section's tiles, as a grid inside a fold. */
@@ -933,7 +992,8 @@ function statusTileSchema(section, title, icon) {
   };
 }
 
-const STATUS_SCHEMA = [
+function statusSchema(hass) {
+  return [
   // Neither sensor is published by this integration -- it is configured with
   // them but does not mirror them -- so the card has to be told, and a picker
   // is the difference between that being a setting and being a trap.
@@ -949,9 +1009,10 @@ const STATUS_SCHEMA = [
   sectionGrid(STATUS_SECTIONS),
   // Folded away, because the sections above are the choice most people make
   // and thirteen more switches in front of them would bury it.
-  statusTileSchema("show_battery", "Battery tiles", "mdi:battery-70"),
-  statusTileSchema("show_system", "System tiles", "mdi:cog-outline"),
+  statusTileSchema("show_battery", t(hass, "status.editor.battery_tiles"), "mdi:battery-70"),
+  statusTileSchema("show_system", t(hass, "status.editor.system_tiles"), "mdi:cog-outline"),
 ];
+}
 
 /** Every key the editor owns, and whether it is on when nothing is written. */
 const STATUS_KEYS = [
@@ -962,15 +1023,15 @@ const STATUS_KEYS = [
 /** Which parts of the status card to draw, as switches. */
 class EmhassStatusCardEditor extends CardEditor {
   get labels() {
-    return STATUS_LABELS;
+    return translated(this._hass, STATUS_LABEL_KEYS);
   }
 
   get helpers() {
-    return STATUS_HELPERS;
+    return translated(this._hass, STATUS_HELPER_KEYS);
   }
 
-  schema() {
-    return STATUS_SCHEMA;
+  schema(hass) {
+    return statusSchema(hass);
   }
 
   data() {

@@ -12,6 +12,7 @@ import pytest
 CARD = (
     Path(__file__).parents[1] / "custom_components/emhass_companion/frontend/emhass-economy-card.js"
 )
+EN_ECONOMY = CARD.parent / "translations/en/economy.json"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 _SCRIPT = r"""
@@ -60,16 +61,19 @@ function svg(tag, attrs, parent) {
   return node;
 }
 const mountChart = (root) => root;
+const en = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const t = (hass, key, vars) =>
+  en[key.replace(/^economy\./, "")].replace(/\{(\w+)\}/g, (m, name) => String(vars[name]));
 const monthlyBars = new Function(
-  "svg", "mountChart",
+  "svg", "mountChart", "t",
   grab("addTip") + grab("moneyText") + grab("monthlyBars") + "; return monthlyBars;",
-)(svg, mountChart);
-const t = Date.UTC(2026, 10, 15);
-const root = monthlyBars([{ t, v: 1050.5 }], [{ t, v: 320.25 }], { locale: { language: "en" } }, "SEK");
+)(svg, mountChart, t);
+const t0 = Date.UTC(2026, 10, 15);
+const root = monthlyBars([{ t: t0, v: 1050.5 }], [{ t: t0, v: 320.25 }], { locale: { language: "en" } }, "SEK");
 const tips = root.children
   .filter((c) => c.querySelector("title"))
   .map((c) => [c.querySelector("title").textContent, c.attrs.y, c.attrs.height]);
-const zero = monthlyBars([{ t, v: 0.001 }], [{ t, v: 0 }], { locale: { language: "en" } }, "");
+const zero = monthlyBars([{ t: t0, v: 0.001 }], [{ t: t0, v: 0 }], { locale: { language: "en" } }, "");
 const zeroTips = zero.children
   .filter((c) => c.querySelector("title"))
   .map((c) => c.querySelector("title").textContent);
@@ -80,7 +84,7 @@ console.log(JSON.stringify({ tips, zeroTips }));
 def test_monthly_bars_carry_hover_values() -> None:
     """Each month bar has a full-height hover column that names its value."""
     out = subprocess.run(
-        ["node", "-e", _TIPS_SCRIPT, str(CARD)],
+        ["node", "-e", _TIPS_SCRIPT, str(CARD), str(EN_ECONOMY)],
         capture_output=True,
         text=True,
         check=True,

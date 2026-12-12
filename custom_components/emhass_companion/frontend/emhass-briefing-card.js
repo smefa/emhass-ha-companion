@@ -49,6 +49,7 @@ import {
   stateOf,
   STUDIO_TOKENS,
   svg,
+  t,
   tag,
   valueAt,
 } from "./emhass-core.js?v=__VERSION__";
@@ -56,15 +57,15 @@ import {
 /* ---------------------------------------------------------------- options */
 
 const BRIEFING_SECTIONS = [
-  ["show_headline", "Headline", "What the house is doing now, in words"],
-  ["show_gauge", "Battery gauge", "The charge level as a ring beside the headline"],
-  ["show_figures", "Figures", "Four live numbers; choose them below"],
-  ["show_price", "Price lane", "The import price across the window"],
-  ["show_solar", "Solar lane", "Solar production across the window"],
-  ["show_battery", "Battery lane", "The charge level across the window"],
-  ["show_loads", "Loads lane", "When the deferrable loads run"],
-  ["show_agenda", "Agenda", "What happens next, in order"],
-  ["show_footer", "Money", "Forecast balance and today's figures"],
+  "show_headline",
+  "show_gauge",
+  "show_figures",
+  "show_price",
+  "show_solar",
+  "show_battery",
+  "show_loads",
+  "show_agenda",
+  "show_footer",
 ];
 
 const HOUR = 3600000;
@@ -83,90 +84,90 @@ const money = (stateObj) => {
  * turns the card's context into a value and an optional second line.
  */
 const BRIEFING_FIGURES = {
-  none: { label: "Nothing" },
-  solar: { label: "Solar", swatch: "solar", source: "sensor.pv_forecast", read: (c) => power(c.pv) },
+  none: { label: (hass) => t(hass, "briefing.figure.none") },
+  solar: { label: (hass) => t(hass, "briefing.figure.solar"), swatch: "solar", source: "sensor.pv_forecast", read: (c, hass) => power(c.pv) },
   house: {
-    label: "House", swatch: "house line", source: "sensor.load_forecast", read: (c) => power(c.load),
+    label: (hass) => t(hass, "briefing.figure.house"), swatch: "house line", source: "sensor.load_forecast", read: (c, hass) => power(c.load),
   },
   battery: {
-    label: "Battery",
+    label: (hass) => t(hass, "briefing.figure.battery"),
     swatch: "battery",
     source: "sensor.battery_power",
-    read: (c) => ({
+    read: (c, hass) => ({
       v: formatPower(Math.abs(c.battery)),
       n: !Number.isFinite(c.battery) || Math.abs(c.battery) < 1
-        ? "idle"
-        : c.battery > 0 ? "discharging" : "charging",
+        ? t(hass, "briefing.note.idle")
+        : c.battery > 0 ? t(hass, "briefing.note.discharging") : t(hass, "briefing.note.charging"),
     }),
   },
   grid: {
-    label: "Grid",
+    label: (hass) => t(hass, "briefing.figure.grid"),
     swatch: "grid",
     source: "sensor.grid_forecast",
-    read: (c) => ({
+    read: (c, hass) => ({
       v: formatPower(Math.abs(c.grid)),
       n: !Number.isFinite(c.grid) || Math.abs(c.grid) < 1
-        ? "balanced"
-        : c.grid > 0 ? "importing" : "exporting",
+        ? t(hass, "briefing.note.balanced")
+        : c.grid > 0 ? t(hass, "briefing.note.importing") : t(hass, "briefing.note.exporting"),
     }),
   },
   soc: {
-    label: "Charge level",
+    label: (hass) => t(hass, "briefing.figure.soc"),
     swatch: "battery line",
     source: "sensor.battery_soc",
-    read: (c) => ({
+    read: (c, hass) => ({
       v: Number.isFinite(c.soc) ? `${Math.round(c.soc)} %` : "–",
-      n: Number.isFinite(c.target) ? `target ${Math.round(c.target)} %` : "",
+      n: Number.isFinite(c.target) ? t(hass, "briefing.note.target", { pct: Math.round(c.target) }) : "",
     }),
   },
   price: {
-    label: "Price",
+    label: (hass) => t(hass, "briefing.figure.price"),
     swatch: "price",
     source: "sensor.buy_price",
-    read: (c) => ({ v: Number.isFinite(c.buy) ? c.buy.toFixed(2) : "–", n: c.unit }),
+    read: (c, hass) => ({ v: Number.isFinite(c.buy) ? c.buy.toFixed(2) : "–", n: c.unit }),
   },
   sell_price: {
-    label: "Export price",
+    label: (hass) => t(hass, "briefing.figure.sell_price"),
     swatch: "price",
     source: "sensor.sell_price",
-    read: (c) => ({ v: Number.isFinite(c.sell) ? c.sell.toFixed(2) : "–", n: c.unit }),
+    read: (c, hass) => ({ v: Number.isFinite(c.sell) ? c.sell.toFixed(2) : "–", n: c.unit }),
   },
   solar_ahead: {
-    label: "Solar ahead",
+    label: (hass) => t(hass, "briefing.figure.solar_ahead"),
     swatch: "solar",
     source: "sensor.pv_forecast",
-    read: (c) => ({ v: formatEnergy(c.solarAhead), n: "in this plan" }),
+    read: (c, hass) => ({ v: formatEnergy(c.solarAhead), n: t(hass, "briefing.note.in_plan") }),
   },
   surplus: {
-    label: "Spare solar",
+    label: (hass) => t(hass, "briefing.figure.surplus"),
     swatch: "solar",
     source: "sensor.solar_surplus_energy",
-    read: (c) => ({ v: isUsable(c.surplusEnergy) ? formatEnergy(num(c.surplusEnergy)) : "–" }),
+    read: (c, hass) => ({ v: isUsable(c.surplusEnergy) ? formatEnergy(num(c.surplusEnergy)) : "–" }),
   },
   balance: {
-    label: "Balance, 24 h",
+    label: (hass) => t(hass, "briefing.figure.balance"),
     source: "sensor.forecast_cost_24h",
-    read: (c) => ({ v: balanceText(c.cost).text, n: "forecast" }),
+    read: (c, hass) => ({ v: balanceText(c.cost).text, n: t(hass, "briefing.note.forecast") }),
   },
   savings: {
-    label: "Savings, 24 h",
+    label: (hass) => t(hass, "briefing.figure.savings"),
     source: "sensor.forecast_savings_24h",
-    read: (c) => ({ v: money(c.savings), n: "forecast" }),
+    read: (c, hass) => ({ v: money(c.savings), n: t(hass, "briefing.note.forecast") }),
   },
   cost_today: {
-    label: "Cost today",
+    label: (hass) => t(hass, "briefing.figure.cost_today"),
     source: "sensor.energy_cost_today",
-    read: (c) => ({ v: money(c.costToday) }),
+    read: (c, hass) => ({ v: money(c.costToday) }),
   },
   saved_today: {
-    label: "Saved today",
+    label: (hass) => t(hass, "briefing.figure.saved_today"),
     source: "sensor.savings_today",
-    read: (c) => ({ v: money(c.savedToday) }),
+    read: (c, hass) => ({ v: money(c.savedToday) }),
   },
   loads: {
-    label: "Loads",
+    label: (hass) => t(hass, "briefing.figure.loads"),
     swatch: "load",
-    read: (c) => ({ v: `${c.loadsOn} / ${c.loadsTotal}`, n: "running" }),
+    read: (c, hass) => ({ v: `${c.loadsOn} / ${c.loadsTotal}`, n: t(hass, "briefing.note.running") }),
   },
 };
 const BRIEFING_FIGURE_ORDER = Object.keys(BRIEFING_FIGURES);
@@ -193,14 +194,38 @@ function modeOf(pv, load, battery, grid) {
 
 // [headline, the same thing mid-sentence]
 const MODE_TEXT = {
-  charge_solar: ["Charging the battery from solar", "charging from solar"],
-  charge_grid: ["Charging the battery from the grid", "charging from the grid"],
-  battery: ["Running on the battery", "running on the battery"],
-  selling: ["Selling solar to the grid", "selling to the grid"],
-  mixed: ["Solar and grid together", "solar and grid together"],
-  buying: ["Buying from the grid", "buying from the grid"],
-  solar: ["Running on solar", "running on solar"],
-  idle: ["Standing by", "standing by"],
+  charge_solar: [
+    (hass) => t(hass, "briefing.mode.charge_solar"),
+    (hass) => t(hass, "briefing.mode_inline.charge_solar"),
+  ],
+  charge_grid: [
+    (hass) => t(hass, "briefing.mode.charge_grid"),
+    (hass) => t(hass, "briefing.mode_inline.charge_grid"),
+  ],
+  battery: [
+    (hass) => t(hass, "briefing.mode.battery"),
+    (hass) => t(hass, "briefing.mode_inline.battery"),
+  ],
+  selling: [
+    (hass) => t(hass, "briefing.mode.selling"),
+    (hass) => t(hass, "briefing.mode_inline.selling"),
+  ],
+  mixed: [
+    (hass) => t(hass, "briefing.mode.mixed"),
+    (hass) => t(hass, "briefing.mode_inline.mixed"),
+  ],
+  buying: [
+    (hass) => t(hass, "briefing.mode.buying"),
+    (hass) => t(hass, "briefing.mode_inline.buying"),
+  ],
+  solar: [
+    (hass) => t(hass, "briefing.mode.solar"),
+    (hass) => t(hass, "briefing.mode_inline.solar"),
+  ],
+  idle: [
+    (hass) => t(hass, "briefing.mode.idle"),
+    (hass) => t(hass, "briefing.mode_inline.idle"),
+  ],
 };
 
 /** The interval a stepped series is published on. */
@@ -259,7 +284,6 @@ class EmhassBriefingCard extends LiveCard {
       ui.snow = tag("div", "then", words);
       if (this._shows("show_gauge")) {
         ui.gauge = tag("div", "gauge", hero);
-        ui.gauge.title = "Battery charge level. Click for its history.";
         ui.gauge.addEventListener("click", () => moreInfo(this, this._hub["sensor.battery_soc"]));
       }
     }
@@ -273,14 +297,14 @@ class EmhassBriefingCard extends LiveCard {
           const root = tag("div", "fig", row);
           const top = tag("div", "k", root);
           if (spec.swatch) tag("i", `swatch ${spec.swatch}`, top);
-          tag("span", null, top, spec.label);
+          const label = tag("span", null, top, spec.label(this._hass));
           const value = tag("div", "v", root, "–");
           const note = tag("div", "n", root, "");
           if (spec.source) {
             root.classList.add("tap");
             root.addEventListener("click", () => moreInfo(this, this._hub[spec.source]));
           }
-          return { spec, value, note };
+          return { spec, value, note, label };
         });
       if (!ui.figures.length) row.remove();
     }
@@ -290,13 +314,12 @@ class EmhassBriefingCard extends LiveCard {
     );
     if (lanes.length) {
       ui.day = tag("div", "day", pad);
-      const titles = { price: "Price", solar: "Solar", battery: "Battery", loads: "Loads" };
       for (const name of lanes) {
         const row = tag("div", "lane", ui.day);
-        tag("div", "lk", row, titles[name]);
+        const title = tag("div", "lk", row, "");
         const track = tag("div", `track ${name}`, row);
         const figure = tag("div", "lv", row, "");
-        ui.lanes[name] = { row, track, figure };
+        ui.lanes[name] = { row, track, figure, title };
       }
       const axisRow = tag("div", "lane axis", ui.day);
       tag("div", "lk", axisRow);
@@ -306,7 +329,7 @@ class EmhassBriefingCard extends LiveCard {
 
     if (this._shows("show_agenda")) {
       ui.agendaWrap = tag("div", "agenda", pad);
-      tag("div", "eyebrow", ui.agendaWrap, "Coming up");
+      ui.comingUp = tag("div", "eyebrow", ui.agendaWrap, "");
       ui.agenda = tag("div", "items", ui.agendaWrap);
     }
     if (this._shows("show_footer")) ui.footer = tag("div", "totals", pad);
@@ -404,9 +427,10 @@ class EmhassBriefingCard extends LiveCard {
     const status = stateOf(hass, hub["sensor.optimization_status"]);
     const stale = stateOf(hass, hub["binary_sensor.plan_stale"]);
     const isStale = Boolean(stale) && stale.state === "on";
-    ui.name.textContent = this._config.title || "Energy briefing";
+    this._relabel(hass);
+    ui.name.textContent = this._config.title || t(hass, "briefing.title");
     ui.pill.className = `pill ${isStale ? "warn" : "on"}`;
-    ui.pillText.textContent = isStale ? "Out of date" : status ? labelFor(hass, status) : "–";
+    ui.pillText.textContent = isStale ? t(hass, "briefing.out_of_date") : status ? labelFor(hass, status) : "–";
 
     const loads = loadList.map((load) => loadView(hass, load)).filter((view) => view.isEnabled);
     const step = stepOf(plan.pv.length ? plan.pv : plan.battery, HOUR / 2);
@@ -431,9 +455,15 @@ class EmhassBriefingCard extends LiveCard {
       ? Date.parse(staleAttrs.last_successful_run)
       : NaN;
     ui.sub.textContent = hasPlan
-      ? `Plan to ${formatSpan(now, t1, hass).split("→ ")[1]}` +
-        (Number.isFinite(plannedAt) ? ` · updated ${formatAgo(plannedAt, hass)}` : "")
-      : "No plan yet. It appears after the first optimisation runs.";
+      ? t(
+          hass,
+          Number.isFinite(plannedAt) ? "briefing.plan_to_updated" : "briefing.plan_to",
+          {
+            time: formatSpan(now, t1, hass).split("→ ")[1],
+            ago: Number.isFinite(plannedAt) ? formatAgo(plannedAt, hass) : "",
+          },
+        )
+      : t(hass, "briefing.no_plan");
 
     const live = this._live(hass, hub);
     const target = stateOf(hass, hub["sensor.end_soc_target"]);
@@ -452,11 +482,11 @@ class EmhassBriefingCard extends LiveCard {
     });
 
     if (ui.headline) this._headline(plan, live, hasPlan, step, now, t1, hass);
-    if (ui.snow) this._snow(stateOf(hass, hub["binary_sensor.snow_cover"]));
+    if (ui.snow) this._snow(stateOf(hass, hub["binary_sensor.snow_cover"]), hass);
     if (ui.gauge) this._gauge(live.soc);
     if (ui.figures) {
       for (const figure of ui.figures) {
-        const shown = figure.spec.read(context);
+        const shown = figure.spec.read(context, hass);
         figure.value.textContent = shown.v;
         figure.note.textContent = shown.n || "";
       }
@@ -468,23 +498,40 @@ class EmhassBriefingCard extends LiveCard {
       }
     }
     if (ui.agenda) this._agenda({ plan, loads, now, t1, step, priceStep, hass, hub, context });
-    if (ui.footer) this._footer(context);
+    if (ui.footer) this._footer(context, hass);
   }
 
   /* ------------------------------------------------------------- headline */
 
+  // Static text is set once in build(); re-apply it so a language change shows.
+  _relabel(hass) {
+    const ui = this._ui;
+    if (ui.gauge) ui.gauge.title = t(hass, "briefing.gauge_title");
+    if (ui.comingUp) ui.comingUp.textContent = t(hass, "briefing.coming_up");
+    if (ui.figures) {
+      for (const figure of ui.figures) figure.label.textContent = figure.spec.label(hass);
+    }
+    const titles = {
+      price: t(hass, "briefing.lane.price"),
+      solar: t(hass, "briefing.lane.solar"),
+      battery: t(hass, "briefing.lane.battery"),
+      loads: t(hass, "briefing.lane.loads"),
+    };
+    for (const name of Object.keys(ui.lanes)) ui.lanes[name].title.textContent = titles[name];
+  }
+
   _headline(plan, live, hasPlan, step, now, t1, hass) {
     const ui = this._ui;
     const mode = modeOf(live.pv, live.load, live.battery, live.grid);
-    ui.headline.textContent = MODE_TEXT[mode][0];
+    ui.headline.textContent = MODE_TEXT[mode][0](hass);
     ui.then.textContent = "";
     if (!hasPlan) return;
-    const at = (t) =>
+    const at = (when) =>
       modeOf(
-        valueAt(plan.pv, t, step),
-        valueAt(plan.load, t, step),
-        valueAt(plan.battery, t, step),
-        valueAt(plan.grid, t, step),
+        valueAt(plan.pv, when, step),
+        valueAt(plan.load, when, step),
+        valueAt(plan.battery, when, step),
+        valueAt(plan.grid, when, step),
       );
     // The plan's word for now, not the meters': the question is when the plan
     // moves on, and a cloud over the panels is not the plan moving on.
@@ -492,28 +539,34 @@ class EmhassBriefingCard extends LiveCard {
     // When the meters and the plan disagree the headline is the meters', so
     // the line under it has to say that it is speaking for the plan.
     const agrees = current === mode;
-    const lead = agrees ? "" : `The plan has the house ${MODE_TEXT[current][1]} `;
     const times = (plan.battery.length ? plan.battery : plan.pv).map((point) => point.t);
-    for (const t of times) {
-      if (t <= now || t >= t1) continue;
-      const next = at(t);
+    for (const when of times) {
+      if (when <= now || when >= t1) continue;
+      const next = at(when);
       if (next === current) continue;
       ui.then.textContent = agrees
-        ? `Until ${formatTime(t, hass)}, then ${MODE_TEXT[next][1]}`
-        : `${lead}until ${formatTime(t, hass)}`;
+        ? t(hass, "briefing.then_until", {
+            time: formatTime(when, hass),
+            mode: MODE_TEXT[next][1](hass),
+          })
+        : t(hass, "briefing.plan_until", {
+            mode: MODE_TEXT[current][1](hass),
+            time: formatTime(when, hass),
+          });
       return;
     }
-    ui.then.textContent = agrees ? "For the rest of the plan" : `${lead}for the rest of the plan`;
+    ui.then.textContent = agrees
+      ? t(hass, "briefing.rest_of_plan")
+      : t(hass, "briefing.plan_rest", { mode: MODE_TEXT[current][1](hass) });
   }
 
   /** One line, only while the solar forecast is being scaled down for snow. */
-  _snow(sensor) {
+  _snow(sensor, hass) {
     const node = this._ui.snow;
     const factor = sensor && sensor.state === "on" ? Number(sensor.attributes.factor) : NaN;
     node.style.display = Number.isFinite(factor) ? "" : "none";
     if (!Number.isFinite(factor)) return;
-    node.textContent =
-      `Solar forecast reduced ${Math.round((1 - factor) * 100)} %: panels look snow covered`;
+    node.textContent = t(hass, "briefing.snow", { pct: Math.round((1 - factor) * 100) });
   }
 
   _gauge(soc) {
@@ -616,7 +669,7 @@ class EmhassBriefingCard extends LiveCard {
       }
       this._nowLine(root, 26, data);
       lane.figure.textContent = formatEnergy(data.context.solarAhead);
-      lane.figure.title = "Solar still to come in this plan";
+      lane.figure.title = t(data.hass, "briefing.solar_tip");
     }
 
     if (ui.lanes.battery) {
@@ -662,7 +715,9 @@ class EmhassBriefingCard extends LiveCard {
         }
       }
       this._nowLine(root, 14, data);
-      lane.figure.textContent = booked ? `${booked} ${booked === 1 ? "run" : "runs"}` : "none";
+      lane.figure.textContent = booked
+        ? t(data.hass, booked === 1 ? "briefing.runs_one" : "briefing.runs_other", { n: booked })
+        : t(data.hass, "briefing.runs_none");
     }
 
     ui.axis.textContent = "";
@@ -695,12 +750,17 @@ class EmhassBriefingCard extends LiveCard {
 
     for (const view of data.loads) {
       for (const run of view.upcoming) {
-        const watts = Number.isFinite(run.watts) && run.watts > 0 ? ` · ${formatPower(run.watts)}` : "";
+        const hasWatts = Number.isFinite(run.watts) && run.watts > 0;
         push(
           run.start,
           "load",
-          `${view.name} starts`,
-          `until ${formatTime(run.end, hass)}${watts}`,
+          t(hass, "briefing.event.load_starts", { name: view.name }),
+          hasWatts
+            ? t(hass, "briefing.event.until_power", {
+                time: formatTime(run.end, hass),
+                power: formatPower(run.watts),
+              })
+            : t(hass, "briefing.event.until", { time: formatTime(run.end, hass) }),
           view.scheduled ? view.scheduled.entity_id : null,
         );
       }
@@ -723,8 +783,13 @@ class EmhassBriefingCard extends LiveCard {
         push(
           battery[i].t,
           "battery",
-          side > 0 ? "Battery starts discharging" : "Battery starts charging",
-          `${formatEnergy(side > 0 ? moved.up : moved.down)} until ${formatTime(until, hass)}`,
+          side > 0
+            ? t(hass, "briefing.event.battery_discharging")
+            : t(hass, "briefing.event.battery_charging"),
+          t(hass, "briefing.event.energy_until", {
+            energy: formatEnergy(side > 0 ? moved.up : moved.down),
+            time: formatTime(until, hass),
+          }),
           this._hub["sensor.battery_power"],
         );
       }
@@ -734,7 +799,7 @@ class EmhassBriefingCard extends LiveCard {
     const soc = clipSeries(data.plan.soc, data.now, data.t1);
     for (let k = 1; k < soc.length; k++) {
       if (soc[k].v >= 99.5 && soc[k - 1].v < 99.5) {
-        push(soc[k].t, "battery", "Battery full", "", this._hub["sensor.battery_soc"]);
+        push(soc[k].t, "battery", t(hass, "briefing.event.battery_full"), "", this._hub["sensor.battery_soc"]);
         break;
       }
     }
@@ -749,8 +814,8 @@ class EmhassBriefingCard extends LiveCard {
     if (cheapest && dearest && dearest.v - cheapest.v > 1e-9) {
       const priceId = this._hub["sensor.buy_price"];
       const unit = data.context.unit ? ` ${data.context.unit}` : "";
-      push(cheapest.t, "price", "Cheapest price", `${cheapest.v.toFixed(2)}${unit}`, priceId);
-      push(dearest.t, "price", "Price peak", `${dearest.v.toFixed(2)}${unit}`, priceId);
+      push(cheapest.t, "price", t(hass, "briefing.event.cheapest_price"), `${cheapest.v.toFixed(2)}${unit}`, priceId);
+      push(dearest.t, "price", t(hass, "briefing.event.price_peak"), `${dearest.v.toFixed(2)}${unit}`, priceId);
     }
 
     const spareStart = stateOf(hass, data.hub["sensor.solar_surplus_start"]);
@@ -760,11 +825,13 @@ class EmhassBriefingCard extends LiveCard {
       push(
         Date.parse(spareStart.state),
         "solar",
-        "Spare solar begins",
-        `${Number.isFinite(energy) ? `${formatEnergy(energy)} ` : ""}until ${formatTime(
-          Date.parse(spareEnd.state),
-          hass,
-        )}`,
+        t(hass, "briefing.event.spare_begins"),
+        Number.isFinite(energy)
+          ? t(hass, "briefing.event.energy_until", {
+              energy: formatEnergy(energy),
+              time: formatTime(Date.parse(spareEnd.state), hass),
+            })
+          : t(hass, "briefing.event.until", { time: formatTime(Date.parse(spareEnd.state), hass) }),
         data.hub["sensor.solar_surplus_energy"],
       );
     }
@@ -790,7 +857,7 @@ class EmhassBriefingCard extends LiveCard {
           "divider",
           ui.agenda,
           offset === 1
-            ? "Tomorrow"
+            ? t(data.hass, "briefing.tomorrow")
             : new Date(day).toLocaleDateString(language, { weekday: "long" }),
         );
       }
@@ -800,7 +867,7 @@ class EmhassBriefingCard extends LiveCard {
       const text = tag("div", "what", row);
       tag("span", "title", text, event.title);
       if (event.detail) tag("span", "detail", text, event.detail);
-      tag("div", "in", row, `in ${formatCountdown(event.t - data.now)}`);
+      tag("div", "in", row, t(data.hass, "briefing.in_time", { time: formatCountdown(event.t - data.now, data.hass) }));
       if (event.entityId) {
         row.classList.add("tap");
         row.addEventListener("click", () => moreInfo(this, event.entityId));
@@ -810,7 +877,7 @@ class EmhassBriefingCard extends LiveCard {
 
   /* --------------------------------------------------------------- footer */
 
-  _footer(context) {
+  _footer(context, hass) {
     const ui = this._ui;
     ui.footer.textContent = "";
     const item = (label, stateObj, text, source) => {
@@ -820,10 +887,10 @@ class EmhassBriefingCard extends LiveCard {
       tag("div", "v", root, text);
       root.addEventListener("click", () => moreInfo(this, this._hub[source]));
     };
-    item("Balance, 24 h", context.cost, balanceText(context.cost).text, "sensor.forecast_cost_24h");
-    item("Savings, 24 h", context.savings, money(context.savings), "sensor.forecast_savings_24h");
-    item("Cost today", context.costToday, money(context.costToday), "sensor.energy_cost_today");
-    item("Saved today", context.savedToday, money(context.savedToday), "sensor.savings_today");
+    item(t(hass, "briefing.figure.balance"), context.cost, balanceText(context.cost).text, "sensor.forecast_cost_24h");
+    item(t(hass, "briefing.figure.savings"), context.savings, money(context.savings), "sensor.forecast_savings_24h");
+    item(t(hass, "briefing.figure.cost_today"), context.costToday, money(context.costToday), "sensor.energy_cost_today");
+    item(t(hass, "briefing.figure.saved_today"), context.savedToday, money(context.savedToday), "sensor.savings_today");
     ui.footer.style.display = ui.footer.childNodes.length ? "" : "none";
   }
 }
@@ -910,113 +977,129 @@ EmhassBriefingCard.css = STUDIO_TOKENS + `
 
 /* ----------------------------------------------------------------- editor */
 
-const BRIEFING_LABELS = {
-  title: "Title",
-  history_hours: "Hours of history",
-  horizon_hours: "Hours ahead",
-  agenda_items: "Agenda length",
-  solar_entity: "Measured solar power",
-  battery_entity: "Measured battery power",
-  invert_battery: "That battery sensor is positive when charging",
-};
-const BRIEFING_HELPERS = {
-  history_hours: "How far back the lanes reach. 0 starts them at now.",
-  horizon_hours: "How far ahead the lanes and the agenda reach. 0 uses the whole plan.",
-  agenda_items: "The most lines the agenda shows.",
-  solar_entity: "Left empty, the solar figure and the past are the forecast the plan used.",
-  battery_entity:
-    "Left empty, the Companion's own battery power sensor is used, and the plan's figure if it has none.",
-  invert_battery: "Only read when a sensor is named above.",
-};
-for (const section of BRIEFING_SECTIONS) {
-  BRIEFING_LABELS[section[0]] = section[1];
-  BRIEFING_HELPERS[section[0]] = section[2];
-}
-FIGURE_SLOTS.forEach((slot, index) => {
-  BRIEFING_LABELS[slot] = `Figure ${index + 1}`;
-});
-
-const BRIEFING_SCHEMA = [
-  { name: "title", selector: { text: {} } },
-  sectionGrid(BRIEFING_SECTIONS),
-  {
-    name: "",
-    type: "expandable",
-    title: "Figures",
-    icon: "mdi:numeric",
-    schema: [
-      {
-        name: "",
-        type: "grid",
-        column_min_width: "200px",
-        schema: FIGURE_SLOTS.map((slot) => ({
-          name: slot,
-          selector: {
-            select: {
-              mode: "dropdown",
-              options: BRIEFING_FIGURE_ORDER.map((key) => ({
-                value: key,
-                label: BRIEFING_FIGURES[key].label,
-              })),
+/** Rebuilt per render, since the dropdown labels and group titles follow the language. */
+function briefingSchema(hass) {
+  return [
+    { name: "title", selector: { text: {} } },
+    sectionGrid(BRIEFING_SECTIONS.map((key) => [key])),
+    {
+      name: "",
+      type: "expandable",
+      title: t(hass, "briefing.editor.figures"),
+      icon: "mdi:numeric",
+      schema: [
+        {
+          name: "",
+          type: "grid",
+          column_min_width: "200px",
+          schema: FIGURE_SLOTS.map((slot) => ({
+            name: slot,
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: BRIEFING_FIGURE_ORDER.map((key) => ({
+                  value: key,
+                  label: BRIEFING_FIGURES[key].label(hass),
+                })),
+              },
             },
-          },
-        })),
-      },
-    ],
-  },
-  {
-    name: "",
-    type: "expandable",
-    title: "Window, agenda and meters",
-    icon: "mdi:history",
-    schema: [
-      {
-        name: "",
-        type: "grid",
-        column_min_width: "180px",
-        schema: [
-          {
-            name: "history_hours",
-            selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
-          },
-          {
-            name: "horizon_hours",
-            selector: { number: { min: 0, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } },
-          },
-          { name: "agenda_items", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } },
-        ],
-      },
-      {
-        name: "",
-        type: "grid",
-        column_min_width: "260px",
-        schema: ["solar_entity", "battery_entity"].map((name) => ({
-          name,
-          selector: { entity: { filter: { domain: "sensor" } } },
-        })),
-      },
-      { name: "invert_battery", selector: { boolean: {} } },
-    ],
-  },
-];
+          })),
+        },
+      ],
+    },
+    {
+      name: "",
+      type: "expandable",
+      title: t(hass, "briefing.editor.window"),
+      icon: "mdi:history",
+      schema: [
+        {
+          name: "",
+          type: "grid",
+          column_min_width: "180px",
+          schema: [
+            {
+              name: "history_hours",
+              selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+            },
+            {
+              name: "horizon_hours",
+              selector: { number: { min: 0, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } },
+            },
+            { name: "agenda_items", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } },
+          ],
+        },
+        {
+          name: "",
+          type: "grid",
+          column_min_width: "260px",
+          schema: ["solar_entity", "battery_entity"].map((name) => ({
+            name,
+            selector: { entity: { filter: { domain: "sensor" } } },
+          })),
+        },
+        { name: "invert_battery", selector: { boolean: {} } },
+      ],
+    },
+  ];
+}
 
 class EmhassBriefingCardEditor extends CardEditor {
   get labels() {
-    return BRIEFING_LABELS;
+    const hass = this._hass;
+    return {
+      title: t(hass, "briefing.label.title"),
+      history_hours: t(hass, "briefing.label.history_hours"),
+      horizon_hours: t(hass, "briefing.label.horizon_hours"),
+      agenda_items: t(hass, "briefing.label.agenda_items"),
+      solar_entity: t(hass, "briefing.label.solar_entity"),
+      battery_entity: t(hass, "briefing.label.battery_entity"),
+      invert_battery: t(hass, "briefing.label.invert_battery"),
+      show_headline: t(hass, "briefing.label.show_headline"),
+      show_gauge: t(hass, "briefing.label.show_gauge"),
+      show_figures: t(hass, "briefing.label.show_figures"),
+      show_price: t(hass, "briefing.label.show_price"),
+      show_solar: t(hass, "briefing.label.show_solar"),
+      show_battery: t(hass, "briefing.label.show_battery"),
+      show_loads: t(hass, "briefing.label.show_loads"),
+      show_agenda: t(hass, "briefing.label.show_agenda"),
+      show_footer: t(hass, "briefing.label.show_footer"),
+      figure_1: t(hass, "briefing.label.figure", { n: 1 }),
+      figure_2: t(hass, "briefing.label.figure", { n: 2 }),
+      figure_3: t(hass, "briefing.label.figure", { n: 3 }),
+      figure_4: t(hass, "briefing.label.figure", { n: 4 }),
+    };
   }
 
   get helpers() {
-    return BRIEFING_HELPERS;
+    const hass = this._hass;
+    return {
+      history_hours: t(hass, "briefing.helper.history_hours"),
+      horizon_hours: t(hass, "briefing.helper.horizon_hours"),
+      agenda_items: t(hass, "briefing.helper.agenda_items"),
+      solar_entity: t(hass, "briefing.helper.solar_entity"),
+      battery_entity: t(hass, "briefing.helper.battery_entity"),
+      invert_battery: t(hass, "briefing.helper.invert_battery"),
+      show_headline: t(hass, "briefing.helper.show_headline"),
+      show_gauge: t(hass, "briefing.helper.show_gauge"),
+      show_figures: t(hass, "briefing.helper.show_figures"),
+      show_price: t(hass, "briefing.helper.show_price"),
+      show_solar: t(hass, "briefing.helper.show_solar"),
+      show_battery: t(hass, "briefing.helper.show_battery"),
+      show_loads: t(hass, "briefing.helper.show_loads"),
+      show_agenda: t(hass, "briefing.helper.show_agenda"),
+      show_footer: t(hass, "briefing.helper.show_footer"),
+    };
   }
 
-  schema() {
-    return BRIEFING_SCHEMA;
+  schema(hass) {
+    return briefingSchema(hass);
   }
 
   data() {
     const data = { title: this._config.title || "" };
     for (const section of BRIEFING_SECTIONS) {
-      data[section[0]] = showsSection(this._config, section[0]);
+      data[section] = showsSection(this._config, section);
     }
     FIGURE_SLOTS.forEach((slot, index) => {
       const chosen = this._config[slot];
@@ -1036,7 +1119,7 @@ class EmhassBriefingCardEditor extends CardEditor {
   }
 
   clean(config) {
-    cleanSections(config, BRIEFING_SECTIONS);
+    cleanSections(config, BRIEFING_SECTIONS.map((key) => [key]));
     if (!config.title) delete config.title;
     FIGURE_SLOTS.forEach((slot, index) => {
       if (!config[slot] || config[slot] === FIGURE_DEFAULTS[index]) delete config[slot];
