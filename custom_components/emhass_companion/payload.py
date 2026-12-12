@@ -153,6 +153,10 @@ class LoadWindow:
     # whole step of it is left. ``end_index`` is then 0, which EMHASS reads as
     # "unconstrained" -- the caller must park the load instead of sending it.
     closed: bool = False
+    # A hard (non-deadline) window with fewer steps left than the run needs.
+    # Sending it makes the whole EMHASS problem infeasible, so the caller
+    # parks the load for this plan instead.
+    too_narrow: bool = False
 
 
 def resolve_load_window(
@@ -317,28 +321,27 @@ def resolve_load_window(
             )
             end_index = max(soonest, 0)
 
-    if (
+    too_narrow = (
         not opens_beyond_horizon
         and operating_steps > 0
         and end_index > 0
         and not end_is_deadline
         and end_index - start_index < operating_steps
-    ):
-        # A standing time window too narrow for the run. Unlike a deadline this
-        # is a configuration error rather than the passage of time, so it is
-        # reported rather than silently overridden -- widening it here would
-        # breach the user's quiet hours every night without them ever finding
-        # out why. EMHASS reports it as an infeasible *problem* with no hint
-        # which load caused it, so naming the load is the whole value here.
-        # Skipped when the window opens beyond the horizon: the caller parks
-        # the load's hours entirely in that case, so there is no run for this
-        # window to be too narrow for.
+    )
+    if too_narrow:
+        # Not an error in the configuration: a daily window the clock has
+        # partly consumed. The hard end is the user's rule, so it is neither
+        # widened nor is the run shortened; the caller skips this occurrence
+        # only, since EMHASS would reject the whole problem and name no load.
+        closes = dt_util.as_local(grid_start + step * end_index).strftime("%H:%M")
         warnings.append(
-            f"{name}: its allowed window is {end_index - start_index} timesteps but it "
-            f"needs {operating_steps}; EMHASS may report the problem as infeasible."
+            f"{name}: needs {operating_steps} steps; only {max(end_index - start_index, 0)} "
+            f"remain before {closes}; skipped for this plan."
         )
 
-    return LoadWindow(start_index, max(end_index, 0), warnings, opens_beyond_horizon, closed)
+    return LoadWindow(
+        start_index, max(end_index, 0), warnings, opens_beyond_horizon, closed, too_narrow
+    )
 
 
 def window_to_timesteps(
@@ -2027,7 +2030,7 @@ def _describe(
     # single-constant branch below, which is the same trap reached from the
     # other direction, and _park's own docstring for why a zero-hour load
     # must never also claim to be running.
-    if window.opens_beyond_horizon or window.closed:
+    if window.opens_beyond_horizon or window.closed or window.too_narrow:
         return _park(load)
 
     # A single-constant load that is already running gets *pinned* by EMHASS

@@ -1329,6 +1329,9 @@
       "max_startups": {
         "name": "08. Most starts per plan"
       },
+      "minimum_hours_between_runs": {
+        "name": "22. Minimum hours between runs"
+      },
       "run_within": {
         "name": "07. Run within"
       },

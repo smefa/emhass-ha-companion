@@ -1703,3 +1703,59 @@ def test_repeats_by_calendar_day_only_for_a_windowless_daily_load(overrides, exp
     defaults = {"use_time_window": False, "recurrence": RECURRENCE_DAILY}
     load = _load(**{**defaults, **overrides})
     assert load.to_load(T0, 30).repeats_by_calendar_day is expected
+
+
+# --- minimum hours between runs ----------------------------------------------
+
+
+def test_a_daily_load_waits_out_the_delay_after_its_run_ends():
+    load = _load(minimum_hours_between_runs=72, operating_hours=1.0)
+    load.observe_power(2000, T0)
+    load.observe_power(0, T0 + timedelta(hours=1))
+    assert load.check_auto_disarm(T0 + timedelta(hours=1, minutes=5)) is True
+    assert load.last_run_end == T0 + timedelta(hours=1)
+
+    assert load.in_recurrence_delay(T0 + timedelta(hours=72)) is True
+    assert load.in_recurrence_delay(T0 + timedelta(hours=73)) is False
+    assert load.to_load(T0 + timedelta(hours=2), 30).wants_to_run is False
+    assert load.to_load(T0 + timedelta(hours=74), 30).wants_to_run is True
+
+
+def test_a_daily_load_is_not_held_back_mid_run():
+    load = _load(minimum_hours_between_runs=72, operating_hours=2.0)
+    load.observe_power(2000, T0)
+    load.observe_power(0, T0 + timedelta(hours=1))
+    load.check_auto_disarm(T0 + timedelta(hours=1, minutes=5))
+    assert load.last_run_end is None
+    assert load.in_recurrence_delay(T0 + timedelta(hours=2)) is False
+
+
+def test_a_missed_run_does_not_restart_the_delay():
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        minimum_hours_between_runs=72,
+        power_sensor="sensor.p",
+        last_run_end=T0,
+    )
+    load.request(T0 + timedelta(hours=80))
+    load.cancel(COMPLETION_NEVER_STARTED, T0 + timedelta(hours=90))
+    assert load.last_run_end == T0
+
+    load.request(T0 + timedelta(hours=100))
+    load.cancel(COMPLETION_CANCELLED, T0 + timedelta(hours=101))
+    assert load.last_run_end == T0
+
+
+@pytest.mark.parametrize(
+    "reason", [COMPLETION_COMPLETED, COMPLETION_FINISHED_EARLY, COMPLETION_CUT_SHORT]
+)
+def test_an_on_demand_run_that_happened_starts_the_delay(reason):
+    load = _load(recurrence=RECURRENCE_ON_DEMAND, minimum_hours_between_runs=24)
+    load.request(T0)
+    load.cancel(reason, T0 + timedelta(hours=2))
+    assert load.in_recurrence_delay(T0 + timedelta(hours=10)) is True
+
+
+def test_no_delay_when_minimum_hours_is_zero():
+    load = _load(last_run_end=T0)
+    assert load.in_recurrence_delay(T0 + timedelta(minutes=1)) is False
