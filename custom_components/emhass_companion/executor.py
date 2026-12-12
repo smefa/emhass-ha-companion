@@ -62,6 +62,7 @@ from .profiles import (
     async_execute_steps,
     render_action,
     steps_are_noop,
+    without_skipped_steps,
 )
 from .strategy import decide_battery, decide_curtailment, decide_fleet_battery
 
@@ -440,7 +441,7 @@ class Executor:
             _LOGGER.warning("Cannot apply inverter action: %s", msg)
             battery_steps = []
 
-        decision.steps = [*battery_steps, *curtail_steps]
+        decision.steps = without_skipped_steps([*battery_steps, *curtail_steps])
 
         if not self.control_enabled:
             # Turning the gate off mid-session is a handover, not just a stop:
@@ -1483,7 +1484,7 @@ class Executor:
                     f"'{command.action}' has no target configured, so no command was sent"
                 )
                 continue
-            command.steps = steps
+            command.steps = without_skipped_steps(steps)
             work.append(_FleetWrite(battery, inverter, profile, target, command))
 
         errors = [
@@ -1557,6 +1558,12 @@ class Executor:
         requests: list[FleetRequest] = []
         for battery in topology.batteries:
             command = decision.batteries[battery.id]
+            # Recorded for every battery, controlled or not, so a dry run
+            # shows what the plan asks for.
+            command.planned_w = {
+                MODE_FORCE_CHARGE: command.power_w,
+                MODE_FORCE_DISCHARGE: -command.power_w,
+            }.get(command.action, 0.0)
             inverter = topology.inverter_by_id(battery.inverter_id)
             if (
                 inverter is None
@@ -1568,13 +1575,7 @@ class Executor:
                 )
             ):
                 continue
-            planned_w = {
-                MODE_FORCE_CHARGE: command.power_w,
-                MODE_FORCE_DISCHARGE: -command.power_w,
-                MODE_IDLE: 0.0,
-            }[command.action]
-            command.planned_w = planned_w
-            requests.append(FleetRequest(battery.id, inverter.phase, planned_w))
+            requests.append(FleetRequest(battery.id, inverter.phase, command.planned_w))
         return requests
 
     def _arbitrate_fleet_phases(self, decision: Decision, topology: Topology) -> None:

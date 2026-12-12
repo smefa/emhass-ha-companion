@@ -1776,7 +1776,11 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             series = series.scaled(inputs.pv_snow_factor)
         if inputs.action == ACTION_MPC and (live_value := live_values.get(key)) is not None:
             series = series.blend_at(inputs.now, live_value, inputs.mix_beta)
-        if key in _PRICE_KEYS and not series.covers(horizon_end):
+        # The last grid row starts one step before the horizon's end, so a
+        # price needs no point at the end itself: a source whose final period
+        # ends exactly there is complete.
+        needed_until = horizon_end - step if key in _PRICE_KEYS else horizon_end
+        if key in _PRICE_KEYS and not series.covers(needed_until):
             # A day-ahead price source (e.g. Nord Pool before its ~13:00
             # publication) often does not yet cover tomorrow. Left alone,
             # EMHASS's own fallback holds the last known price flat for the
@@ -1790,8 +1794,8 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             # instead of up to one price interval short of it. value_at holds
             # last, so each sub-hour point still carries that hour's price --
             # the extra points add reach, not invented precision.
-            series = series.extended_with_previous_day(horizon_end, step)
-            if series.covers(horizon_end):
+            series = series.extended_with_previous_day(needed_until, step)
+            if series.covers(needed_until):
                 warnings.append(
                     f"{label} only covered until "
                     f"{dt_util.as_local(short_until):%Y-%m-%d %H:%M}; the "
@@ -1809,7 +1813,7 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             # too.
             values = {when: round(value) for when, value in values.items()}
         payload[key] = values
-        if not series.covers(horizon_end):
+        if not series.covers(needed_until):
             # EMHASS forward-fills a timestamped forecast onto its grid, so a
             # short series is extended with its final value instead of raising.
             # Left unreported, the plan looks fine while being built on a

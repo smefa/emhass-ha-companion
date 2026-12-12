@@ -523,6 +523,22 @@ def test_an_hourly_price_is_extended_onto_the_payloads_own_grid():
     assert not any("short of the" in warning for warning in result.warnings)
 
 
+def test_a_price_ending_at_the_last_grid_row_is_complete_and_sent_as_is():
+    """The grid's last row starts a step before the horizon ends.
+
+    A source whose final point is that row covers all 48 periods; asking for a
+    point at the horizon's end itself warned, and padded the request with an
+    extra entry, for a source that was complete.
+    """
+    now = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    prices = _series(now, 24, 1.5)
+
+    result = build_payload(_inputs(now=now, buy_price=prices))
+
+    assert result.warnings == []
+    assert len(result.payload["load_cost_forecast"]) == 48
+
+
 def test_battery_disabled_still_sends_static_baseline():
     payload = build_payload(_inputs()).payload
     assert payload["set_use_battery"] is False
