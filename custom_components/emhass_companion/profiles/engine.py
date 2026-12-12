@@ -578,6 +578,11 @@ def step_is_skipped(step: dict[str, Any]) -> bool:
     return aim is not None and _is_blank(aim)
 
 
+def without_skipped_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The steps that would actually be sent, dropping unset-target ones."""
+    return [step for step in steps if not step_is_skipped(step)]
+
+
 def steps_are_noop(steps: list[dict[str, Any]]) -> bool:
     """Whether a rendered action makes no service call at all.
 

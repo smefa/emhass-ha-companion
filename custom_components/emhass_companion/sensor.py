@@ -510,6 +510,9 @@ class EmhassSensor(EmhassEntity, SensorEntity):
     """A sensor reading one value out of the current plan."""
 
     entity_description: EmhassSensorDescription
+    # The request payload alone outgrows Recorder's 16 KB attribute limit; it
+    # stays on the live state and in diagnostics.
+    _unrecorded_attributes = frozenset({"payload"})
 
     def __init__(
         self, coordinator: EmhassCoordinator, description: EmhassSensorDescription
