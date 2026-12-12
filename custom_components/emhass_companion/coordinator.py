@@ -490,6 +490,8 @@ class EmhassData:
     payload: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     defaulted_forecast_methods: frozenset[str] = frozenset()
+    projected_periods: dict[str, int] = field(default_factory=dict)
+    """Price key -> periods of the last request filled from the previous day."""
     load_order: list[str] = field(default_factory=list)
     payload_order: list[str] = field(default_factory=list)
     """Subentry ids in the order of ``payload``'s real loads.
@@ -2186,6 +2188,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             payload=built.payload,
             warnings=warnings,
             defaulted_forecast_methods=built.defaulted_forecast_methods,
+            projected_periods=built.projected_periods,
             load_order=load_order,
             payload_order=built.load_order,
             extra_row_names=[row.name for row in built.extra_rows],

@@ -270,6 +270,9 @@ PRICE_SENSORS: tuple[EmhassSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda data, now: data.buy_price.value_at(now),
         series_fn=lambda data: data.buy_price,
+        attrs_fn=lambda data: {
+            "projected_periods": data.projected_periods.get("load_cost_forecast", 0)
+        },
     ),
     EmhassSensorDescription(
         key="sell_price",
@@ -278,6 +281,9 @@ PRICE_SENSORS: tuple[EmhassSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda data, now: data.sell_price.value_at(now),
         series_fn=lambda data: data.sell_price,
+        attrs_fn=lambda data: {
+            "projected_periods": data.projected_periods.get("prod_price_forecast", 0)
+        },
     ),
 )
 

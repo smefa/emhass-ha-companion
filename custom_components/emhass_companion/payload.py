@@ -763,6 +763,8 @@ class PayloadResult:
     defaulted_forecast_methods: frozenset[str] = frozenset()
     tank_shortfalls: dict[str, TankShortfall] = field(default_factory=dict)
     """Hot-water tanks (by subentry id) whose floor was lowered to what they can reach."""
+    projected_periods: dict[str, int] = field(default_factory=dict)
+    """Price key -> grid periods filled from the previous day rather than the source."""
     snapshot: RequestSnapshot | None = None
     """Id and index maps of a multi-inverter request; None for a single-inverter one.
 
@@ -1753,6 +1755,7 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         "pv_power_forecast": inputs.pv_live_w,
         "load_power_forecast": inputs.load_live_w,
     }
+    projected_periods: dict[str, int] = {}
     for key, series, label in (
         ("pv_power_forecast", inputs.pv, "PV forecast"),
         ("load_power_forecast", inputs.load, "Load forecast"),
@@ -1789,6 +1792,10 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             # night), flat-lined across all of tomorrow. Repeating
             # yesterday's shape is a far better guess.
             short_until = series.end
+            first_row = inputs.row_zero(step)
+            projected = sum(
+                1 for k in range(inputs.horizon_steps) if first_row + k * step >= short_until
+            )
             # Filled on the payload's grid rather than the price source's own,
             # so an hourly source under a 30-minute step lands on the horizon
             # instead of up to one price interval short of it. value_at holds
@@ -1796,11 +1803,13 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             # the extra points add reach, not invented precision.
             series = series.extended_with_previous_day(needed_until, step)
             if series.covers(needed_until):
+                projected_periods[key] = projected
                 warnings.append(
                     f"{label} only covered until "
                     f"{dt_util.as_local(short_until):%Y-%m-%d %H:%M}; the "
                     "remainder was filled in by repeating the previous day's "
-                    "prices."
+                    f"prices ({projected} of {inputs.horizon_steps} periods "
+                    f"projected, from {dt_util.as_local(short_until):%H:%M})."
                 )
         values = series.to_payload()
         if key in _POWER_KEYS:
@@ -2134,6 +2143,7 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         load_order=load_order,
         extra_rows=extra_rows,
         tank_shortfalls=tank_shortfalls,
+        projected_periods=projected_periods,
         defaulted_forecast_methods=frozenset(
             name
             for name in (
