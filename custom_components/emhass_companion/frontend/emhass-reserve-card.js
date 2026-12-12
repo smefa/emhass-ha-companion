@@ -19,6 +19,7 @@ import {
   loadHaForm,
   moreInfo,
   stateOf,
+  t,
   tag,
 } from "./emhass-core.js?v=__VERSION__";
 
@@ -129,57 +130,52 @@ class EmhassReserveCard extends LiveCard {
     this._userEdited = false;
     this._busy = false;
     this._entityId = null;
+    // Static texts are (re)applied in update(), where a language change lands.
+    this._texts = [];
 
     const wrap = tag("div", "wrap", card);
 
     const head = tag("div", "head", wrap);
-    this._title = tag("div", "title", head, this._config.title || "Battery reserve");
+    this._title = tag("div", "title", head);
     this._title.addEventListener("click", () => {
       if (this._entityId) moreInfo(this, this._entityId);
     });
-    this._pill = tag("span", "pill", head, "Off");
+    this._pill = tag("span", "pill", head);
 
-    this._unsupported = tag(
-      "div",
-      "banner warn hidden",
-      wrap,
-      "Battery reserve requires EMHASS 0.19.0 or newer."
-    );
+    this._unsupported = tag("div", "banner warn hidden", wrap);
+    this._bind(this._unsupported, (hass) => t(hass, "reserve.unsupported"));
 
-    this._missing = tag(
-      "div",
-      "banner hidden",
-      wrap,
-      "No EMHASS Companion battery reserve sensor found. Enable a battery in EMHASS Companion first."
-    );
+    this._missing = tag("div", "banner hidden", wrap);
+    this._bind(this._missing, (hass) => t(hass, "reserve.missing"));
 
     this._statusBox = tag("div", "banner hidden", wrap);
     const statusRow = tag("div", "banner-row", this._statusBox);
     this._statusMain = tag("div", "", statusRow);
-    this._clearBtn = tag("button", "btn danger", statusRow, "Clear");
+    this._clearBtn = tag("button", "btn danger", statusRow);
+    this._bind(this._clearBtn, (hass) => t(hass, "reserve.clear"));
     this._clearBtn.type = "button";
     this._clearBtn.addEventListener("click", () => this._clearReserve());
     this._statusMeta = tag("div", "meta", this._statusBox);
 
     const presets = tag("div", "presets", wrap);
     this._presets = presets;
-    this._addPreset(presets, "Storm prep (+4h → +16h)", () => {
+    this._addPreset(presets, (hass) => t(hass, "reserve.preset.storm"), () => {
       const start = roundToQuarterHour(new Date(Date.now() + 4 * HOUR_MS));
       const end = new Date(start.getTime() + 12 * HOUR_MS);
-      this._fillForm(80, start, end, "Storm prep");
+      this._fillForm(80, start, end, t(this._hass, "reserve.reason.storm"));
     });
-    this._addPreset(presets, "Tonight (20:00 → 08:00)", () => {
+    this._addPreset(presets, (hass) => t(hass, "reserve.preset.tonight"), () => {
       const tz =
         this._hass && this._hass.config && this._hass.config.time_zone
           ? this._hass.config.time_zone
           : null;
       const start = nextClockTime(20, 0, tz);
       const end = new Date(start.getTime() + 12 * HOUR_MS);
-      this._fillForm(80, start, end, "Overnight reserve");
+      this._fillForm(80, start, end, t(this._hass, "reserve.reason.overnight"));
     });
-    this._addPreset(presets, "Hold now (6h)", () => {
+    this._addPreset(presets, (hass) => t(hass, "reserve.preset.hold"), () => {
       const end = roundToQuarterHour(new Date(Date.now() + 6 * HOUR_MS));
-      this._fillForm(80, null, end, "Hold reserve");
+      this._fillForm(80, null, end, t(this._hass, "reserve.reason.hold"));
     });
 
     const form = tag("form", "form", wrap);
@@ -191,7 +187,7 @@ class EmhassReserveCard extends LiveCard {
 
     const socField = tag("div", "field", form);
     const socLabel = tag("label", "", socField);
-    tag("span", "", socLabel, "Target minimum SoC");
+    this._bind(tag("span", "", socLabel), (hass) => t(hass, "reserve.field.soc"));
     this._socOut = tag("span", "soc-value", socLabel, `${DEFAULT_TARGET_SOC}%`);
     this._socInput = tag("input", "", socField);
     this._socInput.type = "range";
@@ -206,7 +202,7 @@ class EmhassReserveCard extends LiveCard {
 
     const timesRow = tag("div", "field-row", form);
     const startField = tag("div", "field", timesRow);
-    tag("label", "", startField, "Start (blank = now)");
+    this._bind(tag("label", "", startField), (hass) => t(hass, "reserve.field.start"));
     this._startInput = tag("input", "", startField);
     this._startInput.type = "datetime-local";
     this._startInput.addEventListener("input", () => {
@@ -214,7 +210,7 @@ class EmhassReserveCard extends LiveCard {
     });
 
     const endField = tag("div", "field", timesRow);
-    tag("label", "", endField, "End");
+    this._bind(tag("label", "", endField), (hass) => t(hass, "reserve.field.end"));
     this._endInput = tag("input", "", endField);
     this._endInput.type = "datetime-local";
     this._endInput.required = true;
@@ -223,19 +219,20 @@ class EmhassReserveCard extends LiveCard {
     });
 
     const reasonField = tag("div", "field", form);
-    tag("label", "", reasonField, "Reason (optional)");
+    this._bind(tag("label", "", reasonField), (hass) => t(hass, "reserve.field.reason"));
     this._reasonInput = tag("input", "", reasonField);
     this._reasonInput.type = "text";
-    this._reasonInput.placeholder = "Storm warning";
     this._reasonInput.maxLength = 80;
     this._reasonInput.addEventListener("input", () => {
       this._userEdited = true;
     });
 
     const actions = tag("div", "actions", form);
-    this._submitBtn = tag("button", "btn", actions, "Set reserve");
+    this._submitBtn = tag("button", "btn", actions);
+    this._bind(this._submitBtn, (hass) => t(hass, "reserve.set"));
     this._submitBtn.type = "submit";
-    this._replanBtn = tag("button", "btn secondary", actions, "Replan now");
+    this._replanBtn = tag("button", "btn secondary", actions);
+    this._bind(this._replanBtn, (hass) => t(hass, "reserve.replan"));
     this._replanBtn.type = "button";
     this._replanBtn.addEventListener("click", () => this._replanNow());
 
@@ -248,8 +245,14 @@ class EmhassReserveCard extends LiveCard {
     this._endInput.value = toLocalInputValue(defaultEnd);
   }
 
+  _bind(node, text) {
+    this._texts.push([node, text]);
+    if (this._hass) node.textContent = text(this._hass);
+  }
+
   _addPreset(parent, label, onClick) {
-    const btn = tag("button", "chip", parent, label);
+    const btn = tag("button", "chip", parent);
+    this._bind(btn, label);
     btn.type = "button";
     btn.addEventListener("click", () => {
       haptic("selection");
@@ -286,16 +289,16 @@ class EmhassReserveCard extends LiveCard {
     if (!this._hass || this._busy) return;
     const endDate = parseLocalInputValue(this._endInput.value);
     if (!endDate) {
-      this._setFeedback("Choose an end time.", false);
+      this._setFeedback(t(this._hass, "reserve.fb.choose_end"), false);
       return;
     }
     const startDate = parseLocalInputValue(this._startInput.value);
     if (startDate && endDate.getTime() <= startDate.getTime()) {
-      this._setFeedback("End time must be after start time.", false);
+      this._setFeedback(t(this._hass, "reserve.fb.end_after_start"), false);
       return;
     }
     if (endDate.getTime() <= Date.now()) {
-      this._setFeedback("End time must be in the future.", false);
+      this._setFeedback(t(this._hass, "reserve.fb.end_future"), false);
       return;
     }
 
@@ -312,9 +315,9 @@ class EmhassReserveCard extends LiveCard {
     try {
       await callService(this._hass, DOMAIN, "set_battery_reserve", data);
       this._userEdited = false;
-      this._setFeedback("Reserve saved — replanning…", true);
+      this._setFeedback(t(this._hass, "reserve.fb.saved"), true);
     } catch (err) {
-      this._setFeedback((err && err.message) || "Could not set battery reserve.", false);
+      this._setFeedback((err && err.message) || t(this._hass, "reserve.fb.set_failed"), false);
     } finally {
       this._setBusy(false);
     }
@@ -327,9 +330,9 @@ class EmhassReserveCard extends LiveCard {
     try {
       await callService(this._hass, DOMAIN, "clear_battery_reserve", {});
       this._userEdited = false;
-      this._setFeedback("Reserve cleared.", true);
+      this._setFeedback(t(this._hass, "reserve.fb.cleared"), true);
     } catch (err) {
-      this._setFeedback((err && err.message) || "Could not clear battery reserve.", false);
+      this._setFeedback((err && err.message) || t(this._hass, "reserve.fb.clear_failed"), false);
     } finally {
       this._setBusy(false);
     }
@@ -338,18 +341,21 @@ class EmhassReserveCard extends LiveCard {
   async _replanNow() {
     if (!this._hass || this._busy) return;
     this._setBusy(true);
-    this._setFeedback("Running MPC optimisation…", true);
+    this._setFeedback(t(this._hass, "reserve.fb.running"), true);
     try {
       await callService(this._hass, DOMAIN, "run_mpc", {});
-      this._setFeedback("Plan updated.", true);
+      this._setFeedback(t(this._hass, "reserve.fb.updated"), true);
     } catch (err) {
-      this._setFeedback((err && err.message) || "Could not run MPC optimisation.", false);
+      this._setFeedback((err && err.message) || t(this._hass, "reserve.fb.replan_failed"), false);
     } finally {
       this._setBusy(false);
     }
   }
 
   update(hass) {
+    for (const entry of this._texts) entry[0].textContent = entry[1](hass);
+    this._title.textContent = this._config.title || t(hass, "reserve.title");
+    this._reasonInput.placeholder = t(hass, "reserve.field.reason_placeholder");
     const hub = findHub(hass);
     this._entityId = this._config.entity || hub["sensor.battery_reserve"] || null;
     const entity = stateOf(hass, this._entityId);
@@ -360,7 +366,7 @@ class EmhassReserveCard extends LiveCard {
       this._statusBox.classList.add("hidden");
       this._presets.classList.add("hidden");
       this._form.classList.add("hidden");
-      this._pill.textContent = "Unavailable";
+      this._pill.textContent = t(hass, "reserve.pill.unavailable");
       this._pill.dataset.state = "off";
       return;
     }
@@ -402,7 +408,11 @@ class EmhassReserveCard extends LiveCard {
       }
     }
 
-    const labels = { off: "Off", scheduled: "Scheduled", active: "Active" };
+    const labels = {
+      off: t(hass, "reserve.pill.off"),
+      scheduled: t(hass, "reserve.pill.scheduled"),
+      active: t(hass, "reserve.pill.active"),
+    };
     this._pill.textContent = labels[state] || state;
     this._pill.dataset.state = state;
 
@@ -413,17 +423,27 @@ class EmhassReserveCard extends LiveCard {
       const endStr = Number.isFinite(endMs) ? formatTime(endMs, hass) : "";
       let prefix;
       if (state === "active" && attrs.holding_below_target && attrs.current_soc != null) {
-        prefix = `Holding at ${Math.round(Number(attrs.current_soc))}% (below ${target} target)`;
+        prefix = t(hass, "reserve.status.holding_below", {
+          current: Math.round(Number(attrs.current_soc)),
+          target: target,
+        });
       } else {
-        prefix = state === "active" ? `Holding ≥ ${target}` : `Scheduled ≥ ${target}`;
+        prefix =
+          state === "active"
+            ? t(hass, "reserve.status.holding", { target: target })
+            : t(hass, "reserve.status.scheduled", { target: target });
       }
       this._statusMain.textContent = `${prefix} · ${startStr} → ${endStr}`;
 
       const parts = [];
       if (state === "scheduled" && Number.isFinite(startMs)) {
-        parts.push(`starts in ${formatCountdown(startMs - Date.now())}`);
+        parts.push(
+          t(hass, "reserve.starts_in", { time: formatCountdown(startMs - Date.now(), hass) }),
+        );
       } else if (state === "active" && Number.isFinite(endMs)) {
-        parts.push(`ends in ${formatCountdown(endMs - Date.now())}`);
+        parts.push(
+          t(hass, "reserve.ends_in", { time: formatCountdown(endMs - Date.now(), hass) }),
+        );
       }
       if (attrs.reason) parts.push(attrs.reason);
       this._statusMeta.textContent = parts.join(" · ");
@@ -611,14 +631,13 @@ const RESERVE_SCHEMA = [
   { name: "entity", selector: { entity: { domain: "sensor" } } },
 ];
 
-const RESERVE_LABELS = {
-  title: "Title",
-  entity: "Battery reserve sensor (optional)",
-};
-
 class EmhassReserveCardEditor extends CardEditor {
   get labels() {
-    return RESERVE_LABELS;
+    const hass = this._hass;
+    return {
+      title: t(hass, "reserve.editor.title"),
+      entity: t(hass, "reserve.editor.entity"),
+    };
   }
 
   schema() {

@@ -1,0 +1,17 @@
+{
+  "no_entities": "No EMHASS Companion entities found. Add the integration under Settings -> Devices & services.",
+  "series.cost": "Cost",
+  "series.savings": "Savings",
+  "series.solar": "Solar",
+  "series.battery": "Battery",
+  "trend.cost_vs_savings": "This year, cost vs. savings, by month",
+  "trend.by_source": "Savings by source, by month",
+  "trend.multi_year": "Multi-year trend",
+  "trend.note": "Bars come from Home Assistant's own long-term statistics. Exact per-day figures, and totals for any custom range, are on the **Statistics** page (Developer tools -> Statistics).",
+  "view.overview": "Overview",
+  "view.plan": "Plan",
+  "view.loads": "Loads",
+  "view.economy": "Economy",
+  "view.trends": "Trends",
+  "view.health": "Health"
+}

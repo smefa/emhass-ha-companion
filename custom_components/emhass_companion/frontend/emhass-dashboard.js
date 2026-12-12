@@ -17,6 +17,8 @@
 // than as a Lovelace resource: the "Add dashboard" dialog lives in the settings
 // panel, where resources are not loaded. That is also why it imports nothing --
 // it is paid for on every page load, so it stays small and self-contained.
+// The one exception is the translation helper, which is imported on demand
+// when a dashboard is actually generated, never at page load.
 
 const PLATFORM = "emhass_companion";
 
@@ -61,6 +63,16 @@ function discover(hass) {
     // name and the card resolves a name to the first match.
     loads: [...loads.entries()].sort((a, b) => a[1].localeCompare(b[1])),
   };
+}
+
+/** The shared card translator, loaded only when a dashboard is generated. */
+async function loadTranslator() {
+  try {
+    const core = await import("./emhass-core.js?v=__VERSION__");
+    return core.t;
+  } catch (err) {
+    return (hass, key) => key;
+  }
 }
 
 /**
@@ -133,38 +145,37 @@ function trendChart(apex, title, series, { span, stacked = false, line = false }
 }
 
 /** Cost vs. savings and where the savings came from, by month and over years. */
-function trendCards(apex, money) {
+function trendCards(apex, money, hass, t) {
   const cost = money[COST_KEY];
   const savings = money[SAVINGS_KEY];
   const solar = money[SOLAR_SAVINGS_KEY];
   const battery = money[BATTERY_SAVINGS_KEY];
   const costVsSavings = [
-    cost && [cost, "Cost"],
-    savings && [savings, "Savings"],
+    cost && [cost, t(hass, "dashboard.series.cost")],
+    savings && [savings, t(hass, "dashboard.series.savings")],
   ].filter(Boolean);
   if (!costVsSavings.length) return [];
 
   const cards = [
-    trendChart(apex, "This year, cost vs. savings, by month", costVsSavings, { span: "year" }),
+    trendChart(apex, t(hass, "dashboard.trend.cost_vs_savings"), costVsSavings, { span: "year" }),
   ];
   if (solar && battery) {
     cards.push(
       trendChart(
         apex,
-        "Savings by source, by month",
+        t(hass, "dashboard.trend.by_source"),
         [
-          [solar, "Solar"],
-          [battery, "Battery"],
+          [solar, t(hass, "dashboard.series.solar")],
+          [battery, t(hass, "dashboard.series.battery")],
         ],
         { span: "year", stacked: true },
       ),
     );
   }
-  cards.push(trendChart(apex, "Multi-year trend", costVsSavings, { span: "years", line: true }));
+  cards.push(trendChart(apex, t(hass, "dashboard.trend.multi_year"), costVsSavings, { span: "years", line: true }));
   cards.push({
     type: "markdown",
-    content:
-      "Bars come from Home Assistant's own long-term statistics. Exact per-day figures, and totals for any custom range, are on the **Statistics** page (Developer tools -> Statistics).",
+    content: t(hass, "dashboard.trend.note"),
   });
   return cards;
 }
@@ -176,6 +187,7 @@ class EmhassDashboardStrategy extends HTMLElement {
 
   static async generate(config, hass) {
     const title = config.title || "EMHASS Companion";
+    const t = await loadTranslator();
     const found = discover(hass);
 
     if (!found.total) {
@@ -187,8 +199,7 @@ class EmhassDashboardStrategy extends HTMLElement {
             cards: [
               {
                 type: "markdown",
-                content:
-                  "No EMHASS Companion entities found. Add the integration under Settings -> Devices & services.",
+                content: t(hass, "dashboard.no_entities"),
               },
             ],
           },
@@ -197,11 +208,11 @@ class EmhassDashboardStrategy extends HTMLElement {
     }
 
     const views = [
-      masonryView("Overview", "overview", "mdi:view-dashboard", [
+      masonryView(t(hass, "dashboard.view.overview"), "overview", "mdi:view-dashboard", [
         { type: "custom:emhass-overview-card" },
         { type: "custom:emhass-status-card" },
       ]),
-      singleCardView("Plan", "plan", "mdi:chart-timeline-variant", {
+      singleCardView(t(hass, "dashboard.view.plan"), "plan", "mdi:chart-timeline-variant", {
         type: "custom:emhass-plan-card",
       }),
     ];
@@ -209,7 +220,7 @@ class EmhassDashboardStrategy extends HTMLElement {
     if (found.loads.length) {
       views.push(
         masonryView(
-          "Loads",
+          t(hass, "dashboard.view.loads"),
           "loads",
           "mdi:power-plug",
           found.loads.map(([id]) => ({ type: "custom:emhass-deferrable-card", load: id })),
@@ -221,7 +232,7 @@ class EmhassDashboardStrategy extends HTMLElement {
     // ribboned sample instead of going blank, which is how it tells the user what
     // to configure.
     views.push(
-      masonryView("Economy", "economy", "mdi:cash", [
+      masonryView(t(hass, "dashboard.view.economy"), "economy", "mdi:cash", [
         { type: "custom:emhass-economy-card" },
         { type: "custom:emhass-tariff-card" },
       ]),
@@ -229,13 +240,13 @@ class EmhassDashboardStrategy extends HTMLElement {
 
     // Only wait for apexcharts when there is a money chart to draw.
     const hasMoney = Boolean(found.money[COST_KEY] || found.money[SAVINGS_KEY]);
-    const trends = trendCards(hasMoney && (await apexAvailable()), found.money);
+    const trends = trendCards(hasMoney && (await apexAvailable()), found.money, hass, t);
     if (trends.length) {
-      views.push(masonryView("Trends", "trends", "mdi:chart-line", trends));
+      views.push(masonryView(t(hass, "dashboard.view.trends"), "trends", "mdi:chart-line", trends));
     }
 
     views.push(
-      singleCardView("Health", "health", "mdi:heart-pulse", {
+      singleCardView(t(hass, "dashboard.view.health"), "health", "mdi:heart-pulse", {
         type: "custom:emhass-health-card",
       }),
     );

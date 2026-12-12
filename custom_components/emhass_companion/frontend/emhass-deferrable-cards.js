@@ -30,6 +30,7 @@ import {
   sectionGrid,
   series,
   svg,
+  t,
   tag,
   trackSvg,
   valueBox,
@@ -43,14 +44,23 @@ import {
  * runtime: a 0 W or low stage measures as not running, so the measured hours
  * of a finished wash still fall short of what it needed.
  */
-function progressOf(view) {
+function progressOf(view, hass) {
   const cycle = view.sequence;
-  if (cycle && cycle.step) return { v: `Step ${cycle.step}`, s: `of ${cycle.steps}` };
-  if (cycle && cycle.doneToday) return { v: "Done", s: "cycle finished today" };
+  if (cycle && cycle.step) {
+    return {
+      v: t(hass, "load.progress.step", { step: cycle.step }),
+      s: t(hass, "load.progress.of_steps", { steps: cycle.steps }),
+    };
+  }
+  if (cycle && cycle.doneToday) {
+    return { v: t(hass, "load.progress.done"), s: t(hass, "load.progress.cycle_finished") };
+  }
   if (!Number.isFinite(view.ranToday)) return { v: "–" };
   return {
     v: formatHours(view.ranToday),
-    s: Number.isFinite(view.needed) ? `of ${formatHours(view.needed)}` : "",
+    s: Number.isFinite(view.needed)
+      ? t(hass, "load.progress.of_hours", { hours: formatHours(view.needed) })
+      : "",
   };
 }
 
@@ -62,9 +72,9 @@ function progressOf(view) {
  * reader has to be told separately that it is a wait and not an elapsed time.
  * "overdue" takes neither.
  */
-function formatDue(ms) {
-  const text = formatCountdown(ms);
-  return text === "overdue" || text === "–" ? text : `in ${text}`;
+function formatDue(ms, hass) {
+  const text = formatCountdown(ms, hass);
+  return ms <= 0 || text === "–" ? text : t(hass, "load.due.in", { time: text });
 }
 
 function resolveLoad(hass, wanted) {
@@ -177,12 +187,27 @@ function sliderRow(parent, label, format, step) {
  * either green -- a dim green would read as "running, weakly".
  */
 const STATUS_META = {
-  running: { text: "Running", cls: "on", icon: "mdi:play-circle", sq: "on" },
-  should: { text: "Run now", cls: "on", icon: "mdi:flash", sq: "on" },
-  planned: { text: "Planned", cls: "wait", icon: "mdi:calendar-clock", sq: "wait" },
-  idle: { text: "Idle", cls: "", icon: "mdi:sleep", sq: "" },
-  unknown: { text: "No plan", cls: "warn", icon: "mdi:help-circle-outline", sq: "" },
+  running: { cls: "on", icon: "mdi:play-circle", sq: "on" },
+  should: { cls: "on", icon: "mdi:flash", sq: "on" },
+  planned: { cls: "wait", icon: "mdi:calendar-clock", sq: "wait" },
+  idle: { cls: "", icon: "mdi:sleep", sq: "" },
+  unknown: { cls: "warn", icon: "mdi:help-circle-outline", sq: "" },
 };
+
+function statusText(hass, status) {
+  switch (status) {
+    case "running":
+      return t(hass, "load.status.running");
+    case "should":
+      return t(hass, "load.status.should");
+    case "planned":
+      return t(hass, "load.status.planned");
+    case "idle":
+      return t(hass, "load.status.idle");
+    default:
+      return t(hass, "load.status.unknown");
+  }
+}
 
 /**
  * A one-line answer to "why is it doing that".
@@ -192,24 +217,34 @@ const STATUS_META = {
  * should be.
  */
 function subtitleFor(view, hass) {
-  if (!view.isEnabled) return "Disabled — left out of the plan";
+  if (!view.isEnabled) return t(hass, "load.subtitle.disabled");
   const cycle = view.sequence;
   // Before "waiting to be asked": Run now starts a cycle with nothing requested.
-  if (cycle && cycle.step) return `Running · step ${cycle.step} of ${cycle.steps}`;
+  if (cycle && cycle.step) {
+    return t(hass, "load.subtitle.running_step", { step: cycle.step, steps: cycle.steps });
+  }
   if ((view.onDemand || view.onSurplus) && !view.isRequested) {
-    return cycle && cycle.doneToday ? "Cycle done today" : "Waiting to be asked";
+    return cycle && cycle.doneToday
+      ? t(hass, "load.subtitle.cycle_done")
+      : t(hass, "load.subtitle.waiting");
   }
   if (view.status === "running") {
-    return Number.isFinite(view.ranToday) ? `Running · ${formatHours(view.ranToday)} today` : "Running";
+    return Number.isFinite(view.ranToday)
+      ? t(hass, "load.subtitle.running_today", { time: formatHours(view.ranToday) })
+      : t(hass, "load.subtitle.running");
   }
-  if (view.deadline) return `Due within ${formatCountdown(view.deadline - Date.now())}`;
+  if (view.deadline) {
+    return t(hass, "load.subtitle.due", { time: formatCountdown(view.deadline - Date.now(), hass) });
+  }
   // The window rather than the start, when the plan has one: "13:30 → 15:30"
   // answers "will it be done before I need it" as well as "when", and the
   // plan's own series still has it on the runs where next_start does not.
   if (view.nextRun) {
-    return `Planned ${formatSpan(view.nextRun.start, view.nextRun.end, hass)}`;
+    return t(hass, "load.subtitle.planned", {
+      span: formatSpan(view.nextRun.start, view.nextRun.end, hass),
+    });
   }
-  if (view.next && view.next !== "–") return `Next start ${view.next}`;
+  if (view.next && view.next !== "–") return t(hass, "load.subtitle.next_start", { time: view.next });
   return labelFor(hass, view.recurrence);
 }
 
@@ -239,7 +274,7 @@ function loadHeader(parent, onIcon) {
     icon.setAttribute("icon", meta.icon);
     square.className = `sq ${meta.sq}${view.status === "running" ? " pulsing" : ""}`;
     pill.className = `pill ${meta.cls}`;
-    pillText.textContent = meta.text;
+    pillText.textContent = statusText(hass, view.status);
   };
   return head;
 }
@@ -257,9 +292,9 @@ function loadHeader(parent, onIcon) {
  * anyone who was relying on them.
  */
 const DEFERRABLE_SECTIONS = [
-  ["show_facts", "Figures", "Scheduled power, next start, runtime and deadline"],
-  ["show_timeline", "Timeline", "The load's schedule as one track"],
-  ["show_controls", "Controls", "Run now and the request controls, as entity rows"],
+  ["show_facts", "load.section.facts", "load.section.facts_helper"],
+  ["show_timeline", "load.section.timeline", "load.section.timeline_helper"],
+  ["show_controls", "load.section.controls", "load.section.controls_helper"],
 ];
 
 const DEFERRABLE_OFF_BY_DEFAULT = new Set(["show_controls"]);
@@ -355,12 +390,12 @@ class EmhassDeferrableCard extends HTMLElement {
 
     name.textContent = "";
     if (!load) {
-      name.textContent = "No deferrable load";
+      name.textContent = t(hass, "load.card.no_load");
       state.textContent = "";
       facts.textContent = "";
       const empty = document.createElement("span");
       empty.className = "empty";
-      empty.textContent = "Add one under the EMHASS Companion integration.";
+      empty.textContent = t(hass, "load.card.no_load_hint");
       facts.appendChild(empty);
       chart.textContent = "";
       this.shadowRoot.querySelector(".controls").textContent = "";
@@ -387,35 +422,42 @@ class EmhassDeferrableCard extends HTMLElement {
     // answer is "we do not know", and rendering that as "off" would quietly
     // suggest the load should stay idle. Planned is distinct from idle for the
     // same reason -- "nothing now" and "nothing booked" are different facts.
-    const meta = STATUS_META[view.status];
     const badge = { running: "on", should: "on", planned: "planned", idle: "off" };
     state.className = `state ${badge[view.status] || "unknown"}`;
-    state.textContent = meta.text;
+    state.textContent = statusText(hass, view.status);
 
     facts.textContent = "";
     if (showsDeferrablePart(this._config, "show_facts")) {
       const figures = [
-        ["Scheduled", formatPower(view.scheduledW)],
-        ["Next start", view.next],
+        [t(hass, "load.fact.scheduled"), formatPower(view.scheduledW)],
+        [t(hass, "load.fact.next_start"), view.next],
       ];
       // Shown only while a request is actually pending: a deadline is a
       // property of one request, so an empty slot the rest of the time would
       // be noise on every daily load.
-      if (view.deadline) figures.push(["Deadline", formatDue(view.deadline - Date.now())]);
+      if (view.deadline) {
+        figures.push([t(hass, "load.fact.deadline"), formatDue(view.deadline - Date.now(), hass)]);
+      }
       // A surplus load asks for no fixed run time, so "hours needed" would be
       // meaningless; what it actually got from the last plan is the number
       // worth showing, and the only visible sign of why it is or is not
       // running today.
       if (budget && Number.isFinite(num(budget))) {
-        figures.push(["Spare solar", `${num(budget).toFixed(1)} h`]);
+        figures.push([t(hass, "load.fact.spare_solar"), `${num(budget).toFixed(1)} h`]);
       }
       const cycle = view.sequence;
       figures.push(
         cycle && cycle.step
-          ? ["Cycle", `step ${cycle.step} of ${cycle.steps}`]
+          ? [
+              t(hass, "load.fact.cycle"),
+              t(hass, "load.fact.cycle_step", { step: cycle.step, steps: cycle.steps }),
+            ]
           : cycle && cycle.doneToday
-            ? ["Cycle", "done today"]
-            : ["Ran today", Number.isFinite(view.ranToday) ? `${view.ranToday.toFixed(1)} h` : "–"],
+            ? [t(hass, "load.fact.cycle"), t(hass, "load.fact.cycle_done")]
+            : [
+                t(hass, "load.fact.ran_today"),
+                Number.isFinite(view.ranToday) ? `${view.ranToday.toFixed(1)} h` : "–",
+              ],
       );
       for (const [label, text] of figures) {
         const cell = document.createElement("div");
@@ -544,104 +586,133 @@ class EmhassDeferrableCard extends HTMLElement {
  * rather than for the entity that happens to carry it.
  */
 const LOAD_METRICS = {
-  none: { label: "Nothing", read: () => ({}) },
+  none: { label: "load.metric.none", read: () => ({}) },
   scheduled: {
-    label: "Scheduled power",
+    label: "load.metric.scheduled",
     entity: "scheduled_power",
-    read: (v) => ({
+    read: (v, hass) => ({
       v: formatPower(v.scheduledW),
-      s: v.status === "running" ? "running now" : "",
+      s: v.status === "running" ? t(hass, "load.metric.running_now") : "",
     }),
   },
   next_start: {
-    label: "Next start",
+    label: "load.metric.next_start",
     entity: "next_start",
-    read: (v) => ({
+    read: (v, hass) => ({
       v: v.next,
-      s: v.nextRun ? `for ${formatHours((v.nextRun.end - v.nextRun.start) / 3600000)}` : "",
+      s: v.nextRun
+        ? t(hass, "load.metric.for_duration", {
+            time: formatHours((v.nextRun.end - v.nextRun.start) / 3600000),
+          })
+        : "",
     }),
   },
   ran_today: {
-    label: "Ran today",
+    label: "load.metric.ran_today",
     entity: "runtime_today",
-    read: (v) => progressOf(v),
+    read: (v, hass) => progressOf(v, hass),
   },
   // What box four has always shown: the deadline while a request is pending,
   // and the load's mode the rest of the time. Kept as one metric rather than
   // split in two, because a deadline is a property of one request and a box
   // that is empty on every daily load is a column of nothing.
   recurrence: {
-    label: "Deadline or mode",
+    label: "load.metric.recurrence",
     entity: "recurrence",
     read: (v, hass) => {
-      if (v.deadline) return { v: formatCountdown(v.deadline - Date.now()), s: "until deadline" };
+      if (v.deadline) {
+        return {
+          v: formatCountdown(v.deadline - Date.now(), hass),
+          s: t(hass, "load.metric.until_deadline"),
+        };
+      }
       return { v: labelFor(hass, v.recurrence), s: "" };
     },
   },
   deadline: {
-    label: "Deadline",
+    label: "load.metric.deadline",
     entity: "load_requested",
     read: (v, hass) => {
-      if (!v.deadline) return { v: "–", s: "nothing requested" };
-      return { v: formatCountdown(v.deadline - Date.now()), s: formatTime(v.deadline, hass) };
+      if (!v.deadline) return { v: "–", s: t(hass, "load.metric.nothing_requested") };
+      return {
+        v: formatCountdown(v.deadline - Date.now(), hass),
+        s: formatTime(v.deadline, hass),
+      };
     },
   },
   mode: {
-    label: "Mode",
+    label: "load.metric.mode",
     entity: "recurrence",
     read: (v, hass) => ({ v: labelFor(hass, v.recurrence), s: "" }),
   },
   planned: {
-    label: "Planned run time",
+    label: "load.metric.planned",
     entity: "scheduled_power",
-    read: (v) => {
+    read: (v, hass) => {
       let hours = 0;
       for (const run of v.runs) hours += (run.end - run.start) / 3600000;
-      if (!v.runs.length) return { v: "–", s: "not in the plan" };
-      return { v: formatHours(hours), s: v.runs.length === 1 ? "1 run" : `${v.runs.length} runs` };
+      if (!v.runs.length) return { v: "–", s: t(hass, "load.metric.not_in_plan") };
+      return {
+        v: formatHours(hours),
+        s:
+          v.runs.length === 1
+            ? t(hass, "load.metric.one_run")
+            : t(hass, "load.metric.runs", { count: v.runs.length }),
+      };
     },
   },
   planned_energy: {
-    label: "Planned energy",
+    label: "load.metric.planned_energy",
     entity: "scheduled_power",
-    read: (v) => {
+    read: (v, hass) => {
       if (v.points.length < 2) return { v: "–" };
       const last = v.points[v.points.length - 1];
       const total = integrate(v.points, last.t);
-      return { v: formatEnergy(total.up), s: total.peak ? `peak ${formatPower(total.peak)}` : "" };
+      return {
+        v: formatEnergy(total.up),
+        s: total.peak ? t(hass, "load.metric.peak", { power: formatPower(total.peak) }) : "",
+      };
     },
   },
   finishes: {
-    label: "Plan finishes",
+    label: "load.metric.finishes",
     entity: "scheduled_power",
     read: (v, hass) => {
-      if (!v.runs.length) return { v: "–", s: "nothing scheduled" };
+      if (!v.runs.length) return { v: "–", s: t(hass, "load.metric.nothing_scheduled") };
       const end = v.runs[v.runs.length - 1].end;
-      return { v: formatTime(end, hass), s: formatDue(end - Date.now()) };
+      return { v: formatTime(end, hass), s: formatDue(end - Date.now(), hass) };
     },
   },
   remaining: {
-    label: "Still to run",
+    label: "load.metric.remaining",
     entity: "operating_hours",
-    read: (v) => {
+    read: (v, hass) => {
       if (!Number.isFinite(v.needed)) return { v: "–" };
       const cycle = v.sequence;
-      if (cycle && cycle.doneToday) return { v: formatHours(0), s: "cycle finished today" };
+      if (cycle && cycle.doneToday) {
+        return { v: formatHours(0), s: t(hass, "load.progress.cycle_finished") };
+      }
       // The current step counts as still to run, to the step.
       const left =
         cycle && cycle.step
           ? (v.needed * (cycle.steps - cycle.step + 1)) / cycle.steps
           : v.needed - (Number.isFinite(v.ranToday) ? v.ranToday : 0);
-      return { v: formatHours(Math.max(left, 0)), s: `of ${formatHours(v.needed)} needed` };
+      return {
+        v: formatHours(Math.max(left, 0)),
+        s: t(hass, "load.metric.of_needed", { hours: formatHours(v.needed) }),
+      };
     },
   },
   state: {
-    label: "State",
+    label: "load.metric.state",
     entity: "should_run",
-    read: (v) => ({ v: STATUS_META[v.status].text, s: v.isEnabled ? "" : "disabled" }),
+    read: (v, hass) => ({
+      v: statusText(hass, v.status),
+      s: v.isEnabled ? "" : t(hass, "load.metric.disabled"),
+    }),
   },
   slot: {
-    label: "EMHASS slot",
+    label: "load.metric.slot",
     entity: "should_run",
     read: (v) => ({
       v: v.slot === null || v.slot === undefined ? "–" : `P_deferrable${v.slot}`,
@@ -649,46 +720,55 @@ const LOAD_METRICS = {
     }),
   },
   requested: {
-    label: "Requested",
+    label: "load.metric.requested",
     entity: "load_requested",
-    read: (v) => {
-      if (!v.onDemand && !v.onSurplus) return { v: "–", s: "not on request" };
-      return { v: v.isRequested ? "Yes" : "No", s: v.isRequested ? "" : "waiting to be asked" };
+    read: (v, hass) => {
+      if (!v.onDemand && !v.onSurplus) return { v: "–", s: t(hass, "load.metric.not_on_request") };
+      return {
+        v: v.isRequested ? t(hass, "load.metric.yes") : t(hass, "load.metric.no"),
+        s: v.isRequested ? "" : t(hass, "load.metric.waiting_to_be_asked"),
+      };
     },
   },
   enabled: {
-    label: "Enabled",
+    label: "load.metric.enabled",
     entity: "load_enabled",
-    read: (v) => ({
-      v: v.isEnabled ? "Yes" : "No",
-      s: v.isEnabled ? "in the plan" : "left out of the plan",
+    read: (v, hass) => ({
+      v: v.isEnabled ? t(hass, "load.metric.yes") : t(hass, "load.metric.no"),
+      s: v.isEnabled ? t(hass, "load.metric.in_plan") : t(hass, "load.metric.left_out"),
     }),
   },
   power: {
-    label: "Nominal power",
+    label: "load.metric.power",
     entity: "nominal_power",
     // A sequence leaves the number unavailable; its peak is what the box shows.
-    read: (v) =>
+    read: (v, hass) =>
       v.sequence && v.sequence.values.length
-        ? { v: formatPower(v.sequence.peak), s: `sequence, ${v.sequence.values.length} steps` }
+        ? {
+            v: formatPower(v.sequence.peak),
+            s: t(hass, "load.metric.sequence_steps", { count: v.sequence.values.length }),
+          }
         : { v: formatPower(num(v.find("nominal_power"))), s: "" },
   },
   needed: {
-    label: "Hours needed",
+    label: "load.metric.needed",
     entity: "operating_hours",
-    read: (v) => ({ v: formatHours(num(v.find("operating_hours"))), s: "each day" }),
+    read: (v, hass) => ({
+      v: formatHours(num(v.find("operating_hours"))),
+      s: t(hass, "load.metric.each_day"),
+    }),
   },
   surplus_budget: {
-    label: "Spare solar",
+    label: "load.metric.surplus_budget",
     entity: "surplus_budget",
-    read: (v) => {
+    read: (v, hass) => {
       const budget = num(v.find("surplus_budget"));
-      if (!Number.isFinite(budget)) return { v: "–", s: "not a surplus load" };
-      return { v: formatHours(budget), s: "of spare solar" };
+      if (!Number.isFinite(budget)) return { v: "–", s: t(hass, "load.metric.not_surplus") };
+      return { v: formatHours(budget), s: t(hass, "load.metric.of_spare_solar") };
     },
   },
   energy_needed: {
-    label: "Energy cap",
+    label: "load.metric.energy_needed",
     entity: "energy_needed",
     read: (v) => {
       const cap = num(v.find("energy_needed"));
@@ -772,11 +852,12 @@ class EmhassDeferrableSwipeCard extends LiveCard {
     ui.stats = tag("div", "stats", ui.pages[0]);
     // A box set to "Nothing" is not built at all rather than left empty: the
     // row is an auto-fit grid, and an empty cell would still take a column.
+    const hass = this._hass;
     ui.boxes = LOAD_BOX_DEFAULTS.map((_default, offset) => {
       const metric = loadMetric(this._config, offset + 1);
       if (metric === "none") return null;
       const spec = LOAD_METRICS[metric];
-      const box = valueBox(ui.stats, spec.label);
+      const box = valueBox(ui.stats, t(hass, spec.label));
       box.metric = metric;
       if (spec.entity) {
         box.classList.add("tap");
@@ -788,13 +869,21 @@ class EmhassDeferrableSwipeCard extends LiveCard {
     ui.track = tag("div", "track", ui.pages[0]);
 
     /* page 2: the controls */
-    ui.requestRow = toggleRow(ui.pages[1], "Requested", "Ask for a run");
+    ui.requestRow = toggleRow(
+      ui.pages[1],
+      t(hass, "load.control.requested"),
+      t(hass, "load.control.ask"),
+    );
     ui.requestRow.button.addEventListener("click", () => this._toggle("load_requested"));
-    ui.withinRow = sliderRow(ui.pages[1], "Run within", (value) => `${value} h`, 0.5);
+    ui.withinRow = sliderRow(ui.pages[1], t(hass, "load.control.run_within"), (value) => `${value} h`, 0.5);
     ui.withinRow.onCommit = (value) => this._setNumber("run_within", value);
-    ui.energyRow = sliderRow(ui.pages[1], "Energy needed", (value) => `${value} kWh`);
+    ui.energyRow = sliderRow(
+      ui.pages[1],
+      t(hass, "load.control.energy_needed"),
+      (value) => `${value} kWh`,
+    );
     ui.energyRow.onCommit = (value) => this._setNumber("energy_needed", value);
-    ui.runButton = tag("button", "btn primary wide", ui.pages[1], "Run now");
+    ui.runButton = tag("button", "btn primary wide", ui.pages[1], t(hass, "load.control.run_now"));
     ui.runButton.style.marginTop = "10px";
     ui.runButton.addEventListener("click", () => {
       const entityId = this._entity("run_now");
@@ -809,7 +898,11 @@ class EmhassDeferrableSwipeCard extends LiveCard {
     ui.runList = tag("div", "runs", ui.pages[2]);
 
     ui.dots = tag("div", "dots", card);
-    ui.dotList = ["Now", "Control", "Plan"].map((label, index) => {
+    ui.dotList = [
+      t(hass, "load.swipe.dot_now"),
+      t(hass, "load.swipe.dot_control"),
+      t(hass, "load.swipe.dot_plan"),
+    ].map((label, index) => {
       const dot = tag("button", "dot", ui.dots);
       dot.title = label;
       dot.addEventListener("click", () => {
@@ -849,7 +942,15 @@ class EmhassDeferrableSwipeCard extends LiveCard {
     const ui = this._ui;
     const load = resolveLoad(hass, this._config.load);
     if (!load) {
-      ui.head.set({ name: "No deferrable load", slot: null, status: "unknown", isEnabled: true }, hass);
+      ui.head.set(
+        {
+          name: t(hass, "load.card.no_load"),
+          slot: null,
+          status: "unknown",
+          isEnabled: true,
+        },
+        hass,
+      );
       return;
     }
     const view = loadView(hass, load);
@@ -886,7 +987,9 @@ class EmhassDeferrableSwipeCard extends LiveCard {
     ui.energyRow.setState(view.find("energy_needed"));
 
     ui.runList.textContent = "";
-    if (!view.runs.length) tag("div", "empty", ui.runList, "Nothing scheduled in this plan.");
+    if (!view.runs.length) {
+      tag("div", "empty", ui.runList, t(hass, "load.swipe.nothing_scheduled"));
+    }
     for (const run of view.runs) {
       const row = tag("div", "run", ui.runList);
       tag("span", "when", row, `${formatTime(run.start, hass)} – ${formatTime(run.end, hass)}`);
@@ -929,10 +1032,10 @@ EmhassDeferrableSwipeCard.css = `
  * of eight loads stays a list rather than eight control panels.
  */
 const STRIP_CONTROLS = [
-  ["show_requested", "Requested", "Show the request toggle for on-demand and surplus loads."],
-  ["show_run_now", "Run now", "Show the manual start button."],
-  ["show_run_within", "Run within", "Show the deadline control for on-demand loads."],
-  ["show_hours_needed", "Hours needed", "Show the operating-hours control. Off by default."],
+  ["show_requested", "load.control.requested", "load.control.requested_helper"],
+  ["show_run_now", "load.control.run_now", "load.control.run_now_helper"],
+  ["show_run_within", "load.control.run_within", "load.control.run_within_helper"],
+  ["show_hours_needed", "load.control.hours_needed", "load.control.hours_needed_helper"],
 ];
 const STRIP_OFF_BY_DEFAULT = new Set(["show_hours_needed"]);
 
@@ -941,11 +1044,11 @@ function showsStripControl(config, key) {
 }
 
 /** A compact number button; its slider lives in the top layer, outside the drawer clip. */
-function stripNumberControl(parent, label, onCommit) {
+function stripNumberControl(parent, label, shortLabel, closeLabel, onCommit) {
   const button = tag("button", "control number-control", parent);
   button.title = label;
   tag("span", "control-label", button, label);
-  const short = tag("span", "control-short", button, label === "Run within" ? "Within" : "Hours");
+  const short = tag("span", "control-short", button, shortLabel);
   short.setAttribute("aria-hidden", "true");
   const value = tag("span", "control-value", button);
   const caret = tag("ha-icon", "control-caret", button);
@@ -955,7 +1058,7 @@ function stripNumberControl(parent, label, onCommit) {
   const heading = tag("div", "number-heading", dialog, label);
   dialog.setAttribute("aria-label", label);
   const close = tag("button", "mini", heading, "\u00d7");
-  close.setAttribute("aria-label", "Close");
+  close.setAttribute("aria-label", closeLabel);
   close.addEventListener("click", () => dialog.close());
   const input = tag("input", null, dialog);
   input.type = "range";
@@ -1031,7 +1134,8 @@ class EmhassDeferrableStripCard extends LiveCard {
 
     const side = tag("div", "side", row);
     ui.chevron = tag("button", "mini", side);
-    ui.chevron.setAttribute("aria-label", "Expand controls");
+    const hass = this._hass;
+    ui.chevron.setAttribute("aria-label", t(hass, "load.strip.expand"));
     ui.chevron.setAttribute("aria-expanded", "false");
     ui.chevronIcon = document.createElement("ha-icon");
     ui.chevronIcon.setAttribute("icon", "mdi:chevron-down");
@@ -1047,17 +1151,17 @@ class EmhassDeferrableStripCard extends LiveCard {
     ui.chevron.setAttribute("aria-controls", ui.drawer.id);
     ui.drawerBody = tag("div", "drawer-body", ui.drawer);
     ui.requestButton = tag("button", "control", ui.drawerBody);
-    ui.requestButton.title = "Requested";
+    ui.requestButton.title = t(hass, "load.control.requested");
     const dot = tag("span", "request-dot", ui.requestButton);
     dot.setAttribute("aria-hidden", "true");
-    tag("span", "control-label", ui.requestButton, "Requested");
+    tag("span", "control-label", ui.requestButton, t(hass, "load.control.requested"));
     ui.requestButton.addEventListener("click", () => this._toggle("load_requested"));
     ui.runButton = tag("button", "control", ui.drawerBody);
-    ui.runButton.title = "Run now";
+    ui.runButton.title = t(hass, "load.control.run_now");
     const runIcon = tag("ha-icon", "control-icon", ui.runButton);
     runIcon.setAttribute("icon", "mdi:flash");
     runIcon.setAttribute("aria-hidden", "true");
-    tag("span", "control-label", ui.runButton, "Run now");
+    tag("span", "control-label", ui.runButton, t(hass, "load.control.run_now"));
     ui.runButton.addEventListener("click", () => {
       const entityId = this._entity("run_now");
       if (entityId) { haptic("medium"); pressButton(this._hass, entityId); }
@@ -1066,8 +1170,21 @@ class EmhassDeferrableStripCard extends LiveCard {
       const entityId = this._entity(key);
       if (entityId) setNumber(this._hass, entityId, value);
     };
-    ui.withinButton = stripNumberControl(ui.drawerBody, "Run within", (value) => set("run_within", value));
-    ui.hoursButton = stripNumberControl(ui.drawerBody, "Hours needed", (value) => set("operating_hours", value));
+    const closeLabel = t(hass, "load.control.close");
+    ui.withinButton = stripNumberControl(
+      ui.drawerBody,
+      t(hass, "load.control.run_within"),
+      t(hass, "load.control.within_short"),
+      closeLabel,
+      (value) => set("run_within", value),
+    );
+    ui.hoursButton = stripNumberControl(
+      ui.drawerBody,
+      t(hass, "load.control.hours_needed"),
+      t(hass, "load.control.hours_short"),
+      closeLabel,
+      (value) => set("operating_hours", value),
+    );
   }
 
   _syncDrawer() {
@@ -1075,7 +1192,10 @@ class EmhassDeferrableStripCard extends LiveCard {
     ui.drawer.style.height = this._expanded ? "auto" : "0px";
     ui.chevronIcon.setAttribute("icon", this._expanded ? "mdi:chevron-up" : "mdi:chevron-down");
     ui.chevron.setAttribute("aria-expanded", String(this._expanded));
-    ui.chevron.setAttribute("aria-label", this._expanded ? "Collapse controls" : "Expand controls");
+    ui.chevron.setAttribute(
+      "aria-label",
+      t(this._hass, this._expanded ? "load.strip.collapse" : "load.strip.expand"),
+    );
     ui.drawer.inert = !this._expanded;
     if (!this._expanded) { ui.withinButton.close(); ui.hoursButton.close(); }
   }
@@ -1094,20 +1214,20 @@ class EmhassDeferrableStripCard extends LiveCard {
     const ui = this._ui;
     const load = resolveLoad(hass, this._config.load);
     if (!load) {
-      ui.name.textContent = "No deferrable load";
+      ui.name.textContent = t(hass, "load.card.no_load");
       return;
     }
     const view = loadView(hass, load);
     const meta = STATUS_META[view.status];
 
     ui.name.textContent = view.name;
-    ui.state.textContent = meta.text;
+    ui.state.textContent = statusText(hass, view.status);
     ui.state.className = `st ${meta.cls}`;
     ui.icon.setAttribute("icon", meta.icon);
     ui.square.className = `sq ${meta.sq}${view.status === "running" ? " pulsing" : ""}`;
     ui.sub.textContent = subtitleFor(view, hass);
 
-    this._buckets(view);
+    this._buckets(view, hass);
 
     const asks = view.onDemand || view.onSurplus;
     const controls = [
@@ -1132,7 +1252,7 @@ class EmhassDeferrableStripCard extends LiveCard {
     ui.requestButton.setAttribute("aria-pressed", String(view.isRequested));
     ui.requestButton.classList.toggle("enabled", view.isRequested && !runNowActive && !ui.requestButton.disabled);
     ui.runButton.classList.toggle("enabled", runNowActive && !ui.runButton.disabled);
-    ui.runButton.title = runNowActive ? "Run now is active" : "Run now";
+    ui.runButton.title = t(hass, runNowActive ? "load.control.run_now_active" : "load.control.run_now");
     ui.withinButton.setState(view.find("run_within"), num(view.find("operating_hours")));
     ui.hoursButton.setState(view.find("operating_hours"));
     ui.withinButton.style.marginLeft = "auto";
@@ -1144,7 +1264,7 @@ class EmhassDeferrableStripCard extends LiveCard {
   }
 
   /** 48 half-hour buckets across the plan's own horizon. */
-  _buckets(view) {
+  _buckets(view, hass) {
     const ui = this._ui;
     const count = 48;
     ui.buckets.textContent = "";
@@ -1158,7 +1278,7 @@ class EmhassDeferrableStripCard extends LiveCard {
     const t1 = last.t + (view.points[1].t - t0);
     const span = (t1 - t0) / count;
     ui.horizon.textContent = formatHours((t1 - t0) / 3600000);
-    ui.horizon.title = "Schedule time span";
+    ui.horizon.title = t(hass, "load.strip.span_title");
     const now = Date.now();
     if (view.deadline !== null && view.deadline >= t0 && view.deadline <= t1) {
       ui.buckets.style.setProperty("--deadline-position", `${100 * (view.deadline - t0) / (t1 - t0)}%`);
@@ -1266,23 +1386,26 @@ function loadField(hass) {
 
 /* -------------------------------------------------- deferrable card editor */
 
-const DEFERRABLE_LABELS = { load: "Load" };
-const DEFERRABLE_HELPERS = {
-  load: "Which deferrable load this card is about. Left empty, it shows the first one.",
-};
-for (const section of DEFERRABLE_SECTIONS) {
-  DEFERRABLE_LABELS[section[0]] = section[1];
-  DEFERRABLE_HELPERS[section[0]] = section[2];
+function deferrableLabels(hass) {
+  const labels = { load: t(hass, "load.editor.load") };
+  for (const section of DEFERRABLE_SECTIONS) labels[section[0]] = t(hass, section[1]);
+  return labels;
+}
+
+function deferrableHelpers(hass) {
+  const helpers = { load: t(hass, "load.editor.load_helper") };
+  for (const section of DEFERRABLE_SECTIONS) helpers[section[0]] = t(hass, section[2]);
+  return helpers;
 }
 
 /** Which load, and which parts of the deferrable card to draw. */
 class EmhassDeferrableCardEditor extends CardEditor {
   get labels() {
-    return DEFERRABLE_LABELS;
+    return deferrableLabels(this._hass);
   }
 
   get helpers() {
-    return DEFERRABLE_HELPERS;
+    return deferrableHelpers(this._hass);
   }
 
   schema(hass) {
@@ -1306,25 +1429,23 @@ class EmhassDeferrableCardEditor extends CardEditor {
 
 /* ------------------------------------------------------- swipe card editor */
 
-const SWIPE_LABELS = { load: "Load" };
-const SWIPE_HELPERS = {
-  load: "Which deferrable load this card is about. Left empty, it shows the first one.",
-};
-for (let i = 1; i <= LOAD_BOX_DEFAULTS.length; i++) SWIPE_LABELS[`box_${i}`] = `Box ${i}`;
-
-const LOAD_METRIC_OPTIONS = LOAD_METRIC_ORDER.map((key) => ({
-  value: key,
-  label: LOAD_METRICS[key].label,
-}));
+function loadMetricOptions(hass) {
+  return LOAD_METRIC_ORDER.map((key) => ({ value: key, label: t(hass, LOAD_METRICS[key].label) }));
+}
 
 /** Which load, and what its six info boxes carry. */
 class EmhassDeferrableSwipeCardEditor extends CardEditor {
   get labels() {
-    return SWIPE_LABELS;
+    const hass = this._hass;
+    const labels = { load: t(hass, "load.editor.load") };
+    for (let i = 1; i <= LOAD_BOX_DEFAULTS.length; i++) {
+      labels[`box_${i}`] = t(hass, "load.editor.box", { index: i });
+    }
+    return labels;
   }
 
   get helpers() {
-    return SWIPE_HELPERS;
+    return { load: t(this._hass, "load.editor.load_helper") };
   }
 
   schema(hass) {
@@ -1333,7 +1454,7 @@ class EmhassDeferrableSwipeCardEditor extends CardEditor {
       {
         name: "",
         type: "expandable",
-        title: "Info boxes",
+        title: t(hass, "load.editor.info_boxes"),
         icon: "mdi:view-grid-outline",
         expanded: true,
         schema: [
@@ -1343,7 +1464,7 @@ class EmhassDeferrableSwipeCardEditor extends CardEditor {
             column_min_width: "220px",
             schema: LOAD_BOX_DEFAULTS.map((_default, index) => ({
               name: `box_${index + 1}`,
-              selector: { select: { mode: "dropdown", options: LOAD_METRIC_OPTIONS } },
+              selector: { select: { mode: "dropdown", options: loadMetricOptions(hass) } },
             })),
           },
         ],
@@ -1368,21 +1489,18 @@ class EmhassDeferrableSwipeCardEditor extends CardEditor {
 
 /* ------------------------------------------------------- strip card editor */
 
-const STRIP_LABELS = { ...DEFERRABLE_LABELS };
-const STRIP_HELPERS = { ...DEFERRABLE_HELPERS };
-for (const [key, label, helper] of STRIP_CONTROLS) {
-  STRIP_LABELS[key] = label;
-  STRIP_HELPERS[key] = helper;
-}
-
 /** Which load, and which compact controls appear in its expanded row. */
 class EmhassDeferrableStripCardEditor extends CardEditor {
   get labels() {
-    return STRIP_LABELS;
+    const labels = deferrableLabels(this._hass);
+    for (const [key, label] of STRIP_CONTROLS) labels[key] = t(this._hass, label);
+    return labels;
   }
 
   get helpers() {
-    return STRIP_HELPERS;
+    const helpers = deferrableHelpers(this._hass);
+    for (const [key, , helper] of STRIP_CONTROLS) helpers[key] = t(this._hass, helper);
+    return helpers;
   }
 
   schema(hass) {

@@ -187,7 +187,7 @@ function formatSpan(t0, t1, hass) {
   const midnight = (ms) => new Date(ms).setHours(0, 0, 0, 0);
   if (midnight(t0) === midnight(t1)) return label;
   const days = Math.round((midnight(t1) - midnight(Date.now())) / 86400000);
-  if (days === 1) return `${label} tomorrow`;
+  if (days === 1) return `${label} ${t(hass, "core.tomorrow")}`;
   const language = hass && hass.locale ? hass.locale.language : undefined;
   return `${label} ${new Date(t1).toLocaleDateString(language, {
     weekday: "short",
@@ -204,9 +204,9 @@ function formatHours(hours) {
   return minutes ? `${whole} h ${minutes} m` : `${whole} h`;
 }
 
-function formatCountdown(ms) {
+function formatCountdown(ms, hass) {
   if (!Number.isFinite(ms)) return "–";
-  if (ms <= 0) return "overdue";
+  if (ms <= 0) return t(hass, "core.overdue");
   const minutes = Math.floor(ms / 60000);
   const hours = Math.floor(minutes / 60);
   return hours > 0 ? `${hours} h ${minutes % 60} m` : `${minutes} m`;
@@ -219,7 +219,7 @@ function formatCountdown(ms) {
  * status card is asked is "is this still current", and that is a duration.
  */
 function formatAgo(ms, hass) {
-  if (!Number.isFinite(ms)) return "never";
+  if (!Number.isFinite(ms)) return t(hass, "core.never");
   const language = hass && hass.locale ? hass.locale.language : undefined;
   const seconds = Math.round((ms - Date.now()) / 1000);
   const steps = [
@@ -644,6 +644,46 @@ function labelFor(hass, stateObj, value) {
   return String(wanted).replace(/_/g, " ");
 }
 
+/* --------------------------------------------------------------- translations */
+
+/**
+ * Every card string, by language then "namespace.key".
+ *
+ * frontend.py swaps the marker below for the merged contents of
+ * frontend/translations/<language>/<namespace>.json when it serves this file.
+ * Unserved (tests, a checkout) the table is empty and `t` returns the key.
+ */
+const TRANSLATIONS = /*__TRANSLATIONS__*/ {};
+
+function translationTable(hass) {
+  const raw =
+    (hass && hass.locale && hass.locale.language) || (hass && hass.language) || "en";
+  const language = String(raw).toLowerCase().replace(/_/g, "-");
+  return [TRANSLATIONS[language], TRANSLATIONS[language.split("-")[0]], TRANSLATIONS.en];
+}
+
+/**
+ * A card string in the user's Home Assistant language.
+ *
+ * Falls back from the regional variant ("fr-CA") to the language ("fr") to
+ * English, then to the key itself so a missing string is visible rather than
+ * blank. `{name}` placeholders are filled from `vars`, which lets a
+ * translator move a time or a duration anywhere in the sentence.
+ */
+function t(hass, key, vars) {
+  let text = key;
+  for (const table of translationTable(hass)) {
+    if (table && typeof table[key] === "string") {
+      text = table[key];
+      break;
+    }
+  }
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (match, name) =>
+    vars[name] === undefined || vars[name] === null ? match : String(vars[name])
+  );
+}
+
 /* -------------------------------------------------------------- shared css */
 
 /*
@@ -1034,9 +1074,9 @@ function loadView(hass, load) {
   else if (shouldRun && shouldRun.state === "off") status = nextRun ? "planned" : "idle";
 
   const NEXT_START_REASONS = {
-    no_plan: "No plan yet",
-    already_running: "Running now",
-    not_scheduled: "Not scheduled",
+    no_plan: t(hass, "core.next_start.no_plan"),
+    already_running: t(hass, "core.next_start.already_running"),
+    not_scheduled: t(hass, "core.next_start.not_scheduled"),
   };
   let next = "–";
   let nextMs = NaN;
@@ -1379,6 +1419,7 @@ export {
   statTile,
   STUDIO_TOKENS,
   svg,
+  t,
   tag,
   trackSvg,
   valueAt,

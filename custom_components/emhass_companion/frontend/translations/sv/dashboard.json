@@ -1,0 +1,17 @@
+{
+  "no_entities": "Inga EMHASS Companion-entiteter hittades. Lägg till integrationen under Inställningar -> Enheter och tjänster.",
+  "series.cost": "Kostnad",
+  "series.savings": "Besparingar",
+  "series.solar": "Sol",
+  "series.battery": "Batteri",
+  "trend.cost_vs_savings": "I år, kostnad och besparingar, per månad",
+  "trend.by_source": "Besparingar per källa, per månad",
+  "trend.multi_year": "Trend över flera år",
+  "trend.note": "Staplarna kommer från Home Assistants egen långtidsstatistik. Exakta siffror per dag, och summor för valfritt intervall, finns på sidan **Statistik** (Utvecklarverktyg -> Statistik).",
+  "view.overview": "Översikt",
+  "view.plan": "Plan",
+  "view.loads": "Laster",
+  "view.economy": "Ekonomi",
+  "view.trends": "Trender",
+  "view.health": "Status"
+}

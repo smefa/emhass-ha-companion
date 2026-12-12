@@ -60,12 +60,15 @@ const view = {
   find:k=>states[k],
 };
 const loadView = () => view;
-const STATUS_META = {idle:{text:'Idle', cls:'', icon:'mdi:sleep', sq:''}};
+const STATUS_META = {idle:{cls:'', icon:'mdi:sleep', sq:''}};
+const statusText = () => 'Idle';
+const en = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const t = (hass, key) => en[key.replace(/^load\./, '')] || key;
 const subtitleFor = () => 'Waiting';
 const pressButton = (hass, id) => calls.push(['press', id]);
 const toggleEntity = (hass, id) => calls.push(['toggle', id]);
 const setNumber = (hass, id, value) => calls.push(['number', id, value]);
-const DEFERRABLE_LABELS = {}, DEFERRABLE_HELPERS = {};
+const deferrableLabels = () => ({}), deferrableHelpers = () => ({});
 const loadField = () => ({});
 const sectionGrid = sections => sections;
 const cleanSections = (config, sections, off) => {
@@ -73,7 +76,7 @@ const cleanSections = (config, sections, off) => {
 };
 eval(source.slice(source.indexOf('const STRIP_CONTROLS'),
                   source.indexOf('EmhassDeferrableStripCard.ticks')) +
-     source.slice(source.indexOf('const STRIP_LABELS'),
+     source.slice(source.indexOf('/** Which load, and which compact controls'),
                   source.indexOf('customElements.define')) + `
 const card = new EmhassDeferrableStripCard();
 card._config = {}; card._hass = {}; card.build(new Element()); card.update({});
@@ -151,4 +154,4 @@ assert.deepEqual(editor.clean({show_hours_needed:true, show_run_now:false}),
 
 
 def test_strip_controls() -> None:
-    subprocess.run(["node", "-e", SCRIPT, str(CARDS)], check=True, text=True)
+    subprocess.run(["node", "-e", SCRIPT, str(CARDS), str(CARDS.parent / "translations/en/load.json")], check=True, text=True)

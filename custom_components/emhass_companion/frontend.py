@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import partial
 import gzip
+import json
 import logging
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from homeassistant.components.lovelace.const import (
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .frontend_i18n import TRANSLATIONS_MARKER, load_card_translations
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,7 +131,10 @@ def _read_and_compress(source: Path, version: str) -> _Bundle:
     change to it would never invalidate for a browser that had already
     fetched an older copy, even after every family bundle moved on.
     """
-    raw = source.read_text(encoding="utf-8").replace("__VERSION__", version).encode("utf-8")
+    text = source.read_text(encoding="utf-8").replace("__VERSION__", version)
+    if source.name == CORE_FILENAME:
+        text = text.replace(TRANSLATIONS_MARKER, json.dumps(load_card_translations()))
+    raw = text.encode("utf-8")
     return _Bundle(raw=raw, gzipped=gzip.compress(raw, compresslevel=9))
 
 

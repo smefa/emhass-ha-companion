@@ -19,6 +19,7 @@ import {
   showsSection,
   stateOf,
   svg,
+  t,
   tag,
   valueBox,
 } from "./emhass-core.js?v=__VERSION__";
@@ -177,13 +178,16 @@ function tariffView(hass, hub, demo) {
   };
 }
 
-function renderBand(ui, band) {
+function renderBand(ui, band, hass) {
   if (!ui.band) return;
   const adderText = formatAdder(band.adder, band.multiplier);
   ui.bandTitle.textContent = band.name ? `${band.name}${adderText ? ` (${adderText})` : ""}` : "–";
   ui.bandSub.textContent =
     band.nextBand && Number.isFinite(band.nextChangeMs)
-      ? `${band.nextBand} in ${formatCountdown(band.nextChangeMs - Date.now())}`
+      ? t(hass, "tariff.band_next", {
+          band: band.nextBand,
+          time: formatCountdown(band.nextChangeMs - Date.now(), hass),
+        })
       : "";
   ui.bandEntity = band.entity;
 }
@@ -213,20 +217,25 @@ function peakTimes(intervals) {
     .join("\n");
 }
 
-function renderDemand(ui, demand, warnPct) {
+function renderDemand(ui, demand, warnPct, hass) {
   if (!ui.arc) return;
   const pct = headroomPct(demand);
   ui.arc.set(
     pct,
     Number.isFinite(demand.headroomKw) ? `${demand.headroomKw.toFixed(1)} kW` : "–",
-    "to a new peak",
+    t(hass, "tariff.arc_sub"),
     Number.isFinite(pct) && pct < warnPct,
   );
   ui.headroomEntity = demand.headroomEntity;
 
-  ui.periodLine.textContent = `${
-    Number.isFinite(demand.periodKw) ? demand.periodKw.toFixed(1) : "–"
-  } kW this period${Number.isFinite(demand.daysRemaining) ? ` · ${demand.daysRemaining} days left` : ""}`;
+  const periodKw = Number.isFinite(demand.periodKw) ? demand.periodKw.toFixed(1) : "–";
+  ui.periodLine.textContent = Number.isFinite(demand.daysRemaining)
+    ? t(
+        hass,
+        demand.daysRemaining === 1 ? "tariff.period_line_days_one" : "tariff.period_line_days_other",
+        { kw: periodKw, days: demand.daysRemaining },
+      )
+    : t(hass, "tariff.period_line", { kw: periodKw });
   ui.periodLine.title = peakTimes(demand.peakIntervals);
   ui.periodEntity = demand.periodEntity;
 
@@ -236,20 +245,20 @@ function renderDemand(ui, demand, warnPct) {
   // windowed hard cap instead -- see network_tariffs.md, "Version gating".
   if (demand.active) {
     ui.pill.className = "pill on";
-    ui.pillText.textContent = "Priced now";
+    ui.pillText.textContent = t(hass, "tariff.pill_priced");
     ui.pill.title = "";
     ui.pillEntity = demand.rateEntity;
   } else {
     ui.pill.className = "pill warn";
-    ui.pillText.textContent = `Holding to peak target · ${
-      Number.isFinite(demand.targetKw) ? demand.targetKw.toFixed(1) : "–"
-    } kW`;
+    ui.pillText.textContent = t(hass, "tariff.pill_holding", {
+      kw: Number.isFinite(demand.targetKw) ? demand.targetKw.toFixed(1) : "–",
+    });
     ui.pill.title = demand.reason;
     ui.pillEntity = demand.targetEntity;
   }
 }
 
-function renderRate(ui, rate) {
+function renderRate(ui, rate, hass) {
   if (!ui.rateBox) return;
   ui.rateBox.set(
     Number.isFinite(rate.effective) ? `${rate.effective.toFixed(2)}${rate.unit ? ` ${rate.unit}` : ""}` : "–",
@@ -273,14 +282,14 @@ function renderRate(ui, rate) {
   const limit = rate.tierLimitKw.toFixed(rate.tierLimitKw % 1 ? 1 : 0);
   ui.sheetBox.set(
     Number.isFinite(rate.sheetRate) ? `${rate.sheetRate.toFixed(2)}${unit}` : "–",
-    `up to ${limit} kW`,
+    t(hass, "tariff.tier_up_to", { limit }),
   );
-  ui.aboveBox.set(`${rate.rateAbove.toFixed(2)}${unit}`, `above ${limit} kW`);
+  ui.aboveBox.set(`${rate.rateAbove.toFixed(2)}${unit}`, t(hass, "tariff.tier_above", { limit }));
   ui.chargeBox.set(
     Number.isFinite(rate.periodKw) && Number.isFinite(rate.sheetRate)
       ? `${tieredCharge(rate).toFixed(2)}${rate.unit ? ` ${rate.unit}` : ""}`
       : "–",
-    "this month so far",
+    t(hass, "tariff.charge_so_far"),
   );
 }
 
@@ -346,7 +355,7 @@ class EmhassTariffCard extends LiveCard {
 
     const pad = tag("div", "pad", card);
     if (layout.isDemo) {
-      tag("div", "ribbon", pad, "Sample data — pick a network tariff to see your own");
+      ui.ribbon = tag("div", "ribbon", pad, t(this._hass, "tariff.sample_ribbon"));
     }
     const body = tag("div", layout.isDemo ? "body demo" : "body", pad);
 
@@ -358,7 +367,7 @@ class EmhassTariffCard extends LiveCard {
     }
 
     if (layout.band && layout.demand) {
-      tag("div", "section", body, "Demand charge");
+      ui.section = tag("div", "section", body, t(this._hass, "tariff.section_demand"));
     }
 
     if (layout.demand) {
@@ -375,10 +384,10 @@ class EmhassTariffCard extends LiveCard {
 
     if (layout.rate) {
       const stats = tag("div", "stats rate-row", body);
-      ui.rateBox = valueBox(stats, "Effective rate");
-      ui.sheetBox = valueBox(stats, "Sheet rate");
-      ui.aboveBox = valueBox(stats, "Upper tier");
-      ui.chargeBox = valueBox(stats, "Peak charge");
+      ui.rateBox = valueBox(stats, t(this._hass, "tariff.rate_effective"));
+      ui.sheetBox = valueBox(stats, t(this._hass, "tariff.rate_sheet"));
+      ui.aboveBox = valueBox(stats, t(this._hass, "tariff.rate_upper"));
+      ui.chargeBox = valueBox(stats, t(this._hass, "tariff.rate_peak"));
       ui.rateBox.classList.add("tap");
       ui.sheetBox.classList.add("tap");
       ui.aboveBox.classList.add("tap");
@@ -390,12 +399,29 @@ class EmhassTariffCard extends LiveCard {
     }
   }
 
+  // Static text is set once in build(); re-apply it so a language change shows.
+  _relabel(hass) {
+    const ui = this._ui;
+    if (ui.ribbon) ui.ribbon.textContent = t(hass, "tariff.sample_ribbon");
+    if (ui.section) ui.section.textContent = t(hass, "tariff.section_demand");
+    const boxes = [
+      [ui.rateBox, "tariff.rate_effective"],
+      [ui.sheetBox, "tariff.rate_sheet"],
+      [ui.aboveBox, "tariff.rate_upper"],
+      [ui.chargeBox, "tariff.rate_peak"],
+    ];
+    for (const [box, key] of boxes) {
+      if (box) box.querySelector(".k").textContent = t(hass, key);
+    }
+  }
+
   update(hass) {
     this._hub = findHub(hass);
     const view = tariffView(hass, this._hub, this._layout.isDemo);
-    renderBand(this._ui, view.band);
-    renderDemand(this._ui, view.demand, this._headroomWarnPct());
-    renderRate(this._ui, view.rate);
+    this._relabel(hass);
+    renderBand(this._ui, view.band, hass);
+    renderDemand(this._ui, view.demand, this._headroomWarnPct(), hass);
+    renderRate(this._ui, view.rate, hass);
   }
 }
 
@@ -439,25 +465,10 @@ EmhassTariffCard.css = `
 
 /* ---------------------------------------------------- tariff visual editor */
 
-const TARIFF_SECTIONS = [
-  ["show_band", "Band banner", "The current band, its adder, and the countdown to the next one"],
-  ["show_demand", "Demand section", "The headroom arc, the period's aggregate, and the pricing/fallback pill"],
-  ["show_rate", "Rate row", "The effective rate against the sheet rate, for checking the conversion by eye"],
-  ["show_demo", "Sample data", "Shown in place of a blank card before a network tariff is configured"],
-];
-
-const TARIFF_LABELS = { headroom_warn_pct: "Headroom warning threshold" };
-const TARIFF_HELPERS = {
-  headroom_warn_pct:
-    "The arc turns red once headroom drops below this percentage of the period's own peak.",
-};
-for (const section of TARIFF_SECTIONS) {
-  TARIFF_LABELS[section[0]] = section[1];
-  TARIFF_HELPERS[section[0]] = section[2];
-}
+const TARIFF_SECTIONS = ["show_band", "show_demand", "show_rate", "show_demo"];
 
 const TARIFF_SCHEMA = [
-  sectionGrid(TARIFF_SECTIONS),
+  sectionGrid(TARIFF_SECTIONS.map((key) => [key])),
   {
     name: "",
     type: "grid",
@@ -471,15 +482,29 @@ const TARIFF_SCHEMA = [
   },
 ];
 
-const TARIFF_KEYS = TARIFF_SECTIONS.map((section) => section[0]);
+const TARIFF_KEYS = TARIFF_SECTIONS;
 
 class EmhassTariffCardEditor extends CardEditor {
   get labels() {
-    return TARIFF_LABELS;
+    const hass = this._hass;
+    return {
+      show_band: t(hass, "tariff.label.show_band"),
+      show_demand: t(hass, "tariff.label.show_demand"),
+      show_rate: t(hass, "tariff.label.show_rate"),
+      show_demo: t(hass, "tariff.label.show_demo"),
+      headroom_warn_pct: t(hass, "tariff.label.headroom_warn_pct"),
+    };
   }
 
   get helpers() {
-    return TARIFF_HELPERS;
+    const hass = this._hass;
+    return {
+      show_band: t(hass, "tariff.helper.show_band"),
+      show_demand: t(hass, "tariff.helper.show_demand"),
+      show_rate: t(hass, "tariff.helper.show_rate"),
+      show_demo: t(hass, "tariff.helper.show_demo"),
+      headroom_warn_pct: t(hass, "tariff.helper.headroom_warn_pct"),
+    };
   }
 
   schema() {

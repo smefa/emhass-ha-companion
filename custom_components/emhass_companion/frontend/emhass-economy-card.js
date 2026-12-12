@@ -22,6 +22,7 @@ import {
   stateOf,
   statTile,
   svg,
+  t,
   tag,
   valueBox,
 } from "./emhass-core.js?v=__VERSION__";
@@ -89,7 +90,7 @@ function economyView(hass, hub) {
 
 /* --------------------------------------------------------- savings breakdown */
 
-function renderBreakdown(ui, breakdown) {
+function renderBreakdown(ui, breakdown, hass) {
   if (!ui.breakdown) return;
   // Raw, unclamped figures for anything the user reads as text -- a
   // component that lost money must say so, not disappear into "0.00" and
@@ -109,12 +110,16 @@ function renderBreakdown(ui, breakdown) {
   ui.breakdown.classList.toggle("empty-bar", barTotal <= 0);
 
   const unit = breakdown.unit ? ` ${breakdown.unit}` : "";
-  const solarText = `Solar ${solarRaw.toFixed(2)}${unit}`;
-  const batteryText = `Battery ${batteryRaw.toFixed(2)}${unit}`;
+  const solarText = t(hass, "economy.breakdown.solar", { amount: `${solarRaw.toFixed(2)}${unit}` });
+  const batteryText = t(hass, "economy.breakdown.battery", { amount: `${batteryRaw.toFixed(2)}${unit}` });
   ui.legendSolar.textContent = solarText;
   ui.legendBattery.textContent = batteryText;
-  const solarTitle = `${solarText} -- ${rawTotal > 0 ? (solarRaw / rawTotal * 100).toFixed(0) + "% of today's savings" : "today's savings are negative"}`;
-  const batteryTitle = `${batteryText} -- ${rawTotal > 0 ? (batteryRaw / rawTotal * 100).toFixed(0) + "% of today's savings" : "today's savings are negative"}`;
+  const shareTitle = (text, raw) =>
+    rawTotal > 0
+      ? t(hass, "economy.breakdown.share", { label: text, percent: ((raw / rawTotal) * 100).toFixed(0) })
+      : t(hass, "economy.breakdown.negative", { label: text });
+  const solarTitle = shareTitle(solarText, solarRaw);
+  const batteryTitle = shareTitle(batteryText, batteryRaw);
   ui.segSolar.title = solarTitle;
   ui.legendSolar.title = solarTitle;
   ui.segBattery.title = batteryTitle;
@@ -256,8 +261,8 @@ function hourlyBars(costPoints, savingsPoints, hass, unit) {
       fill: point.cost === 0 ? "var(--emh-dim)" : point.cost > 0 ? "var(--emh-bad)" : "var(--emh-earn)",
       "fill-opacity": 0.95,
     }, root);
-    // Balance is the negated cost, the same sign as the "Balance today" tile.
-    addTip(root, cx - barW - 1, barW, height, `${span}: balance ${moneyText(-point.cost, unitText)}`);
+    // Balance is the negated cost, the same sign as the balance tile.
+    addTip(root, cx - barW - 1, barW, height, t(hass, "economy.tip.hour_balance", { span, value: moneyText(-point.cost, unitText) }));
 
     const saveH = Math.abs(point.savings) * scale;
     svg("rect", {
@@ -269,7 +274,7 @@ function hourlyBars(costPoints, savingsPoints, hass, unit) {
       fill: point.savings === 0 ? "var(--emh-dim)" : point.savings > 0 ? "var(--emh-save)" : "var(--emh-bad)",
       "fill-opacity": 0.95,
     }, root);
-    addTip(root, cx + 1, barW, height, `${span}: savings ${moneyText(point.savings, unitText)}`);
+    addTip(root, cx + 1, barW, height, t(hass, "economy.tip.hour_savings", { span, value: moneyText(point.savings, unitText) }));
   }
 
   const now = Date.now();
@@ -392,8 +397,8 @@ function monthlyBars(costPoints, savingsPoints, hass, unit) {
       x: cx + 1, y: height - savingsH, width: barW, height: Math.max(savingsH, 1),
       rx: 2, fill: "var(--emh-save)", "fill-opacity": 0.95,
     }, root);
-    addTip(root, cx - barW - 1, barW, height, `${monthLabel} balance: ${moneyText(-cost, unitText)}`);
-    addTip(root, cx + 1, barW, height, `${monthLabel} savings: ${moneyText(savings, unitText)}`);
+    addTip(root, cx - barW - 1, barW, height, t(hass, "economy.tip.month_balance", { month: monthLabel, value: moneyText(-cost, unitText) }));
+    addTip(root, cx + 1, barW, height, t(hass, "economy.tip.month_savings", { month: monthLabel, value: moneyText(savings, unitText) }));
     // The last month is always named. Drop the tick beside it, or "Nov" and
     // "Dec" land on neighbouring slots and overlap at this size.
     const last = i === months.length - 1;
@@ -453,28 +458,22 @@ class EmhassEconomyCard extends LiveCard {
 
     if (layout.tiles) {
       const stats = tag("div", "stats", pad);
-      ui.costTile = statTile(stats, "Balance today");
+      ui.costTile = statTile(stats, "");
       ui.costTile.classList.add("tap");
-      ui.costTile.title =
-        "What buying and selling grid electricity has actually netted out to today -- positive is a net gain, negative a net cost.";
       ui.costTile.addEventListener("click", () => moreInfo(this, ui.costEntity));
-      ui.savingsTile = statTile(stats, "Savings today");
+      ui.savingsTile = statTile(stats, "");
       ui.savingsTile.classList.add("tap", "savings");
-      ui.savingsTile.title = "Today's cost against a home with no solar and no battery.";
       ui.savingsTile.addEventListener("click", () => moreInfo(this, ui.savingsEntity));
-      ui.solarTile = statTile(stats, "Solar savings");
+      ui.solarTile = statTile(stats, "");
       ui.solarTile.classList.add("tap", "solar");
-      ui.solarTile.title = "The share of today's savings attributable to solar production.";
       ui.solarTile.addEventListener("click", () => moreInfo(this, ui.solarEntity));
-      ui.batteryTile = statTile(stats, "Battery savings");
+      ui.batteryTile = statTile(stats, "");
       ui.batteryTile.classList.add("tap", "battery");
-      ui.batteryTile.title =
-        "Arbitrage and solar shifted into the evening by the battery -- the two aren't separable, so both are folded in here.";
       ui.batteryTile.addEventListener("click", () => moreInfo(this, ui.batteryEntity));
     }
 
     if (layout.breakdown) {
-      tag("div", "section", pad, "Where today's savings came from");
+      ui.breakdownTitle = tag("div", "section", pad);
       ui.breakdown = tag("div", "hbar", pad);
       ui.segSolar = tag("div", "seg solar", ui.breakdown);
       ui.segBattery = tag("div", "seg battery", ui.breakdown);
@@ -484,80 +483,99 @@ class EmhassEconomyCard extends LiveCard {
     }
 
     if (layout.batteryDetail) {
-      tag("div", "section", pad, "Battery detail");
+      ui.batteryDetailTitle = tag("div", "section", pad);
       const stats = tag("div", "stats", pad);
-      ui.chargeBox = valueBox(stats, "Avg charge price", "Average price paid per kWh while charging the battery today.");
-      ui.dischargeBox = valueBox(
-        stats,
-        "Avg discharge price",
-        "Average price the battery's discharged energy was worth today.",
-      );
-      ui.lossBox = valueBox(
-        stats,
-        "Round-trip loss",
-        "Energy lost to charge/discharge inefficiency today -- charged minus discharged.",
-      );
-      ui.selfSuffBox = valueBox(
-        stats,
-        "Self-sufficiency",
-        "Share of today's house load met without importing from the grid.",
-      );
+      ui.chargeBox = valueBox(stats, "");
+      ui.dischargeBox = valueBox(stats, "");
+      ui.lossBox = valueBox(stats, "");
+      ui.selfSuffBox = valueBox(stats, "");
     }
 
     if (layout.checking) {
-      tag("div", "section", pad, "Checking the numbers");
+      ui.checkingTitle = tag("div", "section", pad);
       const stats = tag("div", "stats", pad);
-      ui.unpricedBox = valueBox(
-        stats,
-        "Unpriced",
-        "Energy that flowed today while no price was known for it -- the day's totals are understated by this much.",
-      );
+      ui.unpricedBox = valueBox(stats, "");
       ui.unpricedBox.classList.add("tap");
       ui.unpricedBox.addEventListener("click", () => moreInfo(this, ui.checkingEntity));
-      ui.residualBox = valueBox(
-        stats,
-        "Balance residual",
-        "Non-zero only when a measured house-load sensor disagrees with the energy balance the other meters imply.",
-      );
+      ui.residualBox = valueBox(stats, "");
       ui.residualBox.classList.add("tap");
       ui.residualBox.addEventListener("click", () => moreInfo(this, ui.checkingEntity));
-      tag("div", "hint", pad, "The sources attribute on Savings today has the per-meter breakdown behind these.");
+      ui.checkingHint = tag("div", "hint", pad);
     }
 
     if (layout.forecast) {
-      tag("div", "section", pad, "Next 24h");
+      ui.forecastTitle = tag("div", "section", pad);
       const stats = tag("div", "stats", pad);
-      ui.forecastCostTile = statTile(stats, "Forecast balance");
+      ui.forecastCostTile = statTile(stats, "");
       ui.forecastCostTile.classList.add("tap");
-      ui.forecastCostTile.title =
-        "What the plan expects buying and selling grid electricity to net out to -- positive is a net gain, negative a net cost.";
       ui.forecastCostTile.addEventListener("click", () => moreInfo(this, ui.forecastCostEntity));
-      ui.forecastSavingsTile = statTile(stats, "Forecast savings");
+      ui.forecastSavingsTile = statTile(stats, "");
       ui.forecastSavingsTile.classList.add("tap");
-      ui.forecastSavingsTile.title =
-        "Expected savings over the plan's next 24 hours, against a no-solar-no-battery baseline.";
       ui.forecastSavingsTile.addEventListener("click", () => moreInfo(this, ui.forecastSavingsEntity));
       ui.hourlyWrap = tag("div", "chart-wrap", pad);
-      ui.hourlyWrap.title =
-        "Planned grid balance and savings by hour. Left bar is balance (below costs, above earns); right bar is what that hour saves against a no-solar-no-battery house.";
       ui.hourlyLegend = tag("div", "legend", pad);
-      ui.hourlyLegendCost = tag("span", "chip balance", ui.hourlyLegend, "Balance");
-      ui.hourlyLegendSavings = tag("span", "chip savings", ui.hourlyLegend, "Savings");
-      ui.hourlyLegendCost.title = "Net grid spend that hour -- below the line costs money, above it earns.";
-      ui.hourlyLegendSavings.title =
-        "What that hour saves against buying every kWh from the grid with no solar and no battery.";
+      ui.hourlyLegendCost = tag("span", "chip balance", ui.hourlyLegend);
+      ui.hourlyLegendSavings = tag("span", "chip savings", ui.hourlyLegend);
     }
 
     if (layout.trend) {
-      tag("div", "section", pad, "Monthly balance vs. savings");
+      ui.trendTitle = tag("div", "section", pad);
       ui.trendWrap = tag("div", "chart-wrap", pad);
-      ui.trendWrap.title = "Balance and savings from Home Assistant's own long-term statistics, month by month.";
-      ui.trendHint = tag(
-        "div",
-        "hint",
-        pad,
-        "Not enough history yet -- this fills in once a full month has passed.",
-      );
+      ui.trendHint = tag("div", "hint", pad);
+    }
+  }
+
+  /** Every fixed string on the card, applied on each update so a language change shows. */
+  _labels(hass) {
+    const ui = this._ui;
+    const layout = this._layout;
+    const key = (box) => box.querySelector(".k");
+    if (layout.tiles) {
+      ui.costTile.setKey(t(hass, "economy.tiles.balance"));
+      ui.costTile.title = t(hass, "economy.tiles.balance_help");
+      ui.savingsTile.setKey(t(hass, "economy.tiles.savings"));
+      ui.savingsTile.title = t(hass, "economy.tiles.savings_help");
+      ui.solarTile.setKey(t(hass, "economy.tiles.solar"));
+      ui.solarTile.title = t(hass, "economy.tiles.solar_help");
+      ui.batteryTile.setKey(t(hass, "economy.tiles.battery"));
+      ui.batteryTile.title = t(hass, "economy.tiles.battery_help");
+    }
+    if (layout.breakdown) ui.breakdownTitle.textContent = t(hass, "economy.breakdown.title");
+    if (layout.batteryDetail) {
+      ui.batteryDetailTitle.textContent = t(hass, "economy.battery.title");
+      key(ui.chargeBox).textContent = t(hass, "economy.battery.charge_price");
+      ui.chargeBox.title = t(hass, "economy.battery.charge_price_help");
+      key(ui.dischargeBox).textContent = t(hass, "economy.battery.discharge_price");
+      ui.dischargeBox.title = t(hass, "economy.battery.discharge_price_help");
+      key(ui.lossBox).textContent = t(hass, "economy.battery.loss");
+      ui.lossBox.title = t(hass, "economy.battery.loss_help");
+      key(ui.selfSuffBox).textContent = t(hass, "economy.battery.self_sufficiency");
+      ui.selfSuffBox.title = t(hass, "economy.battery.self_sufficiency_help");
+    }
+    if (layout.checking) {
+      ui.checkingTitle.textContent = t(hass, "economy.checking.title");
+      key(ui.unpricedBox).textContent = t(hass, "economy.checking.unpriced");
+      ui.unpricedBox.title = t(hass, "economy.checking.unpriced_help");
+      key(ui.residualBox).textContent = t(hass, "economy.checking.residual");
+      ui.residualBox.title = t(hass, "economy.checking.residual_help");
+      ui.checkingHint.textContent = t(hass, "economy.checking.hint");
+    }
+    if (layout.forecast) {
+      ui.forecastTitle.textContent = t(hass, "economy.forecast.title");
+      ui.forecastCostTile.setKey(t(hass, "economy.forecast.balance"));
+      ui.forecastCostTile.title = t(hass, "economy.forecast.balance_help");
+      ui.forecastSavingsTile.setKey(t(hass, "economy.forecast.savings"));
+      ui.forecastSavingsTile.title = t(hass, "economy.forecast.savings_help");
+      ui.hourlyWrap.title = t(hass, "economy.forecast.chart_help");
+      ui.hourlyLegendCost.textContent = t(hass, "economy.forecast.legend_balance");
+      ui.hourlyLegendCost.title = t(hass, "economy.forecast.legend_balance_help");
+      ui.hourlyLegendSavings.textContent = t(hass, "economy.forecast.legend_savings");
+      ui.hourlyLegendSavings.title = t(hass, "economy.forecast.legend_savings_help");
+    }
+    if (layout.trend) {
+      ui.trendTitle.textContent = t(hass, "economy.trend.title");
+      ui.trendWrap.title = t(hass, "economy.trend.chart_help");
+      ui.trendHint.textContent = t(hass, "economy.trend.hint");
     }
   }
 
@@ -566,6 +584,7 @@ class EmhassEconomyCard extends LiveCard {
     const layout = this._layout;
     const hub = findHub(hass);
     const view = economyView(hass, hub);
+    this._labels(hass);
 
     if (layout.tiles) {
       ui.costEntity = view.entities.cost;
@@ -581,7 +600,7 @@ class EmhassEconomyCard extends LiveCard {
       ui.batteryTile.set(formatMoney(view.tiles.battery));
     }
 
-    if (layout.breakdown) renderBreakdown(ui, view.breakdown);
+    if (layout.breakdown) renderBreakdown(ui, view.breakdown, hass);
 
     if (layout.batteryDetail) {
       const detail = view.batteryDetail;
@@ -696,20 +715,13 @@ EmhassEconomyCard.css = `
 /* ---------------------------------------------------- economy visual editor */
 
 const ECONOMY_SECTIONS = [
-  ["show_tiles", "Today tiles", "Balance, savings, solar savings and battery savings for today"],
-  ["show_breakdown", "Savings breakdown", "Solar vs. battery share of today's savings"],
-  ["show_battery_detail", "Battery detail", "Average charge/discharge price, round-trip loss and self-sufficiency"],
-  ["show_checking", "Checking the numbers", "Unpriced energy and balance residual, for auditing the day's total"],
-  ["show_forecast", "Next 24h forecast", "Forecast balance and savings, and the planned balance and savings hour by hour"],
-  ["show_trend", "Monthly trend", "Balance vs. savings, month by month, over the last year"],
+  ["show_tiles"],
+  ["show_breakdown"],
+  ["show_battery_detail"],
+  ["show_checking"],
+  ["show_forecast"],
+  ["show_trend"],
 ];
-
-const ECONOMY_LABELS = {};
-const ECONOMY_HELPERS = {};
-for (const section of ECONOMY_SECTIONS) {
-  ECONOMY_LABELS[section[0]] = section[1];
-  ECONOMY_HELPERS[section[0]] = section[2];
-}
 
 const ECONOMY_SCHEMA = [sectionGrid(ECONOMY_SECTIONS)];
 const ECONOMY_KEYS = ECONOMY_SECTIONS.map((section) => section[0]);
@@ -726,11 +738,27 @@ function showsEconomySection(config, key) {
 
 class EmhassEconomyCardEditor extends CardEditor {
   get labels() {
-    return ECONOMY_LABELS;
+    const hass = this._hass;
+    return {
+      show_tiles: t(hass, "economy.editor.show_tiles"),
+      show_breakdown: t(hass, "economy.editor.show_breakdown"),
+      show_battery_detail: t(hass, "economy.editor.show_battery_detail"),
+      show_checking: t(hass, "economy.editor.show_checking"),
+      show_forecast: t(hass, "economy.editor.show_forecast"),
+      show_trend: t(hass, "economy.editor.show_trend"),
+    };
   }
 
   get helpers() {
-    return ECONOMY_HELPERS;
+    const hass = this._hass;
+    return {
+      show_tiles: t(hass, "economy.editor.show_tiles_help"),
+      show_breakdown: t(hass, "economy.editor.show_breakdown_help"),
+      show_battery_detail: t(hass, "economy.editor.show_battery_detail_help"),
+      show_checking: t(hass, "economy.editor.show_checking_help"),
+      show_forecast: t(hass, "economy.editor.show_forecast_help"),
+      show_trend: t(hass, "economy.editor.show_trend_help"),
+    };
   }
 
   schema() {
