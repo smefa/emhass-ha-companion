@@ -520,6 +520,10 @@ def test_an_hourly_price_is_extended_onto_the_payloads_own_grid():
 
     assert len(result.warnings) == 1
     assert "filled in by repeating the previous day" in result.warnings[0]
+    projected = result.projected_periods["load_cost_forecast"]
+    assert 0 < projected < 48
+    assert f"({projected} of 48 periods projected, from " in result.warnings[0]
+    assert "prod_price_forecast" not in result.projected_periods
     assert not any("short of the" in warning for warning in result.warnings)
 
 
