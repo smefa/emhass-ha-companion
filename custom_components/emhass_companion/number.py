@@ -32,7 +32,12 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_NOMINAL_POWER_EDITED_AT, DOMAIN, ISSUE_THERMAL_UNREACHABLE
+from .const import (
+    ATTR_LAST_RUN_END,
+    CONF_NOMINAL_POWER_EDITED_AT,
+    DOMAIN,
+    ISSUE_THERMAL_UNREACHABLE,
+)
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime
 from .entity import EmhassEntity, EmhassLoadEntity
@@ -75,6 +80,10 @@ def _set_minimum_power(load: DeferrableRuntime, value: float) -> None:
 
 def _set_run_within(load: DeferrableRuntime, value: float) -> None:
     load.run_within_hours = value
+
+
+def _set_minimum_hours_between_runs(load: DeferrableRuntime, value: float) -> None:
+    load.minimum_hours_between_runs = value
 
 
 def _set_operating_hours(load: DeferrableRuntime, value: float) -> None:
@@ -230,6 +239,22 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         # provides one. On a daily load "within 4 h" of a fixed opening is just
         # a narrower window, which Latest finish already says.
         available_fn=lambda load: load.on_demand,
+        applies_fn=_is_standard,
+    ),
+    LoadNumberDescription(
+        key="minimum_hours_between_runs",
+        translation_key="minimum_hours_between_runs",
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        native_min_value=0,
+        native_max_value=2160,
+        native_step=1,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        get_fn=lambda load: load.minimum_hours_between_runs,
+        set_fn=_set_minimum_hours_between_runs,
+        # A surplus load runs whenever the sun allows; it has no daily demand to
+        # space out.
+        available_fn=lambda load: not load.on_surplus,
         applies_fn=_is_standard,
     ),
     LoadNumberDescription(
@@ -687,6 +712,21 @@ class LoadNumber(EmhassLoadEntity, RestoreNumber):
             )
         ):
             self.entity_description.set_fn(self.load, last.native_value)
+        if self.entity_description.key == "minimum_hours_between_runs" and (
+            last_state := await self.async_get_last_state()
+        ):
+            raw = last_state.attributes.get(ATTR_LAST_RUN_END)
+            if raw and (parsed := dt_util.parse_datetime(str(raw))):
+                self.load.confirm_run(parsed)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None] | None:
+        # Carried here so the delay clock survives a restart; no daily load has
+        # a Requested switch to hold it.
+        if self.entity_description.key != "minimum_hours_between_runs":
+            return None
+        end = self.load.last_run_end
+        return {ATTR_LAST_RUN_END: end.isoformat() if end else None}
 
     async def _power_edited_since_last_state(self) -> bool:
         """Whether reconfigure changed Power after this entity's last state.

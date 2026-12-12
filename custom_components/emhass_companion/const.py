@@ -739,6 +739,7 @@ ATTR_IDLE_SINCE: Final = "idle_since"
 # is a question asked precisely when the switch is already off.
 ATTR_COMPLETION_REASON: Final = "last_completion_reason"
 ATTR_COMPLETION_AT: Final = "last_completion_at"
+ATTR_LAST_RUN_END: Final = "last_run_end"
 
 # Battery lockout (planning/battery_lockaout_plan.md). Read straight off the
 # runtime -- the priced series itself needs the run's own buy price, which an
@@ -763,6 +764,8 @@ COMPLETION_COMPLETED: Final = "completed"
 COMPLETION_CUT_SHORT: Final = "cut_short"
 COMPLETION_NEVER_STARTED: Final = "never_started"
 COMPLETION_CANCELLED: Final = "cancelled"
+# The endings that prove the appliance ran; they start the minimum-hours delay.
+CONFIRMED_RUN_REASONS: Final = (COMPLETION_FINISHED_EARLY, COMPLETION_COMPLETED, COMPLETION_CUT_SHORT)
 
 # What counts as "the appliance is off" for completion, and for how long.
 #

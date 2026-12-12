@@ -2152,7 +2152,7 @@ def test_a_window_too_narrow_for_the_run_names_the_load():
     """EMHASS reports an over-tight window as an infeasible *problem*, with no
     hint which load caused it -- and one load fails the whole optimisation."""
     window = _window(earliest=time(22, 0), latest=time(23, 0), operating_steps=4)
-    assert any("infeasible" in warning for warning in window.warnings)
+    assert window.too_narrow
     assert any("Dishwasher" in warning for warning in window.warnings)
 
 
@@ -2193,6 +2193,32 @@ def test_payload_warnings_name_the_load_whose_window_is_too_tight():
     ]
     result = build_payload(_inputs(now=now, loads=loads))
     assert any("Dishwasher" in warning for warning in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_an_occurrence_that_no_longer_fits_is_skipped_and_tomorrows_kept():
+    """Sending a known-impossible requirement makes EMHASS reject the whole
+    plan, battery and other loads included. Only today's occurrence is skipped:
+    the window and runtime are not changed, and tomorrow's row is untouched."""
+    now = _local(2026, 7, 28, 13, 20)
+    loads = [
+        DeferrableLoad(
+            subentry_id="cooking",
+            name="Cooking",
+            nominal_power_w=3000,
+            operating_hours=1,
+            earliest_start=time(12, 0),
+            latest_end=time(14, 0),
+            repeats_daily=True,
+        ),
+    ]
+    result = build_payload(_inputs(now=now, loads=loads, horizon_steps=DAY_STEPS * 2))
+    payload = result.payload
+    assert payload["operating_hours_of_each_deferrable_load"][0] == 0
+    assert any(w.startswith("Cooking: needs") and "skipped" in w for w in result.warnings)
+    assert payload["operating_hours_of_each_deferrable_load"][1:] == [1.0] * (
+        len(payload["operating_hours_of_each_deferrable_load"]) - 1
+    )
 
 
 @pytest.mark.usefixtures("stockholm_timezone")
@@ -2258,14 +2284,12 @@ def test_completed_timesteps_shrink_the_window_not_just_the_energy():
 
 @pytest.mark.usefixtures("stockholm_timezone")
 def test_a_standing_window_too_narrow_is_reported_not_overridden():
-    """Unlike a deadline, a too-narrow window is a configuration error.
-
-    Widening it here would breach the user's quiet hours every night without
-    them ever finding out why, so it is named and left alone.
-    """
+    """Unlike a deadline, a hard window is never widened: it is flagged so the
+    caller can skip the occurrence rather than breach the user's quiet hours."""
     window = _window(earliest=time(22, 0), latest=time(23, 0), operating_steps=4)
     assert window.end_index - window.start_index == 2  # left as configured
-    assert any("infeasible" in warning for warning in window.warnings)
+    assert window.too_narrow
+    assert any("needs 4 steps; only 2 remain before 23:00" in w for w in window.warnings)
 
 
 # --- thermal loads -----------------------------------------------------------

@@ -1329,6 +1329,9 @@
       "max_startups": {
         "name": "08. Högsta antal starter per plan"
       },
+      "minimum_hours_between_runs": {
+        "name": "22. Minsta antal timmar mellan körningar"
+      },
       "run_within": {
         "name": "07. Kör inom"
       },

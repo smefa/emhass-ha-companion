@@ -1329,6 +1329,9 @@
       "max_startups": {
         "name": "08. Nombre maximal de démarrages par plan"
       },
+      "minimum_hours_between_runs": {
+        "name": "22. Heures minimales entre deux exécutions"
+      },
       "run_within": {
         "name": "07. Exécuter dans un délai de"
       },

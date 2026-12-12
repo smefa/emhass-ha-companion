@@ -122,6 +122,9 @@ Every field the load's device page can show, in the order it appears:
   to discourage it from starting and stopping repeatedly.
 - **10. Recurrence** — *Every day* / *On demand* / *On spare solar*. Same
   choice as *Runs* above — change it here any time.
+- **22. Minimum hours between runs** — keep the load out of the plan until this
+  many hours after its last confirmed run ended (e.g. 72 for a washing machine
+  that only needs running every third day). 0 turns it off.
 - **11. Must run in one unbroken block** — forces a single continuous run
   instead of splitting across several.
 - **12. Runs at full power only** — on: strictly on/off at full power. Off:

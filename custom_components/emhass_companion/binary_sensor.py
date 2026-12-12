@@ -291,6 +291,8 @@ class LoadShouldRunBinarySensor(EmhassLoadEntity, BinarySensorEntity):
             return "disabled"
         if not self.load.participates:
             return "not requested"
+        if self.load.in_recurrence_delay(dt_util.utcnow()):
+            return "waiting between runs"
         data = self.coordinator.data
         if not data or data.plan is None:
             return "no plan yet"
