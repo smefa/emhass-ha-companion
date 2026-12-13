@@ -106,6 +106,32 @@ They are drawn as inline SVG with no charting library and no build step, and
 they use Home Assistant's energy-dashboard CSS variables, so they follow your
 theme in both light and dark mode.
 
+## Batteries and inverters card
+
+**`custom:emhass-fleet-card`** — status and plan graphs for a site with two or
+more batteries or inverters. The other cards show the batteries as one
+combined battery; this one opens it up: each battery's level, planned power,
+energy charged and discharged today and whether its plan is sent to the
+battery, each inverter's planned output, and one chart line per battery. It
+shows a short notice on a single-battery site. The dashboard strategy adds it
+as a **Batteries** view when it finds per-battery entities.
+
+```yaml
+type: custom:emhass-fleet-card
+```
+
+| Option | Default | Does |
+| --- | --- | --- |
+| `title` | `Batteries and inverters` | the card heading |
+| `show_summary` | `true` | combined battery power, charge level and inverter output |
+| `show_batteries` | `true` | one row per battery |
+| `show_inverters` | `true` | one row per inverter |
+| `show_soc_chart` | `true` | planned charge level of every battery |
+| `show_power_chart` | `true` | planned charge and discharge of every battery |
+| `show_inverter_chart` | `false` | planned AC output of every inverter |
+| `show_warnings` | `true` | batteries working against each other, and other plan warnings |
+| `order` | all sections | list of the `show_*` keys above, in the order the sections appear; the editor lets you drag to reorder |
+
 ## Battery reserve card
 
 **`custom:emhass-reserve-card`** — schedule a temporary minimum battery SoC

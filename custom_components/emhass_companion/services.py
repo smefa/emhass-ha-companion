@@ -300,12 +300,12 @@ def async_register_services(hass: HomeAssistant) -> None:
 
     async def _set_battery_reserve(call: ServiceCall) -> None:
         coordinator = _coordinator(hass)
-        battery = coordinator.config.battery
-        if not battery.enabled:
+        basis = coordinator.reserve_basis()
+        if basis is None:
             raise ServiceValidationError("No battery is configured")
         target_soc = float(call.data["target_soc"])
-        soc_min_pct = round(battery.soc_min * 100.0, 1)
-        soc_max_pct = round(battery.soc_max * 100.0, 1)
+        soc_min_pct = round(basis.soc_min * 100.0, 1)
+        soc_max_pct = round(basis.soc_max * 100.0, 1)
         if not soc_min_pct < target_soc <= soc_max_pct:
             raise ServiceValidationError(
                 f"target_soc ({target_soc:g}%) must be above the configured battery "
@@ -315,7 +315,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         raw_start = call.data.get("start_time") or now
         end_time = call.data["end_time"]
         step = timedelta(minutes=coordinator.config.time_step_minutes)
-        current_soc = coordinator.current_battery_soc()
+        current_soc = basis.current_soc
         start_time = battery_reserve.lead_in_start_time(
             raw_start,
             end_time,
@@ -323,12 +323,8 @@ def async_register_services(hass: HomeAssistant) -> None:
             row_zero=row_zero_start(now, step, coordinator.row_zero_mode),
             current_soc=current_soc,
             target_soc_pct=target_soc,
-            hours_to_charge=(
-                battery.hours_to_charge(current_soc, target_soc / 100.0)
-                if current_soc is not None
-                else 0.0
-            ),
-            charge_efficiency=battery.charge_efficiency,
+            hours_to_charge=basis.hours_to_charge(target_soc / 100.0),
+            charge_efficiency=basis.charge_efficiency,
         )
         if start_time != battery_reserve._ensure_utc(raw_start):
             _LOGGER.info(

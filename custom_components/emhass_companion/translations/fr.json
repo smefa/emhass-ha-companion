@@ -50,7 +50,7 @@
       },
       "buy_price": {
         "title": "Prix d'achat",
-        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
+        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Le prix inclut-il tout ?",
           "buy_multiplier": "Facteur de TVA",
@@ -71,7 +71,7 @@
       },
       "sell_price": {
         "title": "Prix de vente",
-        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
+        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Est-ce le prix que vous recevez ?",
           "sell_multiplier": "Facteur",
@@ -247,10 +247,12 @@
         "data": {
           "hybrid_inverter": "Onduleur partagé (hybride)",
           "inverter_ac_output_max_w": "Sortie AC maximale (décharge/export)",
-          "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)"
+          "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)",
+          "inverter_phase": "Phase du fusible"
         },
         "data_description": {
-          "hybrid_inverter": "Activé si le PV et la batterie partagent la limite de puissance côté AC d'un même onduleur, ce qui est le cas de la plupart des systèmes de batterie domestique. Désactivé s'il s'agit de deux onduleurs indépendants, chacun avec sa propre limite."
+          "hybrid_inverter": "Activé si le PV et la batterie partagent la limite de puissance côté AC d'un même onduleur, ce qui est le cas de la plupart des systèmes de batterie domestique. Désactivé s'il s'agit de deux onduleurs indépendants, chacun avec sa propre limite.",
+          "inverter_phase": "La phase du fusible principal sur laquelle cet onduleur est raccordé (toutes = triphasé, réparti à parts égales). Laissé vide, le garde-phase rend cette batterie à la logique propre de l'onduleur."
         },
         "sections": {
           "advanced": {
@@ -336,7 +338,12 @@
           "power_number": "Puissance de charge/décharge",
           "feed_in_limitation_select": "Limitation d'injection",
           "feed_in_limitation_number": "Puissance de limitation d'injection",
-          "ems_mode_select": "Mode EMS"
+          "ems_mode_select": "Mode EMS",
+          "priority_select": "Mode de priorité",
+          "charge_rate_number": "Taux de puissance de charge",
+          "discharge_rate_number": "Taux de puissance de décharge",
+          "period_enable_select": "Activation de la période Batterie d'abord",
+          "ac_charge_select": "Activation de la charge AC"
         },
         "sections": {
           "advanced": {
@@ -378,7 +385,17 @@
               "feed_in_limitation_disable": "Limitation d'injection : nom de l'option désactiver",
               "ems_mode_self_consume": "Mode EMS : nom de l'option autoconsommation",
               "ems_mode_forced": "Mode EMS : nom de l'option forcé",
-              "direction_stop": "Sens : nom de l'option arrêt"
+              "direction_stop": "Sens : nom de l'option arrêt",
+              "load_first_option": "Charge d'abord : nom de l'option",
+              "battery_first_option": "Batterie d'abord : nom de l'option",
+              "grid_first_option": "Réseau d'abord : nom de l'option",
+              "period_enabled_option": "Période activée : nom de l'option",
+              "period_disabled_option": "Période désactivée : nom de l'option",
+              "leave_priority_on_restore": "Laisser le mode de l'onduleur à la restauration",
+              "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
+              "deadband_w": "Zone morte (W)",
+              "round_to": "Pas du taux (%)",
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
             }
           }
         }
@@ -478,6 +495,7 @@
           "pv": "Prévision solaire",
           "battery": "Batterie",
           "inverter_settings": "Onduleur",
+          "primary_inverter": "Onduleur principal",
           "grid": "Réseau et planification",
           "tariff": "Prix d'achat et de vente",
           "inverter": "Profil d'onduleur",
@@ -487,6 +505,10 @@
           "compatibility": "Noms d'entités EMHASS",
           "advanced": "Paramètres avancés"
         }
+      },
+      "primary_inverter": {
+        "title": "Onduleur principal",
+        "description": "La batterie, les limites de l'onduleur et le profil d'onduleur se règlent désormais sur la ligne **{name}** de la page de l'intégration, sous Onduleur principal. Ouvrez-la et choisissez Configurer."
       },
       "load": {
         "title": "Consommation de la maison",
@@ -632,10 +654,12 @@
         "data": {
           "hybrid_inverter": "Onduleur partagé (hybride)",
           "inverter_ac_output_max_w": "Sortie AC maximale (décharge/export)",
-          "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)"
+          "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)",
+          "inverter_phase": "Phase du fusible"
         },
         "data_description": {
-          "hybrid_inverter": "Activé si le PV et la batterie partagent la limite de puissance côté AC d'un même onduleur, ce qui est le cas de la plupart des systèmes de batterie domestique. Désactivé s'il s'agit de deux onduleurs indépendants, chacun avec sa propre limite."
+          "hybrid_inverter": "Activé si le PV et la batterie partagent la limite de puissance côté AC d'un même onduleur, ce qui est le cas de la plupart des systèmes de batterie domestique. Désactivé s'il s'agit de deux onduleurs indépendants, chacun avec sa propre limite.",
+          "inverter_phase": "La phase du fusible principal sur laquelle cet onduleur est raccordé (toutes = triphasé, réparti à parts égales). Laissé vide, le garde-phase rend cette batterie à la logique propre de l'onduleur."
         },
         "sections": {
           "advanced": {
@@ -719,7 +743,7 @@
       },
       "buy_price": {
         "title": "Prix d'achat",
-        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
+        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({docs_url}#template-examples).",
         "data": {
           "buy_mode": "Le prix inclut-il tout ?",
           "buy_multiplier": "Facteur de TVA",
@@ -740,7 +764,7 @@
       },
       "sell_price": {
         "title": "Prix de vente",
-        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
+        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({docs_url}#template-examples).",
         "data": {
           "sell_mode": "Est-ce le prix que vous recevez ?",
           "sell_multiplier": "Facteur",
@@ -842,7 +866,12 @@
           "power_number": "Puissance de charge/décharge",
           "feed_in_limitation_select": "Limitation d'injection",
           "feed_in_limitation_number": "Puissance de limitation d'injection",
-          "ems_mode_select": "Mode EMS"
+          "ems_mode_select": "Mode EMS",
+          "priority_select": "Mode de priorité",
+          "charge_rate_number": "Taux de puissance de charge",
+          "discharge_rate_number": "Taux de puissance de décharge",
+          "period_enable_select": "Activation de la période Batterie d'abord",
+          "ac_charge_select": "Activation de la charge AC"
         },
         "sections": {
           "advanced": {
@@ -884,7 +913,17 @@
               "feed_in_limitation_disable": "Limitation d'injection : nom de l'option désactiver",
               "ems_mode_self_consume": "Mode EMS : nom de l'option autoconsommation",
               "ems_mode_forced": "Mode EMS : nom de l'option forcé",
-              "direction_stop": "Sens : nom de l'option arrêt"
+              "direction_stop": "Sens : nom de l'option arrêt",
+              "load_first_option": "Charge d'abord : nom de l'option",
+              "battery_first_option": "Batterie d'abord : nom de l'option",
+              "grid_first_option": "Réseau d'abord : nom de l'option",
+              "period_enabled_option": "Période activée : nom de l'option",
+              "period_disabled_option": "Période désactivée : nom de l'option",
+              "leave_priority_on_restore": "Laisser le mode de l'onduleur à la restauration",
+              "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
+              "deadband_w": "Zone morte (W)",
+              "round_to": "Pas du taux (%)",
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
             }
           }
         }
@@ -1016,11 +1055,13 @@
         "description": "Limites du solveur de l'optimiseur, envoyées à chaque exécution et remplaçant ce qui est enregistré dans EMHASS. Les valeurs par défaut conviennent à la plupart des installations ; augmentez la limite de temps si des exécutions se terminent parfois sans plan réalisable.",
         "data": {
           "lp_solver_timeout": "Limite de temps du solveur",
-          "lp_solver_mip_rel_gap": "Écart accepté par le solveur"
+          "lp_solver_mip_rel_gap": "Écart accepté par le solveur",
+          "fleet_enabled": "Plusieurs batteries ou onduleurs (bêta)"
         },
         "data_description": {
           "lp_solver_timeout": "Secondes pendant lesquelles le solveur peut chercher avant de devoir s'arrêter (lp_solver_timeout). Par défaut 45, maximum 240 (la requête vers EMHASS abandonne après 300). Des horizons longs ou de nombreuses charges différables et ballons thermiques peuvent en exiger plus.",
-          "lp_solver_mip_rel_gap": "Écart relatif auquel le solveur accepte un plan comme suffisant (lp_solver_mip_rel_gap). Par défaut 0,01 = à moins de 1 % du meilleur coût possible. Plus bas donne un meilleur plan mais peut prendre plus de temps ; plus haut termine plus vite."
+          "lp_solver_mip_rel_gap": "Écart relatif auquel le solveur accepte un plan comme suffisant (lp_solver_mip_rel_gap). Par défaut 0,01 = à moins de 1 % du meilleur coût possible. Plus bas donne un meilleur plan mais peut prendre plus de temps ; plus haut termine plus vite.",
+          "fleet_enabled": "Affiche Ajouter un onduleur dans le menu Ajouter de cette intégration. Le désactiver de nouveau conserve les onduleurs déjà ajoutés."
         }
       }
     },
@@ -1087,6 +1128,14 @@
         "water_tank": "Ballon d'eau",
         "heat_pump_room": "Pièce, pompe à chaleur avancée"
       }
+    },
+    "inverter_phase": {
+      "options": {
+        "l1": "L1",
+        "l2": "L2",
+        "l3": "L3",
+        "all": "Toutes (triphasé)"
+      }
     }
   },
   "entity": {
@@ -1136,7 +1185,8 @@
           "self_consume": "Autoconsommation",
           "force_charge": "Charge",
           "force_discharge": "Décharge",
-          "idle": "Repos"
+          "idle": "Repos",
+          "mixed": "Mixte"
         }
       },
       "deferrable_number": {
@@ -1225,6 +1275,24 @@
       },
       "phase_headroom": {
         "name": "Marge de phase"
+      },
+      "fleet_battery_power": {
+        "name": "Puissance planifiée de {battery}"
+      },
+      "fleet_battery_charged_today": {
+        "name": "Énergie chargée dans {battery} aujourd'hui"
+      },
+      "fleet_battery_discharged_today": {
+        "name": "Énergie déchargée de {battery} aujourd'hui"
+      },
+      "fleet_battery_soc": {
+        "name": "Niveau planifié de {battery}"
+      },
+      "fleet_inverter_power": {
+        "name": "Puissance AC planifiée de {inverter}"
+      },
+      "fleet_opposing_flow": {
+        "name": "Flux de batteries opposés"
       }
     },
     "binary_sensor": {
@@ -1277,6 +1345,12 @@
       },
       "hot_water_period_enabled": {
         "name": "Période d'eau chaude {period}"
+      },
+      "fleet_armed": {
+        "name": "Pilotage du parc armé"
+      },
+      "fleet_battery_control": {
+        "name": "Pilotage de {battery} activé"
       }
     },
     "select": {
@@ -2103,6 +2177,426 @@
       "error": {
         "too_few_loads": "Choisissez au moins deux charges pour le groupe.",
         "max_power_required": "Définissez un budget de puissance partagé, ou activez « Une seule peut fonctionner à la fois »."
+      }
+    },
+    "inverter": {
+      "entry_type": "Onduleur",
+      "initiate_flow": {
+        "user": "Ajouter un onduleur (bêta)",
+        "reconfigure": "Modifier l'onduleur"
+      },
+      "step": {
+        "user": {
+          "title": "Ajouter un onduleur",
+          "description": "Un onduleur supplémentaire sur le site, avec la batterie et/ou le solaire derrière lui. Configurez le premier onduleur sous Configurer. Il s'agit d'une bêta pour les sites avec plusieurs batteries ou onduleurs ; EMHASS {min_version} ou plus récent est requis.",
+          "data": {
+            "name": "Nom",
+            "has_battery": "Il y a une batterie sur cet onduleur",
+            "has_solar": "Il y a du solaire sur cet onduleur",
+            "use_primary_pv": "Déplacer l'installation solaire existante vers cet onduleur"
+          },
+          "data_description": {
+            "has_solar": "Ajoute une nouvelle installation solaire qui alimente cet onduleur. Vous choisirez ensuite sa source de prévision.",
+            "use_primary_pv": "Activé pour un onduleur uniquement solaire qui porte l'installation solaire déjà configurée, à la place du premier onduleur."
+          }
+        },
+        "battery": {
+          "title": "Batterie de cet onduleur",
+          "description": "Saisissez la capacité, la puissance et les capteurs de cette batterie. Les options de réglage ci-dessous partent des valeurs de la première batterie. Les paramètres qu'EMHASS applique à toutes les batteries à la fois (charge depuis le réseau, règles d'export, limites dynamiques) restent dans le formulaire Batterie principal.",
+          "data": {
+            "capacity_wh": "Capacité utilisable",
+            "charge_power_max_w": "Puissance de charge maximale",
+            "discharge_power_max_w": "Puissance de décharge maximale",
+            "soc_entity": "Capteur de SOC de la batterie",
+            "battery_power_entity": "Capteur de puissance de la batterie",
+            "battery_power_invert": "Ce capteur est positif pendant la charge"
+          },
+          "data_description": {
+            "battery_power_entity": "Ce que fait la batterie en ce moment, pour que les cartes du tableau de bord puissent le comparer au plan. Rien dans l'optimisation ne le lit.",
+            "battery_power_invert": "Laissez désactivé si le capteur est positif pendant la décharge, ce qui est la convention du plan. Se tromper de sens fait apparaître une batterie en charge comme en décharge."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Niveaux de charge, rendements, coûts de cycle et de SOC pour cette batterie. Ils partent des valeurs de la première batterie.",
+              "data": {
+                "soc_min": "Niveau de charge minimal",
+                "soc_max": "Niveau de charge maximal",
+                "soc_target": "Niveau de charge cible",
+                "charge_efficiency": "Rendement de charge de la batterie",
+                "discharge_efficiency": "Rendement de décharge de la batterie",
+                "weight_battery_discharge": "Coût de cycle de décharge",
+                "weight_battery_charge": "Coût de cycle de charge",
+                "battery_soc_surplus_threshold": "Niveau de charge de confort haut",
+                "battery_soc_surplus_cost": "Coût d'un séjour au-dessus",
+                "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
+                "battery_soc_deficit_cost": "Coût d'un séjour en dessous",
+                "battery_soc_final_reward_factor": "Valeur de l'énergie restante",
+                "battery_stress_cost": "Coût de contrainte à forte puissance"
+              },
+              "data_description": {
+                "soc_target": "Le niveau auquel l'optimiseur vise à laisser la batterie à la fin de l'horizon. Avec SOC final réglé sur « Optimisé », c'est plutôt le plancher de réserve sous lequel la cible calculée ne descend jamais ; avec « Curseur % fixe », c'est le niveau exact visé.",
+                "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
+                "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
+                "battery_soc_surplus_threshold": "Le niveau au-dessus duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Rester à pleine charge fait vieillir plus vite une batterie au lithium ; cela décourage donc de rester à ce niveau pendant des heures.",
+                "battery_soc_surplus_cost": "Facturé par kWh au-dessus du niveau de confort, par heure passée à ce niveau. Permet de faire remplir la batterie tard plutôt que tôt quand les deux coûtent pareil. 0 le désactive, ce qui est la valeur par défaut.",
+                "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
+                "battery_soc_deficit_cost": "Facturé par kWh sous le niveau de confort, par heure passée à ce niveau, dans la devise de vos prix. Incite le plan à garder une réserve plutôt qu'à rester près du vide. 0 le désactive, ce qui est la valeur par défaut.",
+                "battery_soc_final_reward_factor": "Ce que vaut un kWh restant dans la batterie à la fin du plan, en part du prix d'import à ce moment-là. 0 conserve le comportement par défaut : le plan vise le SOC final et vend tout ce qui est au-dessus. Augmentez-le pour que le plan garde de l'énergie en réserve ; le SOC final devient alors un minimum. Nécessite EMHASS 0.18.5 ou plus récent.",
+                "battery_stress_cost": "Décourage les charges et décharges rapides. Le coût croît avec le carré de la puissance : à moitié puissance, il coûte quatre fois moins, et le plan répartit une charge sur plusieurs heures au lieu de la concentrer sur la moins chère. Facturé par kW à pleine puissance, par heure. 0 le désactive, ce qui est la valeur par défaut."
+              }
+            }
+          }
+        },
+        "solar": {
+          "title": "Prévision solaire de cet onduleur",
+          "description": "D'où provient la prévision PV de cet onduleur.\n\n{profiles}",
+          "data": {
+            "profile": "Source de la prévision solaire"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Autres sources de prévision solaire.",
+              "data": {
+                "profile": "Autre source de prévision solaire"
+              },
+              "data_description": {
+                "profile": "1. EMHASS établit la prévision à partir des données météo et de votre installation. Pas de clé d'API.\n2. Lit un attribut de type liste sur n'importe quelle entité.\n3. Vous n'avez pas de panneaux photovoltaïques."
+              }
+            }
+          }
+        },
+        "solar_options": {
+          "title": "Configurer {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations."
+            }
+          }
+        },
+        "limits": {
+          "title": "Limites de l'onduleur",
+          "description": "Les limites AC et les pertes propres à cet onduleur. Son rôle (hybride, batterie seule ou solaire seul) découle de ce qui y est connecté.",
+          "data": {
+            "inverter_ac_output_max_w": "Sortie AC maximale (décharge/export)",
+            "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)",
+            "inverter_phase": "Phase du fusible"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Rendements de conversion entre DC et AC. Un onduleur uniquement batterie démarre à 95 % dans chaque sens ; une conversion sans perte permet à EMHASS de faire circuler de l'énergie gratuitement entre les unités.",
+              "data": {
+                "inverter_efficiency_dc_ac": "Rendement DC vers AC",
+                "inverter_efficiency_ac_dc": "Rendement AC vers DC"
+              }
+            }
+          },
+          "data_description": {
+            "inverter_phase": "La phase du fusible principal sur laquelle cet onduleur est raccordé (toutes = triphasé, réparti à parts égales). Laissé vide, le garde-phase rend cette batterie à la logique propre de l'onduleur."
+          }
+        },
+        "control": {
+          "title": "Piloter cette batterie",
+          "description": "Choisissez comment Companion commande la batterie de cet onduleur. Laissez vide pour rester consultatif : le plan est affiché, rien n'est écrit. Le pilotage nécessite aussi l'interrupteur de pilotage principal, l'interrupteur propre à cette batterie et l'armement du parc. Un problème ? {issues}",
+          "data": {
+            "profile": "Profil d'onduleur"
+          }
+        },
+        "control_options": {
+          "title": "Configurer {profile}",
+          "description": "{notes}",
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations."
+            }
+          }
+        }
+      },
+      "error": {
+        "nothing_attached": "Un onduleur a besoin d'une batterie ou de solaire derrière lui.",
+        "capacity_required": "Saisissez la capacité utilisable de la batterie.",
+        "battery_power_required": "Saisissez la puissance maximale de charge et de décharge.",
+        "soc_range_invalid": "Le niveau de charge minimal ne doit pas dépasser le maximal, et la cible doit se situer entre les deux.",
+        "ac_output_required": "Un onduleur partagé nécessite une limite de sortie AC positive. Zéro empêcherait le PV et la batterie d'alimenter la maison.",
+        "profile_required": "Choisissez une source de prévision solaire, ou ouvrez les paramètres avancés pour les autres choix."
+      },
+      "abort": {
+        "emhass_too_old": "Plusieurs batteries et onduleurs nécessitent EMHASS {min_version} ou plus récent.",
+        "primary_pv_native": "Le premier onduleur utilise la prévision solaire propre à EMHASS, que plusieurs onduleurs ne peuvent pas utiliser. Sous Configurer → Prévision solaire, choisissez d'abord une autre source.",
+        "no_profiles": "Aucun profil de prévision solaire n'est disponible."
+      }
+    },
+    "primary_inverter": {
+      "entry_type": "Onduleur principal",
+      "initiate_flow": {
+        "user": "Restaurer l'onduleur principal",
+        "reconfigure": "Configurer l'onduleur principal"
+      },
+      "step": {
+        "reconfigure": {
+          "title": "Onduleur principal",
+          "menu_options": {
+            "name": "Nom",
+            "battery": "Batterie",
+            "inverter_settings": "Limites de l'onduleur",
+            "inverter": "Profil d'onduleur"
+          }
+        },
+        "name": {
+          "title": "Nom",
+          "description": "Le nom de cet onduleur sur la page des intégrations. Cela ne change que l'étiquette ; les entités et appareils gardent leur nom.",
+          "data": {
+            "name": "Nom"
+          }
+        },
+        "battery": {
+          "title": "Batterie",
+          "description": "{round_trip}",
+          "data": {
+            "use_battery": "J'ai une batterie",
+            "capacity_wh": "Capacité utilisable",
+            "charge_power_max_w": "Puissance de charge maximale",
+            "discharge_power_max_w": "Puissance de décharge maximale",
+            "no_discharge_to_grid": "Bloquer l'export vers le réseau",
+            "soc_min": "Niveau de charge minimal",
+            "soc_max": "Niveau de charge maximal",
+            "soc_entity": "Capteur de SOC de la batterie",
+            "battery_power_entity": "Capteur de puissance de la batterie",
+            "battery_power_invert": "Ce capteur est positif pendant la charge"
+          },
+          "data_description": {
+            "no_discharge_to_grid": "Activé, la batterie ne peut plus exporter ni faire d'arbitrage - la puissance de la maison n'est pas affectée.",
+            "battery_power_entity": "Ce que fait la batterie en ce moment, pour que les cartes du tableau de bord puissent le comparer au plan. Rien dans l'optimisation ne le lit.",
+            "battery_power_invert": "Laissez désactivé si le capteur est positif pendant la décharge, ce qui est la convention du plan. Se tromper de sens fait apparaître une batterie en charge comme en décharge."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Réduction de la charge, rendements, coûts de cycle et de SOC, SOC de fin d'horizon, seuil d'autoconsommation et limites dynamiques. Les valeurs par défaut conviennent à la plupart des batteries.",
+              "data": {
+                "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
+                "charge_efficiency": "Rendement de charge de la batterie",
+                "discharge_efficiency": "Rendement de décharge de la batterie",
+                "weight_battery_discharge": "Coût de cycle de décharge",
+                "weight_battery_charge": "Coût de cycle de charge",
+                "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
+                "battery_soc_deficit_cost": "Coût d'un séjour en dessous",
+                "battery_soc_surplus_threshold": "Niveau de charge de confort haut",
+                "battery_soc_surplus_cost": "Coût d'un séjour au-dessus",
+                "battery_soc_final_reward_factor": "Valeur de l'énergie restante",
+                "battery_stress_segments": "Détail du coût de contrainte",
+                "battery_stress_cost": "Coût de contrainte à forte puissance",
+                "end_soc_mode": "SOC final",
+                "self_consume_threshold_w": "Seuil de passage à l'autoconsommation",
+                "battery_first_priority": "Vider la batterie avant d'importer du réseau",
+                "battery_dynamic": "Limiter la rampe de (dé)charge",
+                "battery_dynamic_max": "Rampe de décharge max.",
+                "battery_dynamic_min": "Rampe de charge max.",
+                "soc_target": "Niveau de charge cible",
+                "no_charge_from_grid": "Bloquer la charge depuis le réseau"
+              },
+              "data_description": {
+                "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+                "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
+                "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
+                "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
+                "battery_soc_deficit_cost": "Facturé par kWh sous le niveau de confort, par heure passée à ce niveau, dans la devise de vos prix. Incite le plan à garder une réserve plutôt qu'à rester près du vide. 0 le désactive, ce qui est la valeur par défaut.",
+                "battery_soc_surplus_threshold": "Le niveau au-dessus duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Rester à pleine charge fait vieillir plus vite une batterie au lithium ; cela décourage donc de rester à ce niveau pendant des heures.",
+                "battery_soc_surplus_cost": "Facturé par kWh au-dessus du niveau de confort, par heure passée à ce niveau. Permet de faire remplir la batterie tard plutôt que tôt quand les deux coûtent pareil. 0 le désactive, ce qui est la valeur par défaut.",
+                "battery_soc_final_reward_factor": "Ce que vaut un kWh restant dans la batterie à la fin du plan, en part du prix d'import à ce moment-là. 0 conserve le comportement par défaut : le plan vise le SOC final et vend tout ce qui est au-dessus. Augmentez-le pour que le plan garde de l'énergie en réserve ; le SOC final devient alors un minimum. Nécessite EMHASS 0.18.5 ou plus récent.",
+                "battery_stress_segments": "La finesse avec laquelle la courbe de coût quadratique ci-dessous est approchée. Plus élevé suit mieux le coût réel mais ralentit un peu chaque optimisation ; 10 est un bon compromis et n'importe que si un coût de contrainte est défini plus bas.",
+                "battery_stress_cost": "Décourage les charges et décharges rapides. Le coût croît avec le carré de la puissance : à moitié puissance, il coûte quatre fois moins, et le plan répartit une charge sur plusieurs heures au lieu de la concentrer sur la moins chère. Facturé par kW à pleine puissance, par heure. 0 le désactive, ce qui est la valeur par défaut.",
+                "end_soc_mode": "Comment est choisi le niveau de batterie visé à la fin de l'horizon. « Optimisé » le calcule à chaque exécution à partir des prévisions solaires, de prix et de consommation au-delà de l'horizon ; « Identique au départ » replanifie toujours jusqu'au niveau actuel ; « Curseur % fixe » vise toujours le Niveau de charge cible ci-dessus. Nécessite EMHASS 0.18 ou plus récent.",
+                "self_consume_threshold_w": "Quand la puissance réseau du plan est à moins de ce nombre de watts de zéro, la batterie est confiée au mode d'autoconsommation propre de l'onduleur au lieu de la charge/décharge forcée du plan -- même une charge ou décharge planifiée importante est ignorée, car l'autoconsommation suit mieux le PV et la consommation en temps réel qu'une prévision pour de petits déséquilibres. Une fois la main passée, la puissance réseau doit dépasser le double de cette valeur avant que le plan puisse à nouveau forcer la batterie, pour éviter de changer de mode à chaque recalcul. Gardez-le sous votre consommation de base nocturne : un import planifié inférieur à cette valeur est couvert par la batterie, même aux heures où le plan voulait économiser la charge. 0 ne passe la main que lorsque le plan ne veut aucun échange avec le réseau. À ne pas confondre avec les limites de niveau de charge ci-dessus, qui bornent seulement ce que l'optimiseur peut planifier.",
+                "battery_first_priority": "Activé, privilégie de vider la batterie avant d'importer du réseau, de sorte qu'elle soit utilisée avant tout import tant qu'elle reste au-dessus de son niveau de charge minimal. Surtout utile avec un tarif fixe (sans heures creuses). Une préférence douce, pas une limite stricte -- importer alors que la batterie est chargée est fortement pénalisé pour que le vidage prime avec un tarif fixe, mais l'optimiseur peut tout de même importer quand c'est la seule option réalisable ; cela ne rend donc jamais un plan infaisable.",
+                "battery_dynamic": "Activé, limite la variation de la puissance de (dé)charge entre deux pas de temps, selon les deux limites de rampe ci-dessous. Désactivé, la batterie peut passer librement de la pleine puissance de charge à celle de décharge en un seul pas.",
+                "battery_dynamic_max": "L'augmentation maximale de la puissance de décharge en un pas de temps, en pourcentage de la puissance maximale de la batterie. Ne prend effet que si la limite de rampe ci-dessus est activée.",
+                "battery_dynamic_min": "L'augmentation maximale de la puissance de charge en un pas de temps, en pourcentage de la puissance maximale de la batterie. Ne prend effet que si la limite de rampe ci-dessus est activée.",
+                "soc_target": "Le niveau auquel l'optimiseur vise à laisser la batterie à la fin de l'horizon. Avec SOC final réglé sur « Optimisé », c'est plutôt le plancher de réserve sous lequel la cible calculée ne descend jamais ; avec « Curseur % fixe », c'est le niveau exact visé.",
+                "no_charge_from_grid": "Activé, limite la charge de la batterie à l'excédent photovoltaïque -- elle n'achètera jamais d'électricité du réseau pour se charger. La puissance de la maison et l'export ne sont pas affectés."
+              }
+            }
+          }
+        },
+        "inverter_settings": {
+          "title": "Onduleur",
+          "description": "Les limites et pertes propres à l'onduleur. Elles s'appliquent avec ou sans batterie ; sans batterie, seule la sortie AC maximale compte.",
+          "data": {
+            "hybrid_inverter": "Onduleur partagé (hybride)",
+            "inverter_ac_output_max_w": "Sortie AC maximale (décharge/export)",
+            "inverter_ac_input_max_w": "Entrée AC maximale (charge/import)",
+            "inverter_phase": "Phase du fusible"
+          },
+          "data_description": {
+            "hybrid_inverter": "Activé si le PV et la batterie partagent la limite de puissance côté AC d'un même onduleur, ce qui est le cas de la plupart des systèmes de batterie domestique. Désactivé s'il s'agit de deux onduleurs indépendants, chacun avec sa propre limite.",
+            "inverter_phase": "La phase du fusible principal sur laquelle cet onduleur est raccordé (toutes = triphasé, réparti à parts égales). Laissé vide, le garde-phase rend cette batterie à la logique propre de l'onduleur."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Rendements de conversion entre DC et AC, et un capteur de puissance PV en direct facultatif. Les valeurs par défaut conviennent à la plupart des onduleurs.",
+              "data": {
+                "inverter_efficiency_dc_ac": "Rendement DC vers AC",
+                "inverter_efficiency_ac_dc": "Rendement AC vers DC",
+                "pv_entity": "Capteur de puissance PV en direct"
+              },
+              "data_description": {
+                "pv_entity": "Facultatif. Mélangé au premier pas de chaque prévision MPC, pondéré par l'entité numérique « Poids de la valeur en direct ». La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison -- aucune entité séparée n'est nécessaire."
+              }
+            }
+          }
+        },
+        "inverter": {
+          "title": "Profil d'onduleur",
+          "description": "Comment la batterie est réellement pilotée. Laissez vide et l'intégration ne fait que lire.\n\nVotre onduleur n'apparaît pas ? **Scripts** fonctionne avec tout onduleur que vous pouvez déjà piloter depuis Home Assistant, et les utilisateurs avancés peuvent écrire leur propre profil YAML pour un appareil dédié - voir le guide des profils dans la documentation.\n\nSignalez-le si vous faites fonctionner un profil non testé sur [GitHub]({issues}).\n\nRien n'est écrit sur votre matériel tant que vous n'activez pas aussi l'interrupteur Contrôle activé.",
+          "data": {
+            "profile": "Profil d'onduleur"
+          }
+        },
+        "inverter_options": {
+          "title": "Configurer {profile}",
+          "description": "{notes}",
+          "data": {
+            "export_limit_switch": "Interrupteur de limite d'export",
+            "export_limit_number": "Puissance de limite d'export",
+            "time_of_use_select": "Sélecteur Time of Use",
+            "energy_pattern_select": "Mode énergétique",
+            "work_mode_select": "Mode de travail",
+            "grid_charge_switch": "Interrupteur de charge depuis le réseau",
+            "charge_current_number": "Courant de charge max. de la batterie",
+            "discharge_current_number": "Courant de décharge max. de la batterie",
+            "battery_nominal_voltage": "Tension nominale de la batterie",
+            "max_current_a": "Courant non restreint",
+            "export_limit_max_w": "Puissance d'export non restreinte",
+            "mode_select": "Mode de contrôle",
+            "battery_power_mode_select": "Mode de puissance de la batterie",
+            "charge_reference_number": "Référence de charge",
+            "discharge_reference_number": "Référence de décharge",
+            "charge_threshold_number": "Seuil de charge",
+            "discharge_threshold_number": "Seuil de décharge",
+            "lower_reference_number": "Référence basse (SoC)",
+            "upper_reference_number": "Référence haute (SoC)",
+            "update_button": "Bouton de mise à jour",
+            "limit_export_switch": "Interrupteur de limite d'export",
+            "soc_min": "Limite basse de SoC",
+            "soc_max": "Limite haute de SoC",
+            "self_consume_script": "Script d'autoconsommation",
+            "force_charge_script": "Script de charge",
+            "force_discharge_script": "Script de décharge",
+            "idle_script": "Script de repos",
+            "rated_power_w": "Puissance AC nominale",
+            "tou_mode_select": "Mode de priorité du créneau Time of Use",
+            "tou_enabled_select": "Créneau Time of Use actif",
+            "tou_begin_time": "Début du créneau Time of Use",
+            "tou_end_time": "Fin du créneau Time of Use",
+            "tou_update_button": "Mise à jour du créneau Time of Use",
+            "grid_charge_select": "Autoriser la charge depuis le réseau",
+            "charging_rate_number": "Taux de charge EMS",
+            "discharging_rate_number": "Taux de décharge EMS",
+            "battery_device": "Appareil batterie",
+            "inverter_device": "Appareil onduleur",
+            "remote_ems_switch": "Interrupteur EMS distant",
+            "control_mode_select": "Mode de contrôle EMS distant",
+            "charge_limit_number": "Limite de charge max. de l'ESS",
+            "discharge_limit_number": "Limite de décharge max. de l'ESS",
+            "max_charge_kw": "Plafond de charge quotidien",
+            "max_discharge_kw": "Plafond de décharge quotidien",
+            "export_limit_max_kw": "Puissance d'export non restreinte",
+            "power_control_select": "Mode de contrôle à distance",
+            "active_power_number": "Puissance active du contrôle à distance",
+            "autorepeat_duration_number": "Durée d'autorépétition du contrôle à distance",
+            "trigger_button": "Déclencheur du contrôle à distance",
+            "import_limit_number": "Limite d'import du contrôle à distance",
+            "import_limit_w": "Plafond d'import réseau",
+            "direction_select": "Contrôle de charge/décharge de la batterie",
+            "charge_power_number": "Puissance de charge imposée du contrôle de la batterie",
+            "discharge_power_number": "Puissance de décharge imposée du contrôle de la batterie",
+            "battery_mode_select": "Mode de la batterie",
+            "power_number": "Puissance de charge/décharge",
+            "feed_in_limitation_select": "Limitation d'injection",
+            "feed_in_limitation_number": "Puissance de limitation d'injection",
+            "ems_mode_select": "Mode EMS",
+            "priority_select": "Mode de priorité",
+            "charge_rate_number": "Taux de puissance de charge",
+            "discharge_rate_number": "Taux de puissance de décharge",
+            "period_enable_select": "Activation de la période Batterie d'abord",
+            "ac_charge_select": "Activation de la charge AC"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Paramètres avancés",
+              "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations.",
+              "data": {
+                "energy_pattern_battery_first": "Modèle d'énergie : nom de l'option batterie d'abord",
+                "energy_pattern_load_first": "Modèle d'énergie : nom de l'option charges d'abord",
+                "work_mode_export": "Mode de travail : nom de l'option export d'abord",
+                "work_mode_zero_export": "Mode de travail : nom de l'option zéro export",
+                "get_data_button": "Bouton d'obtention des données (facultatif)",
+                "self_consume_charge_threshold_w": "Seuil de charge en autoconsommation",
+                "self_consume_discharge_threshold_w": "Seuil de décharge en autoconsommation",
+                "self_consume_power_w": "Plafond de puissance en autoconsommation",
+                "mode_battery_first": "Mode : nom de l'option batterie d'abord",
+                "mode_grid_first": "Mode : nom de l'option réseau d'abord",
+                "mode_load_first": "Mode : nom de l'option charges d'abord",
+                "slot_enabled": "Créneau actif : nom de l'option activé",
+                "slot_disabled": "Créneau actif : nom de l'option désactivé",
+                "grid_charge_enabled": "Charge depuis le réseau : nom de l'option activé",
+                "grid_charge_disabled": "Charge depuis le réseau : nom de l'option désactivé",
+                "mode_charge": "Mode : nom de l'option charge forcée",
+                "mode_discharge": "Mode : nom de l'option décharge forcée",
+                "mode_standby": "Mode : nom de l'option veille",
+                "mode_self_consume": "Mode : nom de l'option autoconsommation",
+                "mode_battery_control": "Mode : nom de l'option contrôle de la batterie",
+                "mode_disabled": "Mode : nom de l'option désactivé",
+                "direction_off": "Contrôle de la batterie imposé : nom de l'option arrêt",
+                "direction_charge": "Sens : nom de l'option charge forcée",
+                "direction_discharge": "Sens : nom de l'option décharge forcée",
+                "export_limit_enabled": "Limite d'export : nom de l'option activée",
+                "export_limit_disabled": "Limite d'export : nom de l'option désactivée",
+                "self_consume_mode": "Mode de stockage d'énergie : nom de l'option normal (pas de charge depuis le réseau)",
+                "grid_charge_allowed_mode": "Mode de stockage d'énergie : nom de l'option charge depuis le réseau autorisée",
+                "mode_force_charge": "Mode de la batterie : nom de l'option charge forcée",
+                "mode_force_discharge": "Mode de la batterie : nom de l'option décharge forcée",
+                "mode_stop": "Mode de la batterie : nom de l'option arrêt",
+                "feed_in_limitation_enable": "Limitation d'injection : nom de l'option activer",
+                "feed_in_limitation_disable": "Limitation d'injection : nom de l'option désactiver",
+                "ems_mode_self_consume": "Mode EMS : nom de l'option autoconsommation",
+                "ems_mode_forced": "Mode EMS : nom de l'option forcé",
+                "direction_stop": "Sens : nom de l'option arrêt",
+                "load_first_option": "Charge d'abord : nom de l'option",
+                "battery_first_option": "Batterie d'abord : nom de l'option",
+                "grid_first_option": "Réseau d'abord : nom de l'option",
+                "period_enabled_option": "Période activée : nom de l'option",
+                "period_disabled_option": "Période désactivée : nom de l'option",
+                "leave_priority_on_restore": "Laisser le mode de l'onduleur à la restauration",
+                "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
+                "deadband_w": "Zone morte (W)",
+                "round_to": "Pas du taux (%)",
+                "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "ac_output_required": "Un onduleur partagé nécessite une limite de sortie AC positive. Zéro empêcherait le PV et la batterie d'alimenter la maison.",
+        "derating_not_ascending": "Les lignes de réduction de charge doivent indiquer des niveaux de charge strictement croissants, chacun entre 1 et 99 %, avec un taux de charge de 1 à 100 % du maximum.",
+        "profile_required": "Choisissez une source de prévision solaire, ou ouvrez les paramètres avancés pour les autres choix.",
+        "price_profile_required": "Choisissez une source de prix.",
+        "template_required": "Le mode modèle nécessite un modèle. Saisissez-le sous Paramètres avancés, ou choisissez une autre méthode.",
+        "phase_entities_incomplete": "La protection de phase nécessite les trois phases, ou seulement L1 pour un raccordement monophasé.",
+        "phase_margin_too_large": "La marge du fusible doit être inférieure au calibre du fusible.",
+        "invalid_modul3_period": "Saisissez une plage horaire valide et non vide, avec des heures de début et de fin différentes.",
+        "invalid_modul3_quarters": "Sélectionnez au moins un trimestre."
+      },
+      "abort": {
+        "already_configured": "L'onduleur principal a déjà sa ligne.",
+        "reconfigure_successful": "Enregistré. L'intégration se recharge pour l'appliquer."
       }
     }
   }

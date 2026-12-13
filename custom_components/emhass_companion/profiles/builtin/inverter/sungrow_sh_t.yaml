@@ -9,15 +9,16 @@ models:
   - SH20T
   - SH25T
 
-requires: Sungrow SHx Inverter Modbus (HACS, mkaiser) — not the core Sungrow integration
+requires: Sungrow SHx Inverter Modbus (HACS, mkaiser) or ha-modbus-manager (HACS, TCzerny) — not the core Sungrow integration
 
 docs: https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant
+# ha-modbus-manager: https://github.com/TCzerny/ha-modbus-manager
 
 untested: true
 
 description: >-
-  Sungrow SH15T/SH20T/SH25T three-phase hybrids via mkaiser's local Modbus TCP
-  package.
+  Sungrow SH15T/SH20T/SH25T three-phase hybrids via mkaiser's Modbus package or TCzerny's
+  ha-modbus-manager (local Modbus TCP).
 
 notes: >-
   Same package, same registers and the same entity ids as the SH-RT profile —

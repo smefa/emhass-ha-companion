@@ -21,6 +21,8 @@
   "battery.loss_help": "Énergie perdue par le rendement de charge/décharge aujourd'hui -- chargée moins déchargée.",
   "battery.self_sufficiency": "Autosuffisance",
   "battery.self_sufficiency_help": "Part de la consommation de la maison aujourd'hui couverte sans importer depuis le réseau.",
+  "battery.per_battery": "Par batterie aujourd'hui",
+  "battery.per_battery_help": "Énergie que cette batterie a absorbée et restituée aujourd'hui.",
   "checking.title": "Vérification des chiffres",
   "checking.unpriced": "Sans prix",
   "checking.unpriced_help": "Énergie échangée aujourd'hui alors qu'aucun prix n'était connu -- les totaux du jour sont sous-estimés d'autant.",

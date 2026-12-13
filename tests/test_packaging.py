@@ -500,6 +500,7 @@ CARD_FILES = (
     "emhass-economy-card.js",
     "emhass-tank-card.js",
     "emhass-reserve-card.js",
+    "emhass-fleet-card.js",
 )
 FRONTEND_FILES = (CORE_FILE, *CARD_FILES)
 
@@ -538,6 +539,7 @@ CARDS = (
     "emhass-economy-card",
     "emhass-tank-card",
     "emhass-reserve-card",
+    "emhass-fleet-card",
 )
 
 
