@@ -19,6 +19,10 @@ PRICE_DOCS_URL: Final = (
     "https://smefa.github.io/emhass-ha-companion/guide/setup/#entity-attribute-your-own-price-list"
 )
 
+TEMPLATE_EXAMPLES_URL: Final = (
+    "https://smefa.github.io/emhass-ha-companion/setup/#template-examples"
+)
+
 # --- EMHASS backend contract -------------------------------------------------
 
 # 0.18.9 fixes degree-day heating demand when reusing a cached problem (EMHASS #1321).

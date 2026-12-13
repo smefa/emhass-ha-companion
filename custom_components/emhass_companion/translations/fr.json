@@ -50,7 +50,7 @@
       },
       "buy_price": {
         "title": "Prix d'achat",
-        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
         "data": {
           "buy_mode": "Le prix inclut-il tout ?",
           "buy_multiplier": "Facteur de TVA",
@@ -71,7 +71,7 @@
       },
       "sell_price": {
         "title": "Prix de vente",
-        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
         "data": {
           "sell_mode": "Est-ce le prix que vous recevez ?",
           "sell_multiplier": "Facteur",
@@ -719,7 +719,7 @@
       },
       "buy_price": {
         "title": "Prix d'achat",
-        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Ce que vous payez pour acheter de l'électricité**\n\nLe prix de {integration} inclut-il déjà la TVA, les frais de réseau et la marge de votre fournisseur ?\n\nSinon, le prix d'achat est le prix × le facteur de TVA + les frais par kWh. Exemple : 25 % de TVA donne un facteur de 1,25. Des frais peuvent être ajoutés à chaque kWh. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
         "data": {
           "buy_mode": "Le prix inclut-il tout ?",
           "buy_multiplier": "Facteur de TVA",
@@ -740,7 +740,7 @@
       },
       "sell_price": {
         "title": "Prix de vente",
-        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples](https://smefa.github.io/emhass-ha-companion/setup/#template-examples).",
+        "description": "**Ce que vous recevez en vendant de l'électricité**\n\nLe prix de {integration} correspond-il à ce que vous êtes payé à la vente ?\n\nSinon, le prix de vente est le prix × le facteur + le montant par kWh. Exemple : un facteur de 1 et un montant de -0,05 signifie 5 centimes de moins que le prix du marché. Vous pouvez le remplacer par un modèle personnalisé dans Avancé. [Voir des exemples]({template_examples}).",
         "data": {
           "sell_mode": "Est-ce le prix que vous recevez ?",
           "sell_multiplier": "Facteur",
