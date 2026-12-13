@@ -765,7 +765,11 @@ COMPLETION_CUT_SHORT: Final = "cut_short"
 COMPLETION_NEVER_STARTED: Final = "never_started"
 COMPLETION_CANCELLED: Final = "cancelled"
 # The endings that prove the appliance ran; they start the minimum-hours delay.
-CONFIRMED_RUN_REASONS: Final = (COMPLETION_FINISHED_EARLY, COMPLETION_COMPLETED, COMPLETION_CUT_SHORT)
+CONFIRMED_RUN_REASONS: Final = (
+    COMPLETION_FINISHED_EARLY,
+    COMPLETION_COMPLETED,
+    COMPLETION_CUT_SHORT,
+)
 
 # What counts as "the appliance is off" for completion, and for how long.
 #

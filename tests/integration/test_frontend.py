@@ -327,7 +327,10 @@ async def test_the_dashboard_strategy_is_served(hass: HomeAssistant, hass_client
     response = await client.get(DASHBOARD_URL, headers={"Accept-Encoding": "identity"})
 
     assert response.status == 200
-    assert await response.read() == frontend._read_and_compress(_bundle_path(DASHBOARD_FILENAME), "1.0.0").raw
+    assert (
+        await response.read()
+        == frontend._read_and_compress(_bundle_path(DASHBOARD_FILENAME), "1.0.0").raw
+    )
 
 
 _TRENDS_HARNESS = """

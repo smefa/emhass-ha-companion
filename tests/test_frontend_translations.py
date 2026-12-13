@@ -49,7 +49,11 @@ def test_every_key_used_by_a_card_exists():
     english = load_card_translations()["en"]
     used = set()
     for script in FRONTEND.glob("*.js"):
-        used |= set(re.findall(r"""\bt\(\s*[\w.]+\s*,\s*["']([a-z_]+\.[\w.]+)["']""", script.read_text("utf-8")))
+        used |= set(
+            re.findall(
+                r"""\bt\(\s*[\w.]+\s*,\s*["']([a-z_]+\.[\w.]+)["']""", script.read_text("utf-8")
+            )
+        )
     assert used, "no card calls t()"
     assert not used - set(english), sorted(used - set(english))
 

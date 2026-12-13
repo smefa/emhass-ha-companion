@@ -154,4 +154,8 @@ assert.deepEqual(editor.clean({show_hours_needed:true, show_run_now:false}),
 
 
 def test_strip_controls() -> None:
-    subprocess.run(["node", "-e", SCRIPT, str(CARDS), str(CARDS.parent / "translations/en/load.json")], check=True, text=True)
+    subprocess.run(
+        ["node", "-e", SCRIPT, str(CARDS), str(CARDS.parent / "translations/en/load.json")],
+        check=True,
+        text=True,
+    )
