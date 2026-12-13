@@ -42,7 +42,6 @@ from homeassistant.util.unit_conversion import PowerConverter, TemperatureConver
 
 from .const import (
     COMPLETION_CANCELLED,
-    CONFIRMED_RUN_REASONS,
     COMPLETION_COMPLETED,
     COMPLETION_CUT_SHORT,
     COMPLETION_FINISHED_EARLY,
@@ -88,6 +87,7 @@ from .const import (
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMAL_INERTIA,
     CONF_THERMAL_MODEL,
+    CONFIRMED_RUN_REASONS,
     CONTROL_ENTITY_DOMAINS,
     DEFAULT_COMFORT_PENALTY,
     DEFAULT_HEATER_COP,
