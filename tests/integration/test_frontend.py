@@ -50,6 +50,7 @@ _EXPECTED_ELEMENTS = {
     "emhass-economy-card.js": ["emhass-economy-card", "emhass-economy-card-editor"],
     "emhass-tank-card.js": ["emhass-tank-card", "emhass-tank-card-editor"],
     "emhass-reserve-card.js": ["emhass-reserve-card", "emhass-reserve-card-editor"],
+    "emhass-fleet-card.js": ["emhass-fleet-card", "emhass-fleet-card-editor"],
 }
 
 

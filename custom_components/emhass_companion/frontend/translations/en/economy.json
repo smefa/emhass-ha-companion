@@ -21,6 +21,8 @@
   "battery.loss_help": "Energy lost to charge/discharge inefficiency today -- charged minus discharged.",
   "battery.self_sufficiency": "Self-sufficiency",
   "battery.self_sufficiency_help": "Share of today's house load met without importing from the grid.",
+  "battery.per_battery": "Per battery today",
+  "battery.per_battery_help": "Energy this battery took in and gave out today.",
   "checking.title": "Checking the numbers",
   "checking.unpriced": "Unpriced",
   "checking.unpriced_help": "Energy that flowed today while no price was known for it -- the day's totals are understated by this much.",

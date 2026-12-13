@@ -10,15 +10,17 @@ models:
   - SH8.0RT
   - SH10RT
 
-requires: Sungrow SHx Inverter Modbus (HACS, mkaiser) — not the core Sungrow integration
+requires: Sungrow SHx Inverter Modbus (HACS, mkaiser) or ha-modbus-manager (HACS, TCzerny) — not the core Sungrow integration
 
 docs: https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant
+# ha-modbus-manager: https://github.com/TCzerny/ha-modbus-manager
 
 description: >-
-  Sungrow SH-RT hybrid inverters via mkaiser's local Modbus TCP integration.
+  Sungrow SH-RT hybrid inverters via mkaiser's Modbus package or TCzerny's ha-modbus-manager (local Modbus TCP).
 
 notes: >-
   Requires the mkaiser Sungrow SHx Modbus HACS package (modbus_sungrow.yaml)
+  or TCzerny's ha-modbus-manager (entity ids may differ, so check each field)
   talking to the inverter over local Modbus TCP — the cloud-based core
   Sungrow integration cannot write these registers. Forced charge/discharge
   only takes effect while the EMS mode select is on "Forced mode"; leaving it

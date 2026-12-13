@@ -25,13 +25,16 @@ from custom_components.emhass_companion.phase_guard import (
     OVERLOAD_HEAVY,
     OVERLOAD_LIGHT,
     OVERLOAD_NONE,
+    FleetBattery,
     SlidingMin,
     charge_headroom_w,
     clamp_blocker,
     clamp_charge,
     discharge_room_w,
+    fleet_scales,
     overload_level,
     phase_import_limit_w,
+    placement_indices,
     reading,
     to_amps,
     to_volts,
@@ -346,3 +349,38 @@ def test_a_non_finite_or_non_numeric_state_is_no_reading(raw: str) -> None:
 def test_a_numeric_state_is_a_reading() -> None:
     assert reading(State("sensor.phase_l1", "12.5")) == 12.5
     assert reading(None) is None
+
+
+@pytest.mark.parametrize(
+    ("phase", "count", "expected"),
+    [
+        ("l1", 3, (0,)),
+        ("l3", 3, (2,)),
+        ("all", 3, (0, 1, 2)),
+        ("all", 1, (0,)),
+        ("l2", 1, None),
+        ("all", 2, None),
+        (None, 3, None),
+    ],
+)
+def test_placement_is_never_guessed(phase, count, expected) -> None:
+    assert placement_indices(phase, count) == expected
+
+
+def test_two_inverters_on_one_phase_share_what_it_can_carry() -> None:
+    batteries = [
+        FleetBattery("a", (0,), 3000, 0),
+        FleetBattery("b", (0,), 3000, 0),
+    ]
+    s_c, s_d = fleet_scales(_amps(0, 0, 0), 15.0, V, batteries)
+
+    assert s_d == 1.0
+    # 3450 W on the phase in total, so 6000 W planned fits at 57.5%.
+    assert s_c == pytest.approx(3450 / 6000)
+
+
+def test_a_discharge_on_the_same_phase_makes_room_for_a_charge() -> None:
+    batteries = [FleetBattery("a", (0,), 3000, 0), FleetBattery("b", (0,), -2000, 0)]
+    s_c, _ = fleet_scales(_amps(2000, 0, 0), 15.0, V, batteries)
+
+    assert s_c == pytest.approx(1.0)

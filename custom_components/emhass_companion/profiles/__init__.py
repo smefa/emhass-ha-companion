@@ -39,6 +39,7 @@ from .engine import (
     resolve_settings,
     step_is_skipped,
     steps_are_noop,
+    without_skipped_steps,
 )
 from .schema import Profile, ProfileError, ProfileLoadResult, validate_document
 
@@ -62,6 +63,7 @@ __all__ = [
     "resolve_settings",
     "step_is_skipped",
     "steps_are_noop",
+    "without_skipped_steps",
 ]
 
 _LOGGER = logging.getLogger(__name__)

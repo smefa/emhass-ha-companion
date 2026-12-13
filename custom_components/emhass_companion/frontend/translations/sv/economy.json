@@ -21,6 +21,8 @@
   "battery.loss_help": "Energi som gått förlorad i laddnings- och urladdningsförluster idag -- laddat minus urladdat.",
   "battery.self_sufficiency": "Självförsörjning",
   "battery.self_sufficiency_help": "Andel av dagens husförbrukning som täckts utan import från nätet.",
+  "battery.per_battery": "Per batteri idag",
+  "battery.per_battery_help": "Energi som det här batteriet tog emot och gav ut idag.",
   "checking.title": "Kontrollera siffrorna",
   "checking.unpriced": "Utan pris",
   "checking.unpriced_help": "Energi som flödat idag utan att något pris var känt -- dagens summor är lika mycket för låga.",
