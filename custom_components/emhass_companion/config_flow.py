@@ -228,6 +228,7 @@ from .const import (
     SUBENTRY_TYPE_THERMAL,
     TEMPERATURE_ADVANCED_PROFILES,
     TEMPERATURE_PROFILE_ORDER,
+    TEMPLATE_EXAMPLES_URL,
     THERMAL_MODEL_HEAT_PUMP_ROOM,
     THERMAL_MODEL_ROOM,
     THERMAL_MODEL_WATER_TANK,
@@ -1091,7 +1092,8 @@ class _PriceFlowMixin:
             data_schema=vol.Schema(tariff_side_schema(side, defaults, advanced_open=bool(errors))),
             errors=errors,
             description_placeholders={
-                "integration": self._price_profile_map()[self._price_key].name
+                "integration": self._price_profile_map()[self._price_key].name,
+                "template_examples": TEMPLATE_EXAMPLES_URL,
             },
         )
 
