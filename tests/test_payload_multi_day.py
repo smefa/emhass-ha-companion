@@ -58,7 +58,7 @@ def _load(subentry_id="washer", **overrides) -> DeferrableLoad:
     return DeferrableLoad(**{**defaults, **overrides})
 
 
-def _build(loads, horizon_steps=96, groups=(), grid=None, action=ACTION_MPC, now=NOW):
+def _build(loads, horizon_steps=96, groups=(), grid=None, action=ACTION_MPC, now=NOW, version="0.18.8"):
     return build_payload(
         PayloadInputs(
             action=action,
@@ -68,7 +68,7 @@ def _build(loads, horizon_steps=96, groups=(), grid=None, action=ACTION_MPC, now
             battery=BatteryConfig(),
             grid=grid or GridConfig(),
             hybrid_inverter=HybridInverterConfig(),
-            backend_version="0.18.8",
+            backend_version=version,
             loads=loads,
             load_groups=list(groups),
         )
@@ -293,6 +293,26 @@ def test_water_tank_mask_reaches_a_window_that_the_horizon_clips():
 
     assert payload["end_timesteps_of_each_deferrable_load"] == [0]
     assert payload["set_deferrable_max_startups"] == [3]
+
+
+def test_water_tank_is_masked_off_between_daily_windows():
+    result = _build([_tank()], version="0.18.9")
+    mask = result.payload["def_availability"][0]
+
+    # Windows are 14:00-18:00 local (steps 4-12 and 52-60 at 30 min).
+    assert len(mask) == 96
+    assert mask[:4] == [0.0] * 4
+    assert mask[4:12] == [1.0] * 8
+    assert mask[12:52] == [0.0] * 40
+    assert mask[52:60] == [1.0] * 8
+    assert result.payload["number_of_deferrable_loads"] == 1
+
+
+def test_water_tank_window_mask_needs_a_new_enough_mpc_backend():
+    result = _build([_tank()])
+
+    assert "def_availability" not in result.payload
+    assert any("between daily windows" in warning for warning in result.warnings)
 
 
 # --- daily loads with no window: one row per local day -------------------------
