@@ -445,6 +445,16 @@ class LoadSwitch(EmhassLoadEntity, SwitchEntity, RestoreEntity):
         await self._set(False)
 
     async def _set(self, value: bool) -> None:
+        # Automations resend the same state every minute. Re-applying it would
+        # re-anchor a running request (wiping its progress) and queue a solve.
+        # Requested off still cancels a Run-now sequence, which runs unrequested.
+        cancels_sequence = (
+            not value
+            and self.entity_description.key == "requested"
+            and (self.load.sequence_start_pending or self.load.sequence_cycle_active)
+        )
+        if value == self.is_on and not cancels_sequence:
+            return
         was_enabled = self.load.enabled
         self.entity_description.set_fn(self.load, value)
         if self.entity_description.invalidates_battery_lockout:
