@@ -135,7 +135,9 @@ eligible but doesn't run, it stays eligible every cycle until it does.
 - *Run now* ignores the delay. `should_run` explains a held load with the reason
   `waiting between runs`.
 - The time of the last confirmed run is kept in the number's `last_run_end`
-  attribute and survives restarts. Not available on a surplus load.
+  attribute and survives restarts. The `next_eligible_run` attribute shows when
+  the delay ends; it stays empty until the first run has been confirmed, since
+  that is what starts the clock. Not available on a surplus load.
 
 ## Sequence loads
 

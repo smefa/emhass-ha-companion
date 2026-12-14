@@ -34,6 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_LAST_RUN_END,
+    ATTR_NEXT_ELIGIBLE_RUN,
     CONF_NOMINAL_POWER_EDITED_AT,
     DOMAIN,
     ISSUE_THERMAL_UNREACHABLE,
@@ -726,7 +727,13 @@ class LoadNumber(EmhassLoadEntity, RestoreNumber):
         if self.entity_description.key != "minimum_hours_between_runs":
             return None
         end = self.load.last_run_end
-        return {ATTR_LAST_RUN_END: end.isoformat() if end else None}
+        hours = self.load.minimum_hours_between_runs
+        # None until a run is confirmed: that is what starts the clock.
+        eligible = end + timedelta(hours=hours) if end and hours > 0 else None
+        return {
+            ATTR_LAST_RUN_END: end.isoformat() if end else None,
+            ATTR_NEXT_ELIGIBLE_RUN: eligible.isoformat() if eligible else None,
+        }
 
     async def _power_edited_since_last_state(self) -> bool:
         """Whether reconfigure changed Power after this entity's last state.
