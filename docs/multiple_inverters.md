@@ -76,3 +76,11 @@ Grid First is untested.
 
 The [Batteries and inverters card](dashboard_cards.md#batteries-and-inverters-card)
 shows all of this and has a **Batteries** view in the dashboard strategy.
+
+## Troubleshooting
+
+The diagnostics download has a `fleet` section: each inverter (enabled or not,
+role, profile, limits), topology errors and warnings, whether control is armed
+and what blocks it, each battery's live SOC and power with its send-commands
+setting and blocker, the PV arrays, and whether the last plan matches the
+current topology. Attach it to a bug report.
