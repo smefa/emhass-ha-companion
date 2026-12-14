@@ -47,6 +47,8 @@ come from:
       `get_forecasts` action to fetch the AEMO wholesale price.
     - **Amber Express** — reads the `forecast` attribute of a price sensor
       from the Amber Express custom integration.
+    - **Swiss Electricity Price (ElCom)** — reads the `raw_today` /
+      `raw_tomorrow` attributes of the ElCom tariff sensor.
     - **Entity attribute** — reads a price forecast from a
       list-valued attribute on any entity. The escape hatch for a price
       integration with no profile of its own, or a template sensor you build
@@ -79,6 +81,9 @@ else:
 - **ENTSO-E** — **ENTSO-E sensor**, usually the "Average price" one, since
   that's the sensor carrying the full `prices` attribute. Whether the values
   already include VAT depends on the ENTSO-E integration's own VAT setting.
+- **Swiss Electricity Price (ElCom)** — **ElCom price sensor**. Prices
+  already include levies and VAT, so use *Yes, it is the full price* on the
+  buy price page.
 - **Tibber** — **Home name**, exactly as it appears in the Tibber app.
   Tibber returns the *total* price, VAT included, so use *Yes, it is the
   full price* on the buy price page.
