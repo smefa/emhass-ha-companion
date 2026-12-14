@@ -1995,7 +1995,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )
@@ -2007,7 +2007,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )
@@ -2019,7 +2019,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )
