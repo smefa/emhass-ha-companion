@@ -1036,3 +1036,59 @@ def test_a_step_smaller_than_a_soc_level_still_reaches_the_reserve(
     assert "reserve_unreachable" not in decision.details
     assert decision.details["levels"] > terminal.SOC_LEVELS
     assert decision.soc >= 0.12
+
+
+def _export_costs(sell: float, *, curtailable: bool, export_max_w: float = 5000.0):
+    """Cost of holding 50 % versus charging ~3 % from 1 kW of surplus for one hour."""
+    from types import SimpleNamespace
+
+    battery = SimpleNamespace(
+        capacity_wh=3200,
+        charge_efficiency=1.0,
+        discharge_efficiency=1.0,
+        charge_power_max_w=800,
+        discharge_power_max_w=800,
+        weight_battery_charge=0.0,
+        weight_battery_discharge=0.0,
+        no_charge_from_grid=False,
+        no_discharge_to_grid=True,
+    )
+    tail = SimpleNamespace(
+        battery=battery,
+        grid=GridConfig(
+            import_max_w=5000.0, export_max_w=export_max_w, compute_curtailment=curtailable
+        ),
+        step_hours=1.0,
+        soc_init=0.5,
+    )
+    slot = terminal._PlanSlot(T0, -1000.0, 0.3, sell, False, pv_w=1000.0)
+    grid, _, reach = terminal._solve_window(
+        tail, [slot], pin=1, floor=0.0, ceiling=1.0, residual=0.0
+    )
+
+    def at(soc: float) -> float:
+        index = min(range(len(grid)), key=lambda i: abs(grid[i] - soc))
+        assert grid[index] == pytest.approx(soc)
+        return reach[index]
+
+    return at(0.5), at(0.53125)
+
+
+def test_a_negative_sell_price_makes_storing_surplus_pay_without_curtailment():
+    hold, store = _export_costs(-0.2, curtailable=False)
+
+    assert hold == pytest.approx(0.2)
+    assert store == pytest.approx(0.18)
+
+
+def test_free_curtailment_keeps_exports_at_a_negative_price_free():
+    assert _export_costs(-0.2, curtailable=True) == pytest.approx((0.0, 0.0))
+
+
+def test_a_positive_sell_price_is_credited_either_way():
+    for curtailable in (False, True):
+        assert _export_costs(0.2, curtailable=curtailable) == pytest.approx((-0.2, -0.18))
+
+
+def test_exports_above_the_limit_are_not_priced_at_a_negative_price():
+    assert _export_costs(-0.2, curtailable=False, export_max_w=500.0) == pytest.approx((0.1, 0.1))
