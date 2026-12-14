@@ -2254,10 +2254,11 @@ def _tank_occurrences(
 ) -> list[tuple[int, int]]:
     if not load.wants_to_run:
         return []
-    # Look a day past the horizon: a window that opens inside it but closes
-    # after it is dropped for a load that needs whole windows, yet the tank's
-    # temperature targets still reach into it, so its mask must too.
-    day_steps = round(timedelta(days=1) / step)
+    # Look past the horizon: a window that opens inside it but closes after it
+    # is dropped for a load that needs whole windows, yet the tank's
+    # temperature targets still reach into it, so its mask must too. Two days
+    # leave room for a 25-hour DST day.
+    day_steps = round(timedelta(days=2) / step)
     return [
         (start, end)
         for start, end in window_occurrences(
