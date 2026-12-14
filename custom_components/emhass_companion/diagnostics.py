@@ -549,6 +549,8 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
                             "forced_at",
                             "last_completion_reason",
                             "last_completion_at",
+                            "minimum_hours_between_runs",
+                            "last_run_end",
                             "plan_assumed_until",
                             "plan_scheduled_now",
                             "plan_power_now_w",
