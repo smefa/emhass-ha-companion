@@ -1281,6 +1281,12 @@ def _solve_window(
     export_max = tail.grid.export_max_w
     no_charge = battery.no_charge_from_grid
     no_discharge = battery.no_discharge_to_grid
+    # Exporting is priced by its sign, as EMHASS prices it, unless curtailment
+    # is on: then surplus can be shed for free and a negative price is never
+    # paid. Approximation: export above ``export_max`` is still dropped
+    # unpriced, and curtailment is read from the grid setting, not the
+    # resolved payload (profiles can override it).
+    curtailable = bool(tail.grid.compute_curtailment)
     # Half a level of AC charge: the slack that rounds PV to the nearest jump.
     charge_slack_w = level_wh / (2 * charge_efficiency * step_hours)
 
@@ -1301,7 +1307,8 @@ def _solve_window(
             exported = min(-grid_w, export_max) if grid_w < 0.0 else 0.0
             if no_discharge and p_ac < 0.0:
                 exported = min(exported, surplus_w)
-            cost = imported * slot.buy - exported * max(slot.sell, 0.0)
+            export_price = max(slot.sell, 0.0) if curtailable else slot.sell
+            cost = imported * slot.buy - exported * export_price
             moves.append((index, cost * step_hours / 1000 + wear[index]))
         return moves
 
