@@ -166,3 +166,67 @@ def test_how_the_last_run_ended_outlives_the_run():
     _restore_requested(restored, attrs)
     assert restored.last_completion_reason == COMPLETION_NEVER_STARTED
     assert restored.last_completion_at == T0 + timedelta(hours=1)
+
+
+def _switch(load: DeferrableRuntime, key: str):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.emhass_companion.switch import (
+        LOAD_SWITCHES,
+        LoadSwitch,
+    )
+
+    description = next(d for d in LOAD_SWITCHES if d.key == key)
+    coordinator = MagicMock()
+    coordinator.async_request_settings_refresh = AsyncMock()
+    switch = LoadSwitch.__new__(LoadSwitch)
+    switch.coordinator = coordinator
+    switch.load = load
+    switch.entity_description = description
+    return switch, coordinator
+
+
+async def test_repeated_turn_on_keeps_a_running_request_untouched():
+    load = _load()
+    load.request(T0)
+    load.request_runtime = timedelta(minutes=30)
+    load.seen_running = True
+    switch, coordinator = _switch(load, "requested")
+
+    await switch.async_turn_on()
+
+    assert load.requested_at == T0
+    assert load.request_runtime == timedelta(minutes=30)
+    assert load.seen_running
+    coordinator.async_request_settings_refresh.assert_not_awaited()
+
+
+async def test_repeated_turn_off_keeps_the_last_completion():
+    load = _load()
+    load.last_completion_reason = COMPLETION_NEVER_STARTED
+    switch, coordinator = _switch(load, "requested")
+
+    await switch.async_turn_off()
+
+    assert load.last_completion_reason == COMPLETION_NEVER_STARTED
+    coordinator.async_request_settings_refresh.assert_not_awaited()
+
+
+async def test_turn_on_from_off_arms_and_refreshes():
+    load = _load()
+    switch, coordinator = _switch(load, "requested")
+
+    await switch.async_turn_on()
+
+    assert load.requested
+    coordinator.async_request_settings_refresh.assert_awaited_once()
+
+
+async def test_requested_off_still_cancels_a_pending_sequence():
+    load = _load()
+    load.sequence_start_pending = True
+    switch, _ = _switch(load, "requested")
+
+    await switch.async_turn_off()
+
+    assert not load.sequence_start_pending
