@@ -164,6 +164,13 @@ DAY: timedelta = timedelta(hours=24)
 # Python on a Raspberry Pi.
 SOC_LEVELS: int = 33
 
+# Ceiling for the adaptive level count. A jump is a whole number of levels, so
+# when one step moves less energy than one level (a big battery behind a small
+# inverter, or short steps) every jump is blocked and the plan cannot move at
+# all. The solver adds levels until one level fits inside one step's energy,
+# never fewer than :data:`SOC_LEVELS` and never more than this.
+MAX_SOC_LEVELS: int = 129
+
 # Both tolerances below are kWh per :data:`TOLERANCE_REFERENCE_WH` of battery,
 # valued at the window's typical import price (:func:`_price_scale`), not money:
 # a fixed money band is ten times wider in EUR than in the SEK it was tuned in,
@@ -598,7 +605,8 @@ def _shadow_plan(tail: _Tail) -> EndSocDecision:
     by 0.26 SEK per decision overall and 0.23 in winter, on better mean, median
     and p90 in every season.
 
-    **Cost.** 33 SOC levels over ~96 half-hour steps: about 22 ms per call on
+    **Cost.** 33 SOC levels (more when one step moves less energy than a level;
+    see :data:`MAX_SOC_LEVELS`) over ~96 half-hour steps: about 22 ms per call on
     this Raspberry Pi 4, measured, against a whole ``decide_end_soc`` of 23 ms
     -- so the solver is essentially the entire cost of the module, once per
     optimisation cycle. Halve it by dropping :data:`SOC_LEVELS` if that ever
@@ -1203,13 +1211,7 @@ def _solve_window(
     discharge_efficiency = battery.discharge_efficiency or 1.0
     step_hours = tail.step_hours
 
-    levels = SOC_LEVELS
     bottom = max(0.0, min(floor, tail.soc_init))
-    soc_grid = [bottom + (ceiling - bottom) * index / (levels - 1) for index in range(levels)]
-    level_wh = (ceiling - bottom) / (levels - 1) * capacity
-    # First level at or above the reserve; nothing discharges to a level below it.
-    reserve_index = next(index for index, soc in enumerate(soc_grid) if soc >= floor - 1e-9)
-
     reach = (
         max(
             battery.charge_power_max_w * charge_efficiency,
@@ -1217,6 +1219,27 @@ def _solve_window(
         )
         * step_hours
     )
+    levels = SOC_LEVELS
+    # The slower direction sets the resolution, or it would stay blocked.
+    slowest = min(
+        (
+            energy
+            for energy in (
+                battery.charge_power_max_w * charge_efficiency * step_hours,
+                battery.discharge_power_max_w / discharge_efficiency * step_hours,
+            )
+            if energy > 0
+        ),
+        default=0.0,
+    )
+    if slowest > 0:
+        needed = ceil((ceiling - bottom) * capacity / slowest) + 1
+        levels = max(SOC_LEVELS, min(MAX_SOC_LEVELS, needed))
+    soc_grid = [bottom + (ceiling - bottom) * index / (levels - 1) for index in range(levels)]
+    level_wh = (ceiling - bottom) / (levels - 1) * capacity
+    # First level at or above the reserve; nothing discharges to a level below it.
+    reserve_index = next(index for index, soc in enumerate(soc_grid) if soc >= floor - 1e-9)
+
     span = min(levels - 1, max(1, ceil(reach / level_wh)))
 
     power: list[float] = []

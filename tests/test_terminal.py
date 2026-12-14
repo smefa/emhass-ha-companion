@@ -975,3 +975,50 @@ def test_a_dear_day_after_a_48_hour_horizon_carries_more_than_a_cheap_one():
         return _long_horizon([value * 1.25 + 0.80 for value in spot], sell_price=_series(spot)).soc
 
     assert pin(4.0) > pin(0.1)
+
+
+def _low_power(step: timedelta, capacity_wh: float, power_w: float):
+    """A big battery behind a small inverter, grid charging allowed."""
+    count = int(timedelta(hours=48) / step)
+
+    def series(fn):
+        return Series(Point(T0 + i * step, fn(i)) for i in range(count))
+
+    battery = _battery(
+        capacity_wh=capacity_wh,
+        charge_power_max_w=power_w,
+        discharge_power_max_w=power_w,
+        soc_min=0.10,
+        soc_max=1.0,
+        soc_target=0.12,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        no_discharge_to_grid=True,
+    )
+    return decide_end_soc(
+        mode=END_SOC_OPTIMIZED,
+        soc_init=0.10,
+        battery=battery,
+        now=T0,
+        horizon_end=HORIZON_END,
+        step=step,
+        load=series(lambda i: 1200.0),
+        pv=series(lambda i: 0.0),
+        buy_price=series(lambda i: 0.20 + 0.01 * (i % 5)),
+        sell_price=series(lambda i: 0.20 + 0.01 * (i % 5)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("step_minutes", "capacity_wh", "power_w"),
+    [(15, 16_000, 800), (5, 22_000, 5_000)],
+)
+def test_a_step_smaller_than_a_soc_level_still_reaches_the_reserve(
+    step_minutes, capacity_wh, power_w
+):
+    """One step moves less energy than 1/33 of the span: the grid must refine."""
+    decision = _low_power(timedelta(minutes=step_minutes), capacity_wh, power_w)
+
+    assert "reserve_unreachable" not in decision.details
+    assert decision.details["levels"] > terminal.SOC_LEVELS
+    assert decision.soc >= 0.12
