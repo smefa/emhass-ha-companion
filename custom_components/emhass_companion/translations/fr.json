@@ -1350,7 +1350,10 @@
         "name": "Pilotage du parc armé"
       },
       "fleet_battery_control": {
-        "name": "Pilotage de {battery} activé"
+        "name": "Envoi des commandes de {battery}"
+      },
+      "fleet_inverter_enabled": {
+        "name": "{inverter} activé"
       }
     },
     "select": {

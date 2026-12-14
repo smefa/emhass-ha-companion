@@ -72,7 +72,8 @@ Only present once a second inverter has been added; see
 | Planned AC power of *inverter* | sensor | planned AC output |
 | Opposing battery flow | sensor | power charged into one battery while another discharges |
 | Fleet control armed | switch | consent to command the fleet; withdrawn when the topology changes |
-| *Battery* control enabled | switch | per extra battery; off by default |
+| *Battery* send commands | switch | per extra battery; off by default |
+| *Inverter* enabled | switch | per extra inverter; on by default. Off leaves it out of the plan and writes nothing to it (reloads the integration). Not a power switch |
 
 ## Deferrable and thermal loads
 

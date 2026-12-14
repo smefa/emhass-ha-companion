@@ -1350,7 +1350,10 @@
         "name": "Fleet control armed"
       },
       "fleet_battery_control": {
-        "name": "{battery} control enabled"
+        "name": "{battery} send commands"
+      },
+      "fleet_inverter_enabled": {
+        "name": "{inverter} enabled"
       }
     },
     "select": {

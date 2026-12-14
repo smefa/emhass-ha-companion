@@ -72,7 +72,7 @@ two that ship in-box:
 
 With several inverters each one gets its own profile, picked in its **Control
 this battery** step. Control then also needs **Fleet control armed** and, for
-every battery after the first, its own **… control enabled** switch — all off
+every battery after the first, its own **… send commands** switch — all off
 to begin with. See **[Several batteries or
 inverters](multiple_inverters.md)**.
 

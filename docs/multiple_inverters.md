@@ -42,8 +42,13 @@ Charged and discharged energy are kept by the [savings tracking](savings.md), wh
 
 Writing to hardware needs, per battery: a control profile, the master
 **Control enabled** switch, the **Fleet control armed** switch and, for every
-battery after the first, its own **… control enabled** switch. Battery 0
+battery after the first, its own **… send commands** switch. Battery 0
 follows the master switch alone, as a single-battery site always has.
+
+Each extra inverter also has an **… enabled** switch, on by default. Turning it
+off takes the inverter, its battery and its PV out of the plan and sends it
+nothing; it keeps running on its own settings. It does not power the inverter
+off, and it reloads the integration. Re-enabling needs no new arming.
 
 **Fleet control armed** stores a fingerprint of every battery and inverter id
 and each controlled inverter's profile, options and phase. Control is only

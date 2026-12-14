@@ -56,7 +56,7 @@ async def _setup(hass: HomeAssistant, monkeypatch, topology: Topology):
     for module in _MODULES:
         monkeypatch.setattr(
             f"custom_components.emhass_companion.{module}.build_topology_from_entry",
-            lambda _entry: topology,
+            lambda _entry, **_kw: topology,
         )
     entry = MockConfigEntry(domain=DOMAIN, data={"url": "http://localhost:5000"}, options=_OPTIONS)
     entry.add_to_hass(hass)

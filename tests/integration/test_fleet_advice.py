@@ -47,7 +47,7 @@ async def _setup(hass: HomeAssistant, monkeypatch, topology: Topology | None):
         for module in ("sensor", "coordinator"):
             monkeypatch.setattr(
                 f"custom_components.emhass_companion.{module}.build_topology_from_entry",
-                lambda _entry: topology,
+                lambda _entry, **_kw: topology,
             )
     entry = MockConfigEntry(domain=DOMAIN, data={"url": "http://localhost:5000"}, options=_OPTIONS)
     entry.add_to_hass(hass)
@@ -140,7 +140,7 @@ async def test_a_plan_for_a_replaced_topology_is_not_advertised(
     swapped = _tester_topology(second_battery_id="battery_c")
     monkeypatch.setattr(
         "custom_components.emhass_companion.coordinator.build_topology_from_entry",
-        lambda _entry: swapped,
+        lambda _entry, **_kw: swapped,
     )
     entry.runtime_data.coordinator.async_update_listeners()
     await hass.async_block_till_done()

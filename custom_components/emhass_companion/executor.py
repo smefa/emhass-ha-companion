@@ -1392,7 +1392,8 @@ class Executor:
         """Why no battery of this site may be commanded right now, or None."""
         if errors := shared_actuator_errors(topology):
             return " ".join(errors)
-        if self.coordinator.fleet_armed_signature != control_signature(topology):
+        configured = build_topology_from_entry(self.coordinator.config_entry, include_disabled=True)
+        if self.coordinator.fleet_armed_signature != control_signature(configured):
             return "fleet control is not armed for the site as it is now"
         return None
 

@@ -47,6 +47,7 @@ from .const import (
     CONF_INVERTER_AC_OUTPUT_MAX,
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_ENABLED,
     CONF_INVERTER_NAME,
     CONF_INVERTER_PHASE,
     CONF_PROFILE,
@@ -773,9 +774,18 @@ def primary_inverter_row_wanted(entry: ConfigEntry) -> bool:
     )
 
 
-def build_topology_from_entry(entry: ConfigEntry) -> Topology:
-    """Build a :class:`Topology` directly from a Home Assistant config entry."""
-    return build_topology(entry.options, inverter_subentries=inverter_subentries_of(entry))
+def build_topology_from_entry(entry: ConfigEntry, *, include_disabled: bool = False) -> Topology:
+    """Build a :class:`Topology` directly from a Home Assistant config entry.
+
+    Inverters switched off through their "enabled" switch are left out unless
+    ``include_disabled`` is set, so the plan and the executor never see them.
+    """
+    subentries = inverter_subentries_of(entry)
+    if not include_disabled:
+        subentries = tuple(
+            row for row in subentries if row[2].get(CONF_INVERTER_ENABLED, True) is not False
+        )
+    return build_topology(entry.options, inverter_subentries=subentries)
 
 
 def subentry_inverter_id(subentry_id: str) -> str:

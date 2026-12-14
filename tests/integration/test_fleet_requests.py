@@ -62,7 +62,7 @@ async def _coordinator(
     if topology is not None:
         monkeypatch.setattr(
             "custom_components.emhass_companion.coordinator.build_topology_from_entry",
-            lambda _entry: topology,
+            lambda _entry, **_kw: topology,
         )
     hass.states.async_set(BATTERY_ZERO_SOC, "40")
     hass.states.async_set(BATTERY_ONE_SOC, "80")
