@@ -41,6 +41,17 @@ from . import snow_cover
 from .const import CONF_URL, DOMAIN, ML_MIN_HISTORY_DAYS, NET_HOUSE_LOAD_KEY, USER_PROFILE_DIR
 from .coordinator import EmhassCoordinator
 from .deferrable import live_settings
+from .fleet import (
+    PRIMARY_BATTERY_ID,
+    TopologyError,
+    build_topology_from_entry,
+    control_signature,
+    derive_emhass_topology,
+    request_snapshot,
+    shared_actuator_errors,
+    topology_warnings,
+    validate_topology,
+)
 from .health import collect_entity_references, walk_entity_candidates
 from .infeasibility import headline
 
@@ -183,6 +194,7 @@ async def async_get_config_entry_diagnostics(
         "environment": environment_section,
         "backend": backend_section,
         "subentries": subentries_section,
+        "fleet": _fleet_section(hass, coordinator, entry),
         "loads": loads_section,
         "entities": entities_section,
         "custom_profiles": custom_profiles_section,
@@ -461,6 +473,121 @@ def _subentries_section(entry: ConfigEntry) -> list[dict[str, Any]]:
     except Exception as err:  # noqa: BLE001
         return [{"error": str(err)}]
     return sorted(items, key=lambda item: (item["subentry_type"], item["title"]))
+
+
+# -- multi-inverter fleet ---------------------------------------------------
+
+
+def _entity_state(hass: HomeAssistant, entity_id: str | None) -> str | None:
+    if not entity_id:
+        return None
+    state = hass.states.get(entity_id)
+    return "missing" if state is None else state.state
+
+
+def _fleet_section(
+    hass: HomeAssistant, coordinator: EmhassCoordinator, entry: ConfigEntry
+) -> dict[str, Any]:
+    """Multi-inverter topology, arming and per-battery control state.
+
+    The raw subentries say what was configured; this says what the integration
+    resolved it to and why a given battery would or would not be commanded.
+    """
+    try:
+        executor = entry.runtime_data.executor
+        configured = build_topology_from_entry(entry, include_disabled=True)
+        active = build_topology_from_entry(entry)
+        active_ids = {inverter.id for inverter in active.inverters}
+        signature = control_signature(configured)
+        errors = validate_topology(active)
+        result: dict[str, Any] = {
+            "is_fleet": len(active.inverters) > 1,
+            "inverters": [
+                {
+                    "id": inverter.id,
+                    "name": inverter.name,
+                    "enabled": inverter.id in active_ids,
+                    "role": configured.inverter_type(inverter.id).value,
+                    "control_profile": inverter.control_profile,
+                    "phase": inverter.phase,
+                    "ac_output_max_w": inverter.ac_output_max_w,
+                    "ac_input_max_w": inverter.ac_input_max_w,
+                    "efficiency_dc_ac": inverter.efficiency_dc_ac,
+                    "efficiency_ac_dc": inverter.efficiency_ac_dc,
+                    "batteries": [b.id for b in configured.batteries_for_inverter(inverter.id)],
+                    "pv_arrays": [p.id for p in configured.pv_arrays_for_inverter(inverter.id)],
+                }
+                for inverter in configured.inverters
+            ],
+            "topology_errors": list(errors),
+            "topology_warnings": list(topology_warnings(active)),
+            "shared_actuator_errors": list(shared_actuator_errors(active)),
+            "arming": {
+                "armed": coordinator.fleet_armed_signature == signature,
+                "armed_signature": coordinator.fleet_armed_signature,
+                "current_signature": signature,
+                "site_blocker": executor._fleet_site_blocker(active),
+            },
+            "control_enabled": coordinator.control_enabled,
+        }
+        if not errors and len(active.inverters) > 1:
+            emhass = derive_emhass_topology(active)
+            result["emhass_indices"] = {
+                "number_of_inverters": emhass.number_of_inverters,
+                "battery_inverter_index": list(emhass.battery_inverter_index),
+                "pv_plant_inverter_index": list(emhass.pv_plant_inverter_index),
+                "inverter_ids": list(emhass.inverter_ids),
+                "battery_ids": list(emhass.battery_ids),
+                "pv_array_ids": list(emhass.pv_array_ids),
+            }
+        result["batteries"] = [
+            {
+                "id": battery.id,
+                "inverter_id": battery.inverter_id,
+                "name": battery.name,
+                "capacity_wh": battery.capacity_wh,
+                "charge_power_max_w": battery.charge_power_max_w,
+                "discharge_power_max_w": battery.discharge_power_max_w,
+                "soc_entity": battery.soc_entity,
+                "soc_state": _entity_state(hass, battery.soc_entity),
+                "power_entity": battery.power_entity,
+                "power_state": _entity_state(hass, battery.power_entity),
+                "power_invert": battery.power_invert,
+                "send_commands": (
+                    None
+                    if battery.id == PRIMARY_BATTERY_ID
+                    else coordinator.battery_control_enabled.get(battery.id, False)
+                ),
+                "blocker": executor.fleet_battery_blocker(active, battery),
+                "stale_reason": executor._fleet_stale_reason(battery),
+            }
+            for battery in active.batteries
+        ]
+        result["pv_arrays"] = [
+            {
+                "id": pv.id,
+                "inverter_id": pv.inverter_id,
+                "live_power_entity": pv.live_power_entity,
+                "live_power_state": _entity_state(hass, pv.live_power_entity),
+                "forecast_is_ac": pv.forecast_is_ac,
+            }
+            for pv in active.pv_arrays
+        ]
+        plan = coordinator.data.plan if coordinator.data else None
+        try:
+            current = request_snapshot(active)
+        except TopologyError as err:
+            current = None
+            result["snapshot_error"] = str(err)
+        result["plan"] = {
+            "has_snapshot": plan is not None and plan.snapshot is not None,
+            "matches_topology": coordinator._plan_matches_topology(),
+            "plan_snapshot": _jsonable(plan.snapshot) if plan is not None else None,
+            "current_snapshot": _jsonable(current),
+        }
+        return result
+    except Exception as err:  # noqa: BLE001
+        return {"error": str(err)}
 
 
 # -- live load settings -------------------------------------------------------

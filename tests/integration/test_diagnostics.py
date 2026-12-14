@@ -224,8 +224,55 @@ async def test_every_new_section_is_present(hass: HomeAssistant) -> None:
         "custom_profiles",
         "logs",
         "triage",
+        "fleet",
     ):
         assert key in diagnostics
+
+
+async def test_fleet_section_reports_topology_and_the_excluded_inverter(
+    hass: HomeAssistant,
+) -> None:
+    battery = {"has_battery": True, "battery": {"capacity_wh": 5000}}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={},
+        subentries_data=[
+            {
+                "subentry_type": "inverter",
+                "title": "Second",
+                "unique_id": "second",
+                "data": battery,
+            },
+            {
+                "subentry_type": "inverter",
+                "title": "Off",
+                "unique_id": "off",
+                "data": {**battery, "enabled": False},
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.emhass_companion.EmhassClient") as client_cls:
+        client_cls.return_value = AsyncMock(spec=EmhassClient)
+        client_cls.return_value.async_get_version = AsyncMock(return_value="0.17.9")
+        client_cls.return_value.async_get_config = AsyncMock(return_value={})
+        client_cls.return_value.base_url = "http://localhost:5000"
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    fleet = (await async_get_config_entry_diagnostics(hass, entry))["fleet"]
+
+    assert "error" not in fleet
+    enabled = {inverter["name"]: inverter["enabled"] for inverter in fleet["inverters"]}
+    assert enabled["Second"] is True
+    assert enabled["Off"] is False
+    assert fleet["arming"]["armed"] is False
+    assert fleet["arming"]["site_blocker"]
+    assert {battery["id"] for battery in fleet["batteries"]}.isdisjoint(
+        {i["batteries"][0] for i in fleet["inverters"] if not i["enabled"]}
+    )
+    assert all(battery["blocker"] for battery in fleet["batteries"])
 
 
 async def test_last_payload_is_still_top_level_where_the_old_script_expects_it(
