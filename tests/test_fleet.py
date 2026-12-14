@@ -675,3 +675,20 @@ def test_only_the_first_subentry_can_take_over_pv_array_0():
     assert topology.pv_arrays[0].inverter_id == "inverter_a"
     assert topology.pv_arrays_for_inverter("inverter_b") == ()
     assert validate_topology(topology)  # B has nothing attached
+
+
+def test_disabled_inverter_subentry_is_left_out_of_topology():
+    from types import SimpleNamespace
+
+    def row(data):
+        return SimpleNamespace(subentry_type="inverter", title="B", data=data)
+
+    data = {"has_battery": True, "battery": {"capacity_wh": 5000}}
+    entry = SimpleNamespace(
+        options={},
+        subentries={"b": row({**data, "enabled": False}), "c": row(data)},
+    )
+    ids = lambda t: {i.id for i in t.inverters}  # noqa: E731
+    assert "inverter_b" not in ids(build_topology_from_entry(entry))
+    assert "inverter_c" in ids(build_topology_from_entry(entry))
+    assert "inverter_b" in ids(build_topology_from_entry(entry, include_disabled=True))

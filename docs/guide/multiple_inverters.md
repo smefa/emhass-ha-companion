@@ -64,7 +64,7 @@ On the integration's device:
   battery while another discharges. Nothing is wrong with the number, but if
   it stays high for hours, one battery is just feeding the other and you
   lose the round-trip efficiency.
-- Per-battery **… control enabled**, and **Fleet control armed** (below).
+- Per-battery **… send commands**, and **Fleet control armed** (below).
 
 The **[Batteries and inverters card](dashboard_cards.md#batteries-and-inverters-card)**
 draws all of it.
@@ -76,7 +76,7 @@ Four things must be on before anything is written to a battery:
 1. An inverter profile is chosen for that battery.
 2. **Control enabled** (the master switch).
 3. **Fleet control armed**.
-4. For every battery after the first, its own **… control enabled** switch.
+4. For every battery after the first, its own **… send commands** switch.
 
 All of them start **off**. Arming is tied to your setup: add, remove or
 re-point a battery or inverter and the arming is withdrawn, so you have to

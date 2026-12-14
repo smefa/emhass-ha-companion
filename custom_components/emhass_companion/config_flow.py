@@ -105,6 +105,7 @@ from .const import (
     CONF_INVERTER_AC_OUTPUT_MAX,
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_ENABLED,
     CONF_INVERTER_PHASE,
     CONF_LATEST_END,
     CONF_LOAD,
@@ -3381,6 +3382,9 @@ class InverterSubentryFlow(ConfigSubentryFlow):
     def _finish(self) -> SubentryFlowResult:
         data = dict(self._data)
         if self.source == SOURCE_RECONFIGURE:
+            enabled = self._get_reconfigure_subentry().data.get(CONF_INVERTER_ENABLED)
+            if enabled is not None:
+                data[CONF_INVERTER_ENABLED] = enabled
             return self.async_update_and_abort(
                 self._get_entry(),
                 self._get_reconfigure_subentry(),

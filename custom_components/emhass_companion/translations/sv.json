@@ -1350,7 +1350,10 @@
         "name": "Flottstyrning aktiverad"
       },
       "fleet_battery_control": {
-        "name": "Styrning av {battery} aktiverad"
+        "name": "Skicka kommandon till {battery}"
+      },
+      "fleet_inverter_enabled": {
+        "name": "{inverter} aktiverad"
       }
     },
     "select": {

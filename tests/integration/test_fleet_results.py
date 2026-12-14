@@ -62,7 +62,7 @@ async def _fleet_coordinator(
 def _use_topology(monkeypatch, topology: Topology) -> None:
     monkeypatch.setattr(
         "custom_components.emhass_companion.coordinator.build_topology_from_entry",
-        lambda _entry: topology,
+        lambda _entry, **_kw: topology,
     )
 
 

@@ -27,6 +27,7 @@ from .const import (
     ATTR_REQUEST_RUNTIME_SECONDS,
     ATTR_REQUESTED_AT,
     ATTR_SEEN_RUNNING,
+    CONF_INVERTER_ENABLED,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime
@@ -36,10 +37,48 @@ from .fleet import (
     Battery,
     build_topology_from_entry,
     control_signature,
+    inverter_subentries_of,
+    subentry_inverter_id,
 )
 from .hot_water_plan import PeriodEnabled, async_setup_period_entities
 
 PARALLEL_UPDATES = 1
+
+
+class FleetInverterEnabledSwitch(EmhassEntity, SwitchEntity):
+    """Whether EMHASS plans for this inverter at all.
+
+    Off leaves the inverter, its battery and its PV out of the plan and sends it
+    nothing; it keeps running on its own settings. It is not a power switch.
+    The value lives in the inverter's subentry, so changing it reloads the entry.
+    """
+
+    _attr_translation_key = "fleet_inverter_enabled"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: EmhassCoordinator, subentry_id: str, title: str) -> None:
+        super().__init__(coordinator, f"{subentry_inverter_id(subentry_id)}_enabled")
+        self._subentry_id = subentry_id
+        self._attr_translation_placeholders = {"inverter": title}
+
+    @property
+    def is_on(self) -> bool:
+        subentry = self.coordinator.config_entry.subentries.get(self._subentry_id)
+        return subentry is None or subentry.data.get(CONF_INVERTER_ENABLED, True) is not False
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._set(False)
+
+    def _set(self, value: bool) -> None:
+        entry = self.coordinator.config_entry
+        if (subentry := entry.subentries.get(self._subentry_id)) is None:
+            return
+        self.hass.config_entries.async_update_subentry(
+            entry, subentry, data={**subentry.data, CONF_INVERTER_ENABLED: value}
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -310,10 +349,15 @@ async def async_setup_entry(
     async_setup_period_entities(entry, async_add_entities, PeriodEnabled)
     async_add_entities([EmhassControlSwitch(coordinator)])
     topology = build_topology_from_entry(entry)
-    if len(topology.inverters) > 1:
+    configured = build_topology_from_entry(entry, include_disabled=True)
+    if len(configured.inverters) > 1:
         async_add_entities(
             [
                 FleetArmedSwitch(coordinator),
+                *(
+                    FleetInverterEnabledSwitch(coordinator, subentry_id, title)
+                    for subentry_id, title, _data in inverter_subentries_of(entry)
+                ),
                 *(
                     FleetBatteryControlSwitch(coordinator, battery)
                     for battery in topology.batteries
@@ -437,7 +481,9 @@ class FleetArmedSwitch(EmhassEntity, SwitchEntity, RestoreEntity):
             self.coordinator.fleet_armed_signature = self._current_signature()
 
     def _current_signature(self) -> str:
-        return control_signature(build_topology_from_entry(self.coordinator.config_entry))
+        return control_signature(
+            build_topology_from_entry(self.coordinator.config_entry, include_disabled=True)
+        )
 
     @property
     def is_on(self) -> bool:

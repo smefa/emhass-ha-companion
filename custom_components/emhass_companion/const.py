@@ -998,6 +998,8 @@ CONF_FLEET_ENABLED: Final = "fleet_enabled"
 CONF_HAS_BATTERY: Final = "has_battery"
 CONF_HAS_SOLAR: Final = "has_solar"
 CONF_USE_PRIMARY_PV: Final = "use_primary_pv"
+# False takes the inverter out of the plan (set by its "enabled" switch).
+CONF_INVERTER_ENABLED: Final = "enabled"
 CONF_INVERTER_NAME: Final = "name"
 # Sub-blobs inside an Inverter subentry's data.
 CONF_FLEET_BATTERY: Final = "battery"
