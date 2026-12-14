@@ -748,6 +748,7 @@ PRICE_INTEGRATION_ORDER: Final = (
     "price/entsoe",
     "price/amberelectric",
     "price/amber_express",
+    "price/elcom",
     "price/generic_attribute",
 )
 """The order the integrations are listed in; the fixed price is its own choice."""
