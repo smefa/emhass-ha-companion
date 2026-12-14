@@ -43,6 +43,7 @@ from custom_components.emhass_companion.terminal import (
     CANDIDATES,
     LOAD_SOURCE_LAST_PLAN,
     LOAD_SOURCE_PROFILE,
+    PRICE_MODEL_SUPPLIED,
     PRICE_MODEL_TARIFF,
     PRICE_MODEL_UNTRUSTED,
     PRICE_TAIL_FORECAST,
@@ -612,28 +613,41 @@ def test_the_shadow_plan_solves_the_window_and_shows_its_working():
     assert decision.details["plan_cost"] <= decision.details["cost_at_full"]
 
 
-def test_the_shadow_plan_recovers_the_import_tariff_from_the_sell_curve():
-    """_Tail carries no buy series, so the horizon's own prices are inferred.
+def test_the_shadow_plan_reads_supplied_horizon_prices_directly():
+    """Buy and sell both cover the horizon, so neither is reconstructed.
 
-    Both curves come off one spot price through an affine tariff -- here this
-    house's own ``1.25x + 0.80`` -- so a fit over the tail's matched pairs
-    recovers it exactly.
+    The sell curve carries a daytime premium that no affine tariff explains; a
+    fit would fail and flatten prices that were in fact supplied.
     """
+    buy = [0.20 + 0.01 * (i % 5) for i in range(48)]
+    sell = [value + (0.03 if 6 <= i % 24 < 12 else 0.0) for i, value in enumerate(buy)]
+    decision = _decide(buy_price=_series(buy), sell_price=_series(sell))
+
+    assert decision.details["price_model"] == PRICE_MODEL_SUPPLIED
+    assert decision.details["guessed_slots"] == 0
+
+
+def test_a_supplied_buy_curve_is_not_guessed_when_export_data_is_absent():
+    buy = [0.20 + 0.01 * (i % 5) for i in range(48)]
+    decision = _decide(buy_price=_series(buy))
+
+    assert decision.details["price_model"] == PRICE_MODEL_SUPPLIED
+    assert decision.details["guessed_slots"] == 0
+
+
+def test_a_missing_horizon_buy_side_is_recovered_from_a_fitting_sell_curve():
+    """Where the buy series does not reach the horizon, fit it from the tail's pairs."""
     spot = [0.5 + 0.1 * (i % 7) for i in range(48)]
-    decision = _decide(
-        buy_price=_series([value * 1.25 + 0.80 for value in spot]),
-        sell_price=_series(spot),
-    )
+    buy = Series(Point(T0 + i * HOUR, v * 1.25 + 0.80) for i, v in enumerate(spot) if i >= 24)
+    decision = _decide(buy_price=buy, sell_price=_series(spot))
 
     assert decision.details["price_model"] == PRICE_MODEL_TARIFF
 
 
 def test_a_tariff_that_will_not_fit_is_not_believed():
-    """A buy curve that is not an affine function of the sell curve."""
-    decision = _decide(
-        buy_price=_series([1.0 + (i % 5) ** 2 for i in range(48)]),
-        sell_price=_series([0.5] * 24 + [1.5] * 24),
-    )
+    """A buy curve missing from the horizon that is no affine function of sell."""
+    buy = Series(Point(T0 + i * HOUR, 1.0 + (i % 5) ** 2) for i in range(24, 48))
+    decision = _decide(buy_price=buy, sell_price=_series([0.5] * 24 + [1.5] * 24))
 
     assert decision.details["price_model"] == PRICE_MODEL_UNTRUSTED
 
