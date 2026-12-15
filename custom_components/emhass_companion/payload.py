@@ -2816,7 +2816,9 @@ def _tank_window_masks(
             for i in range(start, min(end, inputs.horizon_steps)):
                 window[i] = 1.0
         existing = result[index]
-        result[index] = window if existing is None else [a * b for a, b in zip(existing, window, strict=True)]
+        result[index] = (
+            window if existing is None else [a * b for a, b in zip(existing, window, strict=True)]
+        )
         changed = True
     return result if changed or masks is not None else None
 
