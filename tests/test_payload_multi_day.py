@@ -58,7 +58,9 @@ def _load(subentry_id="washer", **overrides) -> DeferrableLoad:
     return DeferrableLoad(**{**defaults, **overrides})
 
 
-def _build(loads, horizon_steps=96, groups=(), grid=None, action=ACTION_MPC, now=NOW, version="0.18.8"):
+def _build(
+    loads, horizon_steps=96, groups=(), grid=None, action=ACTION_MPC, now=NOW, version="0.18.8"
+):
     return build_payload(
         PayloadInputs(
             action=action,
