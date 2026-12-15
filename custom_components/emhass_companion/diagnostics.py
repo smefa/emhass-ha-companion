@@ -616,6 +616,8 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
     """
     try:
         items = []
+        now = dt_util.utcnow()
+        step = coordinator.config.time_step_minutes
         for load in coordinator.loads.all():
             subentry = entry.subentries.get(load.subentry_id)
             seed = subentry.data if subentry else {}
@@ -676,6 +678,8 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
                             "forced_at",
                             "last_completion_reason",
                             "last_completion_at",
+                            "minimum_hours_between_runs",
+                            "last_run_end",
                             "plan_assumed_until",
                             "plan_scheduled_now",
                             "plan_power_now_w",
@@ -684,6 +688,7 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
                             "surplus_budget",
                         )
                     },
+                    "auto_disarm": _auto_disarm_section(coordinator, load, now, step),
                     "thermal": (
                         {
                             key: _jsonable(getattr(load, key))
@@ -708,6 +713,44 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
         _redact_config(item)
         for item in sorted(items, key=lambda item: (item["load_type"], item["name"]))
     ]
+
+
+def _auto_disarm_section(
+    coordinator: EmhassCoordinator, load: Any, now: datetime, step: int
+) -> dict[str, Any]:
+    """The derived values that decide whether a request clears.
+
+    The raw runtime fields are in the bundle, but reading them needs the
+    thresholds and elapsed clocks worked out by hand -- and the live reading
+    the run is judged on is otherwise nowhere in the file.
+    """
+    state = coordinator.hass.states.get(load.running_source) if load.running_source else None
+    try:
+        return {
+            "running_source": load.running_source,
+            "source_state": state.state if state else None,
+            "source_last_updated": _jsonable(state.last_updated) if state else None,
+            "source_watts": load.state_to_power(state),
+            "metered": load.metered,
+            "running_threshold_w": load.running_threshold_w,
+            "idle_power_w": load.idle_power_w,
+            "idle_minutes": load.idle_minutes,
+            "idle_threshold_w": load.idle_threshold_w,
+            "idle_window_s": load.idle_window(step).total_seconds(),
+            "idle_for_s": load.idle_for(now).total_seconds(),
+            "idle_counts": load.idle_counts,
+            "is_commanded": load.is_commanded,
+            "mid_program": load.mid_program(now, step),
+            "in_completion_hold": load.in_completion_hold(now, step),
+            "elapsed_towards_target_s": load.elapsed_towards_target(now).total_seconds(),
+            "target_s": load.operating_hours * 3600,
+            "step_minutes": step,
+            "recent_readings": [
+                {"at": _jsonable(at), "watts": watts} for at, watts in load.recent_readings
+            ],
+        }
+    except Exception as err:  # noqa: BLE001
+        return {"error": str(err)}
 
 
 def _jsonable(value: Any) -> Any:

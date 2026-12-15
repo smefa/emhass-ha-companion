@@ -14,6 +14,7 @@ the registry can be repopulated after a restart.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -493,6 +494,11 @@ class DeferrableRuntime:
     # Why the last run ended, and when. Outlives the request -- see cancel().
     last_completion_reason: str | None = None
     last_completion_at: datetime | None = None
+    # The last few readings the run was judged on, for diagnostics only: the
+    # sensor's own history says what it did, not what Companion saw of it.
+    recent_readings: deque[tuple[datetime, float | None]] = field(
+        default_factory=lambda: deque(maxlen=RECENT_READINGS), repr=False, compare=False
+    )
 
     # Minimum hours between two runs, counted from the end of the last
     # *confirmed* run (see confirm_run). 0 means no delay. Unlike
@@ -963,6 +969,7 @@ class DeferrableRuntime:
     def observe_power(self, watts: float | None, now: datetime) -> None:
         """Fold a power reading into the runtime accumulator."""
         self._ensure_runtime_day(now)
+        self.recent_readings.append((now, watts))
         if watts is None:
             # Treat an unavailable sensor as "stop counting" rather than
             # guessing; an unbounded open interval would inflate runtime. It is
@@ -2332,6 +2339,8 @@ class DeferrableRegistry:
 # lives on the number or select. Kept here, beside the seeding it mirrors, so
 # that adding a field to _from_subentry and forgetting it here is a one-file
 # mistake rather than a silent gap in every support bundle.
+RECENT_READINGS: Final = 30
+
 SEEDED_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     (CONF_RECURRENCE, "recurrence"),
     (CONF_NOMINAL_POWER, "nominal_power_w"),

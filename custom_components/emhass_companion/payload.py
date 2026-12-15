@@ -2701,6 +2701,8 @@ def _deferrable_settings(
                 )
             masks.append(mask)
 
+    masks = _tank_window_masks(loads, masks, len(described), inputs, step, warnings)
+
     settings: dict[str, Any] = {
         "number_of_deferrable_loads": len(described),
         "nominal_power_of_deferrable_loads": [row.nominal_power_w for row in described],
@@ -2756,24 +2758,17 @@ def _deferrable_settings(
     return settings, [load.subentry_id for load in loads], warnings, extra_rows
 
 
-def _spanning_daily_windows(
-    row: _LoadSettings, load: DeferrableLoad, inputs: PayloadInputs, step: timedelta
-) -> _LoadSettings:
-    """Stretch a water tank's single row over every daily window in the horizon.
-
-    EMHASS gives a tank's row one contiguous heating mask and one cap on starts
-    for the whole horizon. The temperature arrays already carry each period's
-    deadline, so the mask only has to reach from the first window's opening to
-    the last one's closing (heating between windows stays allowed), and the
-    start cap grows with the number of windows so a later one is not starved.
-    """
+def _tank_occurrences(
+    load: DeferrableLoad, inputs: PayloadInputs, step: timedelta
+) -> list[tuple[int, int]]:
     if not load.wants_to_run:
-        return row
-    # Look a day past the horizon: a window that opens inside it but closes
-    # after it is dropped for a load that needs whole windows, yet the tank's
-    # temperature targets still reach into it, so its mask must too.
-    day_steps = round(timedelta(days=1) / step)
-    occurrences = [
+        return []
+    # Look past the horizon: a window that opens inside it but closes after it
+    # is dropped for a load that needs whole windows, yet the tank's
+    # temperature targets still reach into it, so its mask must too. Two days
+    # leave room for a 25-hour DST day.
+    day_steps = round(timedelta(days=2) / step)
+    return [
         (start, end)
         for start, end in window_occurrences(
             load.earliest_start,
@@ -2785,6 +2780,59 @@ def _spanning_daily_windows(
         )
         if start < inputs.horizon_steps
     ]
+
+
+def _tank_window_masks(
+    loads: list[DeferrableLoad],
+    masks: list[list[float] | None] | None,
+    count: int,
+    inputs: PayloadInputs,
+    step: timedelta,
+    warnings: list[str],
+) -> list[list[float] | None] | None:
+    """Per-step 0/1 availability that keeps a spanning tank inside each daily window.
+
+    The tank keeps one row (one continuous temperature trajectory); the mask
+    closes the gaps between windows, which the single start/end pair cannot.
+    """
+    result = list(masks) if masks is not None else [None] * count
+    changed = False
+    for index, load in enumerate(loads):
+        if not load.spans_daily_windows:
+            continue
+        occurrences = _tank_occurrences(load, inputs, step)
+        if len(occurrences) < 2:
+            continue
+        if inputs.action != ACTION_MPC or not version_at_least(
+            inputs.backend_version or "", "0.18.9"
+        ):
+            warnings.append(
+                f"{load.name}: keeping the tank off between daily windows needs EMHASS "
+                "0.18.9 or newer and MPC planning; it may heat outside them."
+            )
+            continue
+        window = [0.0] * inputs.horizon_steps
+        for start, end in occurrences:
+            for i in range(start, min(end, inputs.horizon_steps)):
+                window[i] = 1.0
+        existing = result[index]
+        result[index] = window if existing is None else [a * b for a, b in zip(existing, window, strict=True)]
+        changed = True
+    return result if changed or masks is not None else None
+
+
+def _spanning_daily_windows(
+    row: _LoadSettings, load: DeferrableLoad, inputs: PayloadInputs, step: timedelta
+) -> _LoadSettings:
+    """Stretch a water tank's single row over every daily window in the horizon.
+
+    EMHASS gives a tank's row one contiguous heating mask and one cap on starts
+    for the whole horizon. The temperature arrays already carry each period's
+    deadline, so the mask only has to reach from the first window's opening to
+    the last one's closing (heating between windows stays allowed), and the
+    start cap grows with the number of windows so a later one is not starved.
+    """
+    occurrences = _tank_occurrences(load, inputs, step)
     if len(occurrences) < 2:
         return row
     end_index = occurrences[-1][1]

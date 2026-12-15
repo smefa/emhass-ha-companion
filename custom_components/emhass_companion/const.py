@@ -758,6 +758,7 @@ ATTR_IDLE_SINCE: Final = "idle_since"
 ATTR_COMPLETION_REASON: Final = "last_completion_reason"
 ATTR_COMPLETION_AT: Final = "last_completion_at"
 ATTR_LAST_RUN_END: Final = "last_run_end"
+ATTR_NEXT_ELIGIBLE_RUN: Final = "next_eligible_run"
 
 # Battery lockout (planning/battery_lockaout_plan.md). Read straight off the
 # runtime -- the priced series itself needs the run's own buy price, which an

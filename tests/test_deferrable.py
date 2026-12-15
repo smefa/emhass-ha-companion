@@ -1708,6 +1708,24 @@ def test_repeats_by_calendar_day_only_for_a_windowless_daily_load(overrides, exp
 # --- minimum hours between runs ----------------------------------------------
 
 
+def test_next_eligible_run_attribute_follows_the_last_run():
+    from types import SimpleNamespace
+
+    from custom_components.emhass_companion.number import LoadNumber
+
+    def attrs(load):
+        fake = SimpleNamespace(
+            load=load,
+            entity_description=SimpleNamespace(key="minimum_hours_between_runs"),
+        )
+        return LoadNumber.extra_state_attributes.fget(fake)
+
+    load = _load(minimum_hours_between_runs=96)
+    assert attrs(load)["next_eligible_run"] is None
+    load.confirm_run(T0)
+    assert attrs(load)["next_eligible_run"] == (T0 + timedelta(hours=96)).isoformat()
+
+
 def test_a_daily_load_waits_out_the_delay_after_its_run_ends():
     load = _load(minimum_hours_between_runs=72, operating_hours=1.0)
     load.observe_power(2000, T0)

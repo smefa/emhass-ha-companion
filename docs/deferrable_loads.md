@@ -100,6 +100,15 @@ actions:
       entity_id: switch.dishwasher
 ```
 
+## Water tanks over several days
+
+On a plan longer than one day, a water tank stays a single load with one
+temperature trajectory. Companion also sends EMHASS a per-step availability
+mask (`def_availability`), so the tank can only heat inside each local day's
+*Earliest start* – *Latest finish* window, not overnight between them. This
+needs EMHASS 0.18.9+ with `naive-mpc-optim`; on older backends Companion
+warns and keeps the single spanning window.
+
 ## Recurrence: daily vs on-demand
 
 By default a load wants its configured hours every single day. Some loads
@@ -135,7 +144,9 @@ eligible but doesn't run, it stays eligible every cycle until it does.
 - *Run now* ignores the delay. `should_run` explains a held load with the reason
   `waiting between runs`.
 - The time of the last confirmed run is kept in the number's `last_run_end`
-  attribute and survives restarts. Not available on a surplus load.
+  attribute and survives restarts. The `next_eligible_run` attribute shows when
+  the delay ends; it stays empty until the first run has been confirmed, since
+  that is what starts the clock. Not available on a surplus load.
 
 ## Sequence loads
 

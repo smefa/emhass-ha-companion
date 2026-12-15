@@ -30,7 +30,11 @@ def _entry(**data):
 
 
 def _coordinator(load):
-    return SimpleNamespace(loads=SimpleNamespace(all=lambda: [load]))
+    return SimpleNamespace(
+        loads=SimpleNamespace(all=lambda: [load]),
+        config=SimpleNamespace(time_step_minutes=15),
+        hass=SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None)),
+    )
 
 
 def _load(**overrides) -> DeferrableRuntime:
@@ -58,6 +62,14 @@ def test_runtime_progress_and_heat_pump_physics_are_structured():
     assert result["runtime"]["requested_at"] == now.isoformat()
     assert result["thermal"]["heat_pump_model"]["window_area_m2"] == 12
     assert isinstance(result["runtime"]["surplus_budget"], dict)
+
+
+def test_minimum_hours_and_last_run_end_are_reported():
+    end = datetime(2026, 11, 14, tzinfo=UTC)
+    load = _load(minimum_hours_between_runs=96.0, last_run_end=end)
+    runtime = _loads_section(_coordinator(load), _entry())[0]["runtime"]
+    assert runtime["minimum_hours_between_runs"] == 96.0
+    assert runtime["last_run_end"] == end.isoformat()
 
 
 def test_sequence_lockout_and_surplus_evidence_use_json_values():
@@ -143,3 +155,16 @@ def test_a_load_that_cannot_be_read_reports_the_error_rather_than_killing_the_do
     coordinator = SimpleNamespace(loads=SimpleNamespace(all=lambda: 1 / 0))
 
     assert "error" in _loads_section(coordinator, _entry())[0]
+
+
+def test_auto_disarm_section_reports_the_thresholds_the_clearing_uses():
+    load = _load(name="Dishwasher", nominal_power_w=1200.0, power_sensor="sensor.dw_power")
+    load.observe_power(15.0, datetime(2026, 11, 14, 12, tzinfo=UTC))
+    section = _loads_section(_coordinator(load), _entry())[0]["auto_disarm"]
+    assert section["running_threshold_w"] == 120
+    assert section["idle_threshold_w"] == 10
+    assert section["idle_window_s"] == 900
+    assert section["source_watts"] is None
+    assert section["metered"] is True
+    assert section["idle_power_w"] == 10
+    assert section["recent_readings"] == [{"at": "2026-11-14T12:00:00+00:00", "watts": 15.0}]
