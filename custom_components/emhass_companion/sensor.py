@@ -997,6 +997,7 @@ class LoadRuntimeTodaySensor(EmhassLoadEntity, RestoreSensor):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        await self._restore_last_run_end()
         last = await self.async_get_last_sensor_data()
         if last is None or last.native_value is None:
             return
@@ -1021,6 +1022,15 @@ class LoadRuntimeTodaySensor(EmhassLoadEntity, RestoreSensor):
         # have restored the window that decides which day this belongs to.
         self.load.restored_runtime = (elapsed, restored.last_updated)
 
+    async def _restore_last_run_end(self) -> None:
+        restored = await self.async_get_last_state()
+        raw = restored.attributes.get("last_run_end") if restored else None
+        parsed = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+        if parsed is not None and (
+            self.load.last_run_end is None or parsed > self.load.last_run_end
+        ):
+            self.load.last_run_end = parsed
+
     @property
     def native_value(self) -> float:
         return round(self.load.elapsed_today(dt_util.utcnow()).total_seconds() / 3600, 4)
@@ -1032,6 +1042,9 @@ class LoadRuntimeTodaySensor(EmhassLoadEntity, RestoreSensor):
             "completed_timesteps": self.load.completed_timesteps(dt_util.utcnow(), step),
             "currently_running": self.load.is_running,
             "power_sensor": self.load.power_sensor,
+            "last_run_end": (
+                self.load.last_run_end.isoformat() if self.load.last_run_end else None
+            ),
         }
 
 
