@@ -1739,6 +1739,15 @@ def test_a_daily_load_waits_out_the_delay_after_its_run_ends():
     assert load.to_load(T0 + timedelta(hours=74), 30).wants_to_run is True
 
 
+def test_a_run_finished_before_a_restart_still_starts_the_delay():
+    load = _load(minimum_hours_between_runs=72, operating_hours=1.0)
+    stopped = T0 + timedelta(hours=1)
+    load.restored_runtime = (timedelta(hours=1), stopped)
+    load.apply_restored_runtime(stopped + timedelta(minutes=30))
+    assert load.check_auto_disarm(stopped + timedelta(minutes=35)) is True
+    assert load.last_run_end == stopped
+
+
 def test_a_daily_load_is_not_held_back_mid_run():
     load = _load(minimum_hours_between_runs=72, operating_hours=2.0)
     load.observe_power(2000, T0)

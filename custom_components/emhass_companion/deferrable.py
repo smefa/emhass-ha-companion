@@ -442,6 +442,8 @@ class DeferrableRuntime:
     # a restart (see continuous_on_timesteps/continuous_off_timesteps below),
     # the same conservative fallback runtime_today already uses.
     off_since: datetime | None = None
+    # Last write of the restored runtime; stands in for a stop we never saw.
+    restored_stop: datetime | None = None
     runtime_day: date | None = None
     # The runtime sensor's restored value and when it was written, held until
     # every platform has restored its settings: whether it belongs to today
@@ -1067,6 +1069,7 @@ class DeferrableRuntime:
         if self.runtime_date(written_at) == today:
             self.runtime_today = elapsed
             self.runtime_day = today
+            self.restored_stop = written_at
 
     def runtime_date(self, at: datetime) -> date:
         """Accounting date used by both live progress and restart restore.
@@ -1129,6 +1132,7 @@ class DeferrableRuntime:
         self._stop(now)
         self.runtime_today = timedelta()
         self.runtime_day = day
+        self.restored_stop = None
         if was_running:
             # _stop closed the open span to bank it against yesterday; the load
             # itself is still on, so today's span starts now. Without this the
@@ -1380,12 +1384,12 @@ class DeferrableRuntime:
             and self.minimum_hours_between_runs > 0
             and not self.is_running
             and not self.mid_program(now, step_minutes)
-            and self.off_since is not None
-            and (self.last_run_end is None or self.last_run_end < self.off_since)
+            and (stopped := self.off_since or self.restored_stop) is not None
+            and (self.last_run_end is None or self.last_run_end < stopped)
             and target > timedelta()
             and self.elapsed_today(now) >= target
         ):
-            self.confirm_run(self.off_since)
+            self.confirm_run(stopped)
             changed = True
         return changed
 
