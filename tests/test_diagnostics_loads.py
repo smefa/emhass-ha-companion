@@ -66,10 +66,11 @@ def test_runtime_progress_and_heat_pump_physics_are_structured():
 
 def test_minimum_hours_and_last_run_end_are_reported():
     end = datetime(2026, 11, 14, tzinfo=UTC)
-    load = _load(minimum_hours_between_runs=96.0, last_run_end=end)
+    load = _load(minimum_hours_between_runs=96.0, last_run_end=end, restored_stop=end)
     runtime = _loads_section(_coordinator(load), _entry())[0]["runtime"]
     assert runtime["minimum_hours_between_runs"] == 96.0
     assert runtime["last_run_end"] == end.isoformat()
+    assert runtime["restored_stop"] == end.isoformat()
 
 
 def test_sequence_lockout_and_surplus_evidence_use_json_values():

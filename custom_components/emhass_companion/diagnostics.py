@@ -668,6 +668,7 @@ def _loads_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> list[d
                             "runtime_day",
                             "running_since",
                             "off_since",
+                            "restored_stop",
                             "requested_at",
                             "request_runtime",
                             "commanded_since",
