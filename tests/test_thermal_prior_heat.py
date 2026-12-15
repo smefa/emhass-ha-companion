@@ -221,3 +221,36 @@ async def test_coordinator_leaves_loads_without_a_sensor_or_lag_alone(monkeypatc
     )
     result = await EmhassCoordinator._with_prior_heat(fake, rooms, ROW_ZERO)
     assert [load.thermal.prior_heat for load in result] == [None, None, None]
+
+
+def test_clamped_floor_accounts_for_heat_loss_like_emhass():
+    room = _room(
+        heating_rate=0.20257867,
+        cooling_constant=0.003,
+        thermal_inertia=1.5,
+        comfort_temperature=21.9,
+        setback_temperature=21.9,
+        current_temperature=21.6,
+        nominal_power_w=850.0,
+        prior_heat=(84.2, 84.0, 84.2, 84.4, 695.1, 867.4),
+        clamp_floors=True,
+        outdoor=(8.2,) * 12,
+    )
+    floors = room.to_emhass(ROW_ZERO, STEP, 12)["min_temperatures"]
+    reachable = room._reachable(21.6, STEP, 12)
+    assert floors[7] == pytest.approx(reachable[7] - 0.02)
+    assert floors[7] < 21.693448
+    assert floors[0] == pytest.approx(21.9)
+    assert all(f <= r for f, r in zip(floors[1:], reachable[1:], strict=True))
+
+
+def test_reachable_floor_is_not_lowered_by_the_heat_loss_replay():
+    room = _room(
+        current_temperature=19.0,
+        comfort_temperature=19.0,
+        setback_temperature=19.0,
+        prior_heat=(0.0, 0.0),
+        clamp_floors=True,
+        outdoor=(19.0,) * 8,
+    )
+    assert room.to_emhass(ROW_ZERO, STEP, 8)["min_temperatures"] == [19.0] * 8

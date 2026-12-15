@@ -115,6 +115,13 @@ def cop_rate_factor(curve: CopCurve, outdoor: Iterable[float]) -> float:
     return min(1.0, coldest / curve[0][1])
 
 
+# EMHASS pads a short outdoor series with 15 C; floors sit just under the
+# reachable trajectory so the solver has some tolerance.
+EMHASS_DEFAULT_OUTDOOR = 15.0
+REACH_MARGIN_K = 0.02
+CLAMP_EPSILON_K = 1e-6
+
+
 @dataclass(slots=True)
 class ThermalConfig:
     """How one thermal load behaves, and the comfort it must maintain."""
@@ -153,6 +160,10 @@ class ThermalConfig:
     """Measured electrical input (W) for each of the last ``lag_steps`` steps
     before row zero, oldest first -- heat already on its way under
     ``thermal_inertia`` (EMHASS ``prior_heat``). None when not measured."""
+
+    outdoor: tuple[float, ...] = ()
+    """Forecast outdoor temperature at each step from row zero, to replay EMHASS's
+    heat loss when lowering a floor. Empty keeps the gain-only bound."""
 
     def lag_steps(self, step: timedelta) -> int:
         """Whole steps of ``thermal_inertia``, rounded down exactly as EMHASS does.
@@ -194,8 +205,37 @@ class ThermalConfig:
             in_flight = sum(window) / self.nominal_power_w
         return current_temperature + self.heating_rate * step_hours * (planned + in_flight)
 
-    def with_outdoor_forecast(self, outdoor: Iterable[float]) -> ThermalConfig:
+    def _reachable(self, current_temperature: float, step: timedelta, steps: int) -> list[float]:
+        """The temperature at each timestep when heating flat out, as EMHASS computes it.
+
+        Same recurrence as EMHASS's room model: the first L steps use the
+        measured ``prior_heat`` (zeros if unknown), later ones nominal power,
+        and ``outdoor[t]`` drives the loss into timestep t + 1.
+        """
+        hours = step / timedelta(hours=1)
+        lag = self.lag_steps(step)
+        gain = self.heating_rate * hours / self.nominal_power_w
+        cool = self.cooling_constant * hours
+        prior = (
+            [round(v, 1) for v in _lag_window(self.prior_heat, lag)]
+            if self.prior_heat is not None
+            else [0.0] * lag
+        )
+        outdoor = list(self.outdoor[: steps - 1])
+        outdoor += [EMHASS_DEFAULT_OUTDOOR] * (steps - 1 - len(outdoor))
+        temps = [current_temperature]
+        for t in range(steps - 1):
+            power = prior[t] if t < lag else self.nominal_power_w
+            temps.append(temps[-1] + power * gain - cool * (temps[-1] - outdoor[t]))
+        return temps
+
+    def with_outdoor_forecast(
+        self, outdoor: Iterable[float], per_step: Iterable[float] = ()
+    ) -> ThermalConfig:
         """This load with its heating rate scaled for the forecast's coldest hour.
+
+        ``per_step`` is the forecast aligned to the plan's steps, kept for the
+        heat-loss replay in :meth:`to_emhass`.
 
         Shared by the request and every display of it, so the comfort ramp, the
         reachability check and the floors EMHASS receives all use one rate.
@@ -203,7 +243,12 @@ class ThermalConfig:
         if not self.cop_curve or self.sense != SENSE_HEAT:
             return self
         factor = cop_rate_factor(self.cop_curve, outdoor)
-        return replace(self, heating_rate=self.heating_rate * factor, clamp_floors=factor < 1)
+        return replace(
+            self,
+            heating_rate=self.heating_rate * factor,
+            clamp_floors=factor < 1,
+            outdoor=tuple(per_step),
+        )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ThermalConfig:
@@ -362,12 +407,30 @@ class ThermalConfig:
             # trajectory. EMHASS holds floors hard, which would make the whole
             # solve infeasible; ask for what the load can still deliver.
             current = self.current_temperature
-            minimums = [
-                min(floor, self._achievable(current, step, index, unmeasured_flat_out=False))
-                if index
-                else floor
-                for index, floor in enumerate(minimums)
-            ]
+            hours = step / timedelta(hours=1)
+            replay = (
+                self._reachable(current, step, len(minimums))
+                if self.outdoor
+                and self.sense == SENSE_HEAT
+                and self.nominal_power_w > 0
+                and self.cooling_constant * hours <= 1
+                else None
+            )
+            if replay is not None:
+                # Heat loss included, so the floor stays reachable in EMHASS.
+                minimums = [
+                    replay[index] - REACH_MARGIN_K
+                    if index and floor > replay[index] + CLAMP_EPSILON_K
+                    else floor
+                    for index, floor in enumerate(minimums)
+                ]
+            else:
+                minimums = [
+                    min(floor, self._achievable(current, step, index, unmeasured_flat_out=False))
+                    if index
+                    else floor
+                    for index, floor in enumerate(minimums)
+                ]
         config: dict[str, Any] = {
             "heating_rate": self.heating_rate,
             "cooling_constant": self.cooling_constant,

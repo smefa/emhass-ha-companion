@@ -1829,7 +1829,14 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             return config
         horizon = timedelta(minutes=self.config.time_step_minutes * self.config.horizon_steps)
         window = self._outdoor_forecast.window_covering(now, now + horizon)
-        return config.with_outdoor_forecast(window.values) if window else config
+        if not window:
+            return config
+        step = timedelta(minutes=self.config.time_step_minutes)
+        start = row_zero_start(now, step, self._row_zero_mode)
+        return config.with_outdoor_forecast(
+            window.values,
+            outdoor_per_step(self._outdoor_forecast, start, step, self.config.horizon_steps),
+        )
 
     def sync_heat_pump_thresholds(self, now: datetime | None = None) -> None:
         """Keep heat-pump running thresholds aligned with backend support and forecast COP."""

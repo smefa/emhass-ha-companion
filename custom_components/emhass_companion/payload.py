@@ -2258,7 +2258,10 @@ def _with_outdoor_forecast(
             "Companion can read. Choose a weather entity as the temperature source, "
             "or clear the COP curve."
         )
-    return thermal.with_outdoor_forecast(outdoor.values)
+    return thermal.with_outdoor_forecast(
+        outdoor.values,
+        outdoor_per_step(inputs.outdoor_temperature, start, step, inputs.horizon_steps),
+    )
 
 
 def outdoor_per_step(series: Series, start: datetime, step: timedelta, steps: int) -> list[float]:
