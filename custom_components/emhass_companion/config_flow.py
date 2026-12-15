@@ -772,6 +772,7 @@ PRICE_INTEGRATION_ORDER: Final = (
     "price/entsoe",
     "price/amberelectric",
     "price/amber_express",
+    "price/elcom",
     "price/generic_attribute",
 )
 """The order the integrations are listed in; the fixed price is its own choice."""
@@ -2031,7 +2032,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )
@@ -2043,7 +2044,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )
@@ -2055,7 +2056,7 @@ def thermal_schema(
                     selector.NumberSelectorConfig(
                         min=MIN_THERMAL_TEMPERATURE,
                         max=MAX_THERMAL_TEMPERATURE,
-                        step=0.5,
+                        step=0.1,
                         unit_of_measurement="°C",
                         mode="box",
                     )

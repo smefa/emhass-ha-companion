@@ -34,6 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_LAST_RUN_END,
+    ATTR_NEXT_ELIGIBLE_RUN,
     CONF_NOMINAL_POWER_EDITED_AT,
     DOMAIN,
     ISSUE_THERMAL_UNREACHABLE,
@@ -331,7 +332,7 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         native_min_value=MIN_THERMAL_TEMPERATURE,
         native_max_value=MAX_THERMAL_TEMPERATURE,
-        native_step=0.5,
+        native_step=0.1,
         mode=NumberMode.BOX,
         get_fn=lambda load: load.comfort_temperature,
         set_fn=_set_comfort_temperature,
@@ -345,7 +346,7 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         native_min_value=MIN_THERMAL_TEMPERATURE,
         native_max_value=MAX_THERMAL_TEMPERATURE,
-        native_step=0.5,
+        native_step=0.1,
         mode=NumberMode.BOX,
         get_fn=lambda load: load.setback_temperature,
         set_fn=_set_setback_temperature,
@@ -358,7 +359,7 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         native_min_value=MIN_THERMAL_TEMPERATURE,
         native_max_value=MAX_THERMAL_TEMPERATURE,
-        native_step=0.5,
+        native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
         get_fn=lambda load: load.max_temperature,
@@ -726,7 +727,13 @@ class LoadNumber(EmhassLoadEntity, RestoreNumber):
         if self.entity_description.key != "minimum_hours_between_runs":
             return None
         end = self.load.last_run_end
-        return {ATTR_LAST_RUN_END: end.isoformat() if end else None}
+        hours = self.load.minimum_hours_between_runs
+        # None until a run is confirmed: that is what starts the clock.
+        eligible = end + timedelta(hours=hours) if end and hours > 0 else None
+        return {
+            ATTR_LAST_RUN_END: end.isoformat() if end else None,
+            ATTR_NEXT_ELIGIBLE_RUN: eligible.isoformat() if eligible else None,
+        }
 
     async def _power_edited_since_last_state(self) -> bool:
         """Whether reconfigure changed Power after this entity's last state.

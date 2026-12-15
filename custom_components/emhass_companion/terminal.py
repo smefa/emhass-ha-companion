@@ -164,6 +164,13 @@ DAY: timedelta = timedelta(hours=24)
 # Python on a Raspberry Pi.
 SOC_LEVELS: int = 33
 
+# Ceiling for the adaptive level count. A jump is a whole number of levels, so
+# when one step moves less energy than one level (a big battery behind a small
+# inverter, or short steps) every jump is blocked and the plan cannot move at
+# all. The solver adds levels until one level fits inside one step's energy,
+# never fewer than :data:`SOC_LEVELS` and never more than this.
+MAX_SOC_LEVELS: int = 129
+
 # Both tolerances below are kWh per :data:`TOLERANCE_REFERENCE_WH` of battery,
 # valued at the window's typical import price (:func:`_price_scale`), not money:
 # a fixed money band is ten times wider in EUR than in the SEK it was tuned in,
@@ -191,6 +198,7 @@ CENTRE_SHIFT: float = 0.05
 FIT_TOLERANCE: float = 0.01
 
 PRICE_MODEL_TARIFF: str = "tariff recovered from sell prices"
+PRICE_MODEL_SUPPLIED: str = "horizon prices read from the supplied series"
 PRICE_MODEL_UNTRUSTED: str = "tariff not recoverable; horizon prices treated as guessed"
 
 
@@ -272,6 +280,7 @@ class _Tail:
     material_wh: float
     pv: Series
     sell: Series
+    buy: Series
     price_proxied: bool
     price_forecast: bool
     """True when some tail price came from the price forecast, past the real source."""
@@ -598,7 +607,8 @@ def _shadow_plan(tail: _Tail) -> EndSocDecision:
     by 0.26 SEK per decision overall and 0.23 in winter, on better mean, median
     and p90 in every season.
 
-    **Cost.** 33 SOC levels over ~96 half-hour steps: about 22 ms per call on
+    **Cost.** 33 SOC levels (more when one step moves less energy than a level;
+    see :data:`MAX_SOC_LEVELS`) over ~96 half-hour steps: about 22 ms per call on
     this Raspberry Pi 4, measured, against a whole ``decide_end_soc`` of 23 ms
     -- so the solver is essentially the entire cost of the module, once per
     optimisation cycle. Halve it by dropping :data:`SOC_LEVELS` if that ever
@@ -983,10 +993,11 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
     watt. Where a longer forecast makes the tail genuine, the same read is the
     ordinary daily-profile assumption the tail would have used anyway.
 
-    *Buy prices* are recovered, not read: both curves come off the same spot
-    price through an affine tariff, so :func:`_buy_from_sell` fits one against
-    the other. Where the fit does not hold, the prices are marked guessed and
-    fall under the discipline in :func:`_flatten_guesses`.
+    *Prices* are read from each supplied series directly. Only where the buy
+    series does not cover a slot is it recovered: both curves come off the
+    same spot price through an affine tariff, so :func:`_buy_from_sell` fits
+    one against the other. Where the fit does not hold, or a side is missing,
+    the slot is marked guessed and falls under :func:`_flatten_guesses`.
 
     *PV* is read straight from ``tail.pv``, which is carried whole.
     """
@@ -1002,6 +1013,7 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
     slope, intercept, trusted = _buy_from_sell(samples)
     fallback_buy = _mean([sample.price for sample in samples if sample.price is not None])
     guessed_pv = False
+    used_fit = False
 
     slots: list[_PlanSlot] = []
     for index in range(pin):
@@ -1019,19 +1031,23 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
             guessed_pv = guessed_pv or pv_w > 0
 
         sell = _real_value(tail.sell, when)
+        buy = _real_value(tail.buy, when)
         proxied = False
         if sell is None:
             sell = _real_value(tail.sell, when - DAY)
-            proxied = True
-        if sell is None or not trusted:
-            # No sell curve to read the tariff off, or a tariff that would not
-            # fit: fall back to the twin's own price, which is what a
-            # backward-walking rule would have seen, and distrust it.
-            buy = twin.price if twin.price is not None else fallback_buy
+            # No export series at all is a known zero, not a guess, so a
+            # supplied buy curve keeps its shape.
+            proxied = bool(tail.sell)
+        if buy is None:
+            if trusted and sell is not None and not proxied:
+                buy = slope * sell + intercept
+            else:
+                buy = twin.price if twin.price is not None else fallback_buy
+                proxied = True
+            used_fit = True
+        if sell is None:
             sell = twin.sell if twin.sell is not None else 0.0
-            proxied = True
-        else:
-            buy = slope * sell + intercept
+            proxied = proxied or bool(tail.sell)
         slots.append(_PlanSlot(when, twin.load_w - pv_w, buy, sell, proxied, pv_w))
 
     for sample in samples:
@@ -1049,7 +1065,13 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
         )
 
     notes: dict[str, Any] = {
-        "price_model": PRICE_MODEL_TARIFF if trusted else PRICE_MODEL_UNTRUSTED,
+        "price_model": (
+            PRICE_MODEL_SUPPLIED
+            if not used_fit
+            else PRICE_MODEL_TARIFF
+            if trusted
+            else PRICE_MODEL_UNTRUSTED
+        ),
     }
     if guessed_pv:
         notes["horizon_pv_guessed"] = True
@@ -1203,13 +1225,7 @@ def _solve_window(
     discharge_efficiency = battery.discharge_efficiency or 1.0
     step_hours = tail.step_hours
 
-    levels = SOC_LEVELS
     bottom = max(0.0, min(floor, tail.soc_init))
-    soc_grid = [bottom + (ceiling - bottom) * index / (levels - 1) for index in range(levels)]
-    level_wh = (ceiling - bottom) / (levels - 1) * capacity
-    # First level at or above the reserve; nothing discharges to a level below it.
-    reserve_index = next(index for index, soc in enumerate(soc_grid) if soc >= floor - 1e-9)
-
     reach = (
         max(
             battery.charge_power_max_w * charge_efficiency,
@@ -1217,6 +1233,27 @@ def _solve_window(
         )
         * step_hours
     )
+    levels = SOC_LEVELS
+    # The slower direction sets the resolution, or it would stay blocked.
+    slowest = min(
+        (
+            energy
+            for energy in (
+                battery.charge_power_max_w * charge_efficiency * step_hours,
+                battery.discharge_power_max_w / discharge_efficiency * step_hours,
+            )
+            if energy > 0
+        ),
+        default=0.0,
+    )
+    if slowest > 0:
+        needed = ceil((ceiling - bottom) * capacity / slowest) + 1
+        levels = max(SOC_LEVELS, min(MAX_SOC_LEVELS, needed))
+    soc_grid = [bottom + (ceiling - bottom) * index / (levels - 1) for index in range(levels)]
+    level_wh = (ceiling - bottom) / (levels - 1) * capacity
+    # First level at or above the reserve; nothing discharges to a level below it.
+    reserve_index = next(index for index, soc in enumerate(soc_grid) if soc >= floor - 1e-9)
+
     span = min(levels - 1, max(1, ceil(reach / level_wh)))
 
     power: list[float] = []
@@ -1244,6 +1281,12 @@ def _solve_window(
     export_max = tail.grid.export_max_w
     no_charge = battery.no_charge_from_grid
     no_discharge = battery.no_discharge_to_grid
+    # Exporting is priced by its sign, as EMHASS prices it, unless curtailment
+    # is on: then surplus can be shed for free and a negative price is never
+    # paid. Approximation: export above ``export_max`` is still dropped
+    # unpriced, and curtailment is read from the grid setting, not the
+    # resolved payload (profiles can override it).
+    curtailable = bool(tail.grid.compute_curtailment)
     # Half a level of AC charge: the slack that rounds PV to the nearest jump.
     charge_slack_w = level_wh / (2 * charge_efficiency * step_hours)
 
@@ -1264,7 +1307,8 @@ def _solve_window(
             exported = min(-grid_w, export_max) if grid_w < 0.0 else 0.0
             if no_discharge and p_ac < 0.0:
                 exported = min(exported, surplus_w)
-            cost = imported * slot.buy - exported * max(slot.sell, 0.0)
+            export_price = max(slot.sell, 0.0) if curtailable else slot.sell
+            cost = imported * slot.buy - exported * export_price
             moves.append((index, cost * step_hours / 1000 + wear[index]))
         return moves
 
@@ -1396,6 +1440,7 @@ def _build_tail(
         material_wh=SURPLUS_MATERIAL_FRACTION * battery.capacity_wh,
         pv=pv,
         sell=sell_price,
+        buy=buy_price,
         price_proxied=price_proxied,
         price_forecast=price_forecast,
         pv_proxied=pv_proxied,
