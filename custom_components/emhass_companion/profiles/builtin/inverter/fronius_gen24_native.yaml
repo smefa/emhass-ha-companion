@@ -1,6 +1,7 @@
 name: Fronius GEN24 (native Home Assistant Fronius integration)
 kind: inverter
 version: 2
+revision: 2
 
 brand: Fronius
 
@@ -46,6 +47,9 @@ notes: >-
   can override a network-operator export cap. "Rated power" is the battery's
   maximum charge power in watts (the 100 % mark), not the inverter's AC rating.
   Some BYD HVM batteries are reported to accept only about 500 W from the grid.
+  The Fronius integration refreshes per-phase meter data about once a minute, so
+  phase protection reacts no faster than that unless a quicker phase sensor is
+  used.
 
 control:
   archetype: mode_and_magnitude
@@ -58,7 +62,7 @@ control:
   lifetime: persistent
   duration_min: 30
   deadband_w: 100
-  min_write_interval_s: 60
+  min_write_interval_s: 30
   restore_required: true
   restore_may_be_empty: false
 
@@ -119,6 +123,45 @@ options:
         max: 30000
         step: 100
         unit_of_measurement: W
+        mode: box
+
+  min_write_interval_s:
+    advanced: true
+    name: Minimum seconds between writes
+    description: The shortest time between two writes to this inverter. Raise it to write less often; 0 disables the interval limit.
+    default: 30
+    selector:
+      number:
+        min: 0
+        max: 30
+        step: 5
+        unit_of_measurement: s
+        mode: box
+
+  deadband_w:
+    advanced: true
+    name: Deadband
+    description: A change in charge or discharge power smaller than this is not written. Raise it to write less often.
+    default: 100
+    selector:
+      number:
+        min: 0
+        max: 500
+        step: 10
+        unit_of_measurement: W
+        mode: box
+
+  round_to:
+    advanced: true
+    name: Rate step
+    description: The charge and discharge rate is rounded to a multiple of this percentage. A coarser step changes the setting less often.
+    default: 1
+    selector:
+      number:
+        min: 1
+        max: 10
+        step: 1
+        unit_of_measurement: "%"
         mode: box
 
 sensors:

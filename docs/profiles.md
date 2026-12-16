@@ -253,7 +253,7 @@ Three `control:` settings decide how finely and how often a profile writes.
 Set them in your profile. A profile can also let the user tune them in the
 setup form: declare an `advanced` number option with the same name
 (`round_to`, `deadband_w` or `min_write_interval_s`) and its value replaces the
-profile's own. The Growatt SPA profile does this.
+profile's own. The Growatt SPA and Fronius GEN24 profiles do this.
 
 | Setting | Unit | Does |
 | --- | --- | --- |
@@ -383,6 +383,8 @@ If neither exists, the source cannot be a `source` profile. It may still be
 worth an `emhass:` profile if EMHASS itself can fetch it.
 
 ## Versioning
+
+`revision` is an optional positive integer (default 1) that tracks the profile's own content. Bump it whenever the profile's behaviour changes, for example a different `min_write_interval_s`. It is independent of `version`.
 
 `version: 1` is the current profile schema. The schema is a public API: changing the meaning of an existing key requires a version bump and a documented migration. A profile declaring a version newer than the integration understands is rejected rather than being misread.
 
