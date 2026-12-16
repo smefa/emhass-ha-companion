@@ -51,9 +51,7 @@ def test_fronius_profile_exposes_write_frequency_options() -> None:
         control["round_to"],
     ) == (30, 100, 1)
 
-    tuned = profile.control_for(
-        {"min_write_interval_s": 15, "deadband_w": 250, "round_to": 5}
-    )
+    tuned = profile.control_for({"min_write_interval_s": 15, "deadband_w": 250, "round_to": 5})
     assert (
         tuned["min_write_interval_s"],
         tuned["deadband_w"],
