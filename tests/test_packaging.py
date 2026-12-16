@@ -98,7 +98,13 @@ def test_data_descriptions_only_describe_existing_fields():
 
 @pytest.mark.parametrize(
     "filename",
-    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json", "translations/nl.json"],
+    [
+        "strings.json",
+        "translations/en.json",
+        "translations/sv.json",
+        "translations/fr.json",
+        "translations/nl.json",
+    ],
 )
 def test_section_descriptions_are_single_line_plain_text(filename):
     """The frontend renders a section's description as plain text.
@@ -124,7 +130,13 @@ def test_section_descriptions_are_single_line_plain_text(filename):
 
 @pytest.mark.parametrize(
     "filename",
-    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json", "translations/nl.json"],
+    [
+        "strings.json",
+        "translations/en.json",
+        "translations/sv.json",
+        "translations/fr.json",
+        "translations/nl.json",
+    ],
 )
 @pytest.mark.parametrize(
     ("step", "blocks", "count"),
@@ -1034,7 +1046,13 @@ def test_cards_attach_their_shadow_root_at_most_once(bundle):
 
 @pytest.mark.parametrize(
     "filename",
-    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json", "translations/nl.json"],
+    [
+        "strings.json",
+        "translations/en.json",
+        "translations/sv.json",
+        "translations/fr.json",
+        "translations/nl.json",
+    ],
 )
 @pytest.mark.parametrize("step", ["grid", "battery", "inverter_settings"])
 def test_sectioned_form_fields_are_labelled_where_the_schema_puts_them(filename, step):
