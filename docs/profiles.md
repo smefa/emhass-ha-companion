@@ -384,6 +384,8 @@ worth an `emhass:` profile if EMHASS itself can fetch it.
 
 ## Versioning
 
+`revision` is an optional positive integer (default 1) that tracks the profile's own content. Bump it whenever the profile's behaviour changes, for example a different `min_write_interval_s`. It is independent of `version`.
+
 `version: 1` is the current profile schema. The schema is a public API: changing the meaning of an existing key requires a version bump and a documented migration. A profile declaring a version newer than the integration understands is rejected rather than being misread.
 
 
