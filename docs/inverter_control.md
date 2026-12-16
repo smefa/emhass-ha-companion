@@ -95,7 +95,9 @@ called with nothing to call.
 
 How finely a profile steps the power, and how often it writes, is set by
 `round_to`, `deadband_w` and `min_write_interval_s` in the profile's
-`control:` block. They are in the profile file, not in a settings screen. See
+`control:` block. Profiles may publish these as advanced options in the setup
+or reconfigure form; the Fronius GEN24 and Growatt SPA profiles do this.
+The profile file sets their defaults. See
 [Step sizes and how often it writes](profiles.md#step-sizes-and-how-often-it-writes).
 
 ## Write event

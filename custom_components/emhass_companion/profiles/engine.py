@@ -440,6 +440,8 @@ def convert_power(
         value = math.copysign(math.floor(abs(value) / step + 1e-9) * step, value)
     elif step > 0:
         value = round(value / step) * step
+    if unit in PERCENT_UNITS:
+        value = max(-span, min(span, value))
     return int(value) if step >= 1 and value == int(value) else value
 
 
