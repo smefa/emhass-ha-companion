@@ -46,6 +46,27 @@
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
+        },
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
+          "peak_cost": "Dagpris",
+          "offpeak_cost": "Nattpris",
+          "peak_start": "Dagen börjar kl.",
+          "peak_end": "Dagen slutar kl.",
+          "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
         }
       },
       "buy_price": {
@@ -571,7 +592,27 @@
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
         },
-        "data": {}
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
+          "peak_cost": "Dagpris",
+          "offpeak_cost": "Nattpris",
+          "peak_start": "Dagen börjar kl.",
+          "peak_end": "Dagen slutar kl.",
+          "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
+        }
       },
       "buy_price": {
         "title": "Köppris",

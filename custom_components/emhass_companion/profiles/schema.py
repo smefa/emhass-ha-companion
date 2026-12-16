@@ -625,8 +625,31 @@ class Profile:
                         ],
                     )
                 )
+            elif (
+                hass is not None
+                and key == "area"
+                and isinstance(field_selector, selector.TextSelector)
+                and (areas := _nordpool_areas(hass))
+            ):
+                field_selector = selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        options=areas,
+                        custom_value=True,
+                    )
+                )
             schema[field_key] = field_selector
         return with_advanced(basic, advanced)
+
+
+def _nordpool_areas(hass: HomeAssistant) -> list[str]:
+    """Price areas configured in the core Nord Pool entries, in a stable order."""
+    areas: dict[str, None] = {}
+    for entry in hass.config_entries.async_entries("nordpool"):
+        configured = entry.data.get("areas")
+        if isinstance(configured, list | tuple):
+            areas.update((area, None) for area in configured if isinstance(area, str))
+    return list(areas)
 
 
 @dataclass(slots=True)

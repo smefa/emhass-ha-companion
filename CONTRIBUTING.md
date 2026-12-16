@@ -188,8 +188,8 @@ node --test .github/scripts/issue-triage.test.cjs
 
 ## Translations
 
-English, Swedish and French. `translations/sv.json` and `translations/fr.json`
-mirror `strings.json`, so they cannot drift apart structurally; a test asserts
+English, Swedish, French and Dutch. `translations/sv.json`, `translations/fr.json`
+and `translations/nl.json` mirror `strings.json`, so they cannot drift apart structurally; a test asserts
 they have identical keys and that every `{placeholder}` survives translation.
 
 Other languages are welcome — copy `strings.json`, translate the leaf values
