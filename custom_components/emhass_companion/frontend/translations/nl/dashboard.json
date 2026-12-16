@@ -1,0 +1,17 @@
+{
+  "no_entities": "Geen EMHASS Companion-entiteiten gevonden. Voeg de integratie toe via Instellingen -> Apparaten & services.",
+  "series.cost": "Kosten",
+  "series.savings": "Besparing",
+  "series.solar": "Zon",
+  "series.battery": "Batterij",
+  "trend.cost_vs_savings": "Dit jaar, kosten versus besparing, per maand",
+  "trend.by_source": "Besparing per bron, per maand",
+  "trend.multi_year": "Trend over meerdere jaren",
+  "trend.note": "De balken komen uit de eigen langetermijnstatistieken van Home Assistant. Exacte cijfers per dag, en totalen voor een eigen periode, staan op de pagina **Statistieken** (Ontwikkelaarsgereedschap -> Statistieken).",
+  "view.overview": "Overzicht",
+  "view.plan": "Planning",
+  "view.loads": "Verbruikers",
+  "view.economy": "Financieel",
+  "view.trends": "Trends",
+  "view.health": "Status"
+}

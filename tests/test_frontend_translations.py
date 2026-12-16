@@ -38,7 +38,7 @@ def test_placeholders_match_english():
             assert _placeholders(text) == _placeholders(english[key]), f"{language}:{key}"
 
 
-@pytest.mark.parametrize("language", ["fr", "sv"])
+@pytest.mark.parametrize("language", ["fr", "nl", "sv"])
 def test_shipped_languages_are_complete(language):
     tables = load_card_translations()
     missing = set(tables["en"]) - set(tables[language])
