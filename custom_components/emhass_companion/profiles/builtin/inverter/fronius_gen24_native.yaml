@@ -146,7 +146,7 @@ options:
     selector:
       number:
         min: 0
-        max: 2000
+        max: 500
         step: 10
         unit_of_measurement: W
         mode: box
@@ -159,7 +159,7 @@ options:
     selector:
       number:
         min: 1
-        max: 20
+        max: 10
         step: 1
         unit_of_measurement: "%"
         mode: box
