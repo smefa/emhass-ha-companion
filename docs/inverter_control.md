@@ -42,15 +42,12 @@ control switch says.
 | **Ferroamp EnergyHub** — *untested* | `jonasbkarlsson/ferroamp_operation_settings` (Marketplace) | Cloud, through the Ferroamp Portal; every command ends by pressing the integration's Update button. Manual mode for forced charge, discharge and idle; Peak Shaving for self-consumption |
 | **Scripts (works with any inverter)** | any | The universal fallback — see below |
 
-**Fronius GEN24 owners:** there is deliberately no profile. The core Fronius
-integration cannot write at all, and every packaged route to a GEN24 has a
-silent-failure mode — writes that report success and change nothing. **Scripts**
-is the honest answer here, because a script can read back what it wrote.
-[Fronius GEN24 — the scripts recipe](fronius_gen24_scripts.md) is that written
-out: registers, read-back sensors, four scripts that fail loudly when a write
-does not stick. The reasoning behind not shipping a profile — including the
-survey of every alternative integration — is in the
-[roadmap](inverter_profile_roadmap.md#not-planned-fronius-gen24).
+**Fronius GEN24 owners:** the *Fronius GEN24 (native Home Assistant Fronius
+integration)* profile is experimental and *untested*. It drives the core
+integration's battery limit numbers and switches. **It has no read-back:** the
+integration does not verify its Modbus writes, so a refused write is not
+noticed — watch the battery yourself. If you want every write verified, use
+[the scripts recipe](fronius_gen24_scripts.md). Background is in the [roadmap](inverter_profile_roadmap.md#fronius-gen24-native-profile).
 
 Anything marked *untested* was written from the integration's source and the
 inverter's register map, but nobody has confirmed it against that hardware
