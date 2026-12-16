@@ -1,6 +1,7 @@
 name: Fronius GEN24 (native Home Assistant Fronius integration)
 kind: inverter
 version: 2
+revision: 2
 
 brand: Fronius
 
@@ -46,6 +47,9 @@ notes: >-
   can override a network-operator export cap. "Rated power" is the battery's
   maximum charge power in watts (the 100 % mark), not the inverter's AC rating.
   Some BYD HVM batteries are reported to accept only about 500 W from the grid.
+  The Fronius integration refreshes per-phase meter data about once a minute, so
+  phase protection reacts no faster than that unless a quicker phase sensor is
+  used.
 
 control:
   archetype: mode_and_magnitude
@@ -58,7 +62,7 @@ control:
   lifetime: persistent
   duration_min: 30
   deadband_w: 100
-  min_write_interval_s: 60
+  min_write_interval_s: 30
   restore_required: true
   restore_may_be_empty: false
 

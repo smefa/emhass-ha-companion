@@ -374,6 +374,9 @@ PROFILE_SCHEMA = vol.All(
             vol.Required("version"): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=PROFILE_SCHEMA_VERSION)
             ),
+            # Revision of this profile's own content, independent of the schema
+            # `version`. Bump it whenever the profile's behaviour changes.
+            vol.Optional("revision", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
             vol.Optional("description"): cv.string,
             vol.Optional("notes"): cv.string,
             # Inverter metadata. Display only -- `brand` groups the picker and
