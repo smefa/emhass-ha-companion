@@ -42,6 +42,29 @@ def _builtin(key: str) -> Profile:
     return Profile(key=key, path=str(path), kind=kind, name=document["name"], document=document)
 
 
+def test_fronius_profile_exposes_write_frequency_options() -> None:
+    profile = _builtin("inverter/fronius_gen24_native")
+    control = profile.control_for({})
+    assert (
+        control["min_write_interval_s"],
+        control["deadband_w"],
+        control["round_to"],
+    ) == (30, 100, 1)
+
+    tuned = profile.control_for(
+        {"min_write_interval_s": 15, "deadband_w": 250, "round_to": 5}
+    )
+    assert (
+        tuned["min_write_interval_s"],
+        tuned["deadband_w"],
+        tuned["round_to"],
+    ) == (15, 250, 5)
+
+    for key in ("min_write_interval_s", "deadband_w", "round_to"):
+        assert profile.document["options"][key]["advanced"] is True
+        assert float(profile.document["options"][key]["default"]) == float(control[key])
+
+
 # --- attribute sources -------------------------------------------------------
 
 
@@ -682,6 +705,17 @@ def test_a_percentage_is_clamped_to_the_inverter_rating(hass: HomeAssistant) -> 
     """A plan that overshoots should be clamped, not rejected by the inverter."""
     profile = _control_profile({"power_unit": "percent_of_rated", "rated_power_w": 5000})
     assert convert_power(hass, profile, {}, "force_charge", -9000) == 100
+
+
+def test_percentage_rounding_cannot_exceed_the_inverter_rating(hass: HomeAssistant) -> None:
+    profile = _control_profile(
+        {
+            "power_unit": "percent_of_rated",
+            "rated_power_w": 5000,
+            "round_to": 18,
+        }
+    )
+    assert convert_power(hass, profile, {}, "force_charge", -5000) == 100
 
 
 def test_a_rating_may_be_read_from_the_inverter_itself(hass: HomeAssistant) -> None:

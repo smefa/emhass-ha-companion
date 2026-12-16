@@ -125,6 +125,45 @@ options:
         unit_of_measurement: W
         mode: box
 
+  min_write_interval_s:
+    advanced: true
+    name: Minimum seconds between writes
+    description: The shortest time between two writes to this inverter. Raise it to write less often; 0 disables the interval limit.
+    default: 30
+    selector:
+      number:
+        min: 0
+        max: 30
+        step: 5
+        unit_of_measurement: s
+        mode: box
+
+  deadband_w:
+    advanced: true
+    name: Deadband
+    description: A change in charge or discharge power smaller than this is not written. Raise it to write less often.
+    default: 100
+    selector:
+      number:
+        min: 0
+        max: 2000
+        step: 10
+        unit_of_measurement: W
+        mode: box
+
+  round_to:
+    advanced: true
+    name: Rate step
+    description: The charge and discharge rate is rounded to a multiple of this percentage. A coarser step changes the setting less often.
+    default: 1
+    selector:
+      number:
+        min: 1
+        max: 20
+        step: 1
+        unit_of_measurement: "%"
+        mode: box
+
 sensors:
   battery_soc: sensor.fronius_state_of_charge
   battery_power: sensor.fronius_power_battery

@@ -253,7 +253,7 @@ Three `control:` settings decide how finely and how often a profile writes.
 Set them in your profile. A profile can also let the user tune them in the
 setup form: declare an `advanced` number option with the same name
 (`round_to`, `deadband_w` or `min_write_interval_s`) and its value replaces the
-profile's own. The Growatt SPA profile does this.
+profile's own. The Growatt SPA and Fronius GEN24 profiles do this.
 
 | Setting | Unit | Does |
 | --- | --- | --- |
