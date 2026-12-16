@@ -74,6 +74,19 @@ def test_unknown_kind_is_rejected():
         validate_document({"name": "X", "kind": "weather", "version": 1})
 
 
+def test_revision_defaults_to_one_and_is_independent_of_version():
+    base = {
+        "name": "X",
+        "kind": "network",
+        "version": 1,
+        "energy_bands": [{"name": "flat", "buy": {"adder": 0.1}}],
+    }
+    assert validate_document(dict(base))["revision"] == 1
+    assert validate_document({**base, "revision": 7})["revision"] == 7
+    with pytest.raises(ProfileError):
+        validate_document({**base, "revision": 0})
+
+
 def test_future_schema_version_is_rejected():
     """A profile written for a newer schema must not be silently misread."""
     with pytest.raises(ProfileError):
