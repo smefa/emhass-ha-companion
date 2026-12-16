@@ -46,6 +46,27 @@
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
+        },
+        "data": {
+          "config_entry": "Integration entry",
+          "area": "Price area",
+          "channel_type": "Channel",
+          "price_field": "Price field",
+          "entity": "Price sensor",
+          "peak_cost": "Day price",
+          "offpeak_cost": "Night price",
+          "peak_start": "Day starts at",
+          "peak_end": "Day ends at",
+          "sell_price": "Sell price",
+          "attribute": "Attribute name",
+          "second_attribute": "Second attribute",
+          "time_field": "Timestamp field",
+          "value_field": "Price field",
+          "scale": "Scale factor",
+          "home": "Home name"
+        },
+        "data_description": {
+          "area": "The bidding zone to read, for example SE3 or NO1."
         }
       },
       "buy_price": {
@@ -741,7 +762,27 @@
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
         },
-        "data": {}
+        "data": {
+          "config_entry": "Integration entry",
+          "area": "Price area",
+          "channel_type": "Channel",
+          "price_field": "Price field",
+          "entity": "Price sensor",
+          "peak_cost": "Day price",
+          "offpeak_cost": "Night price",
+          "peak_start": "Day starts at",
+          "peak_end": "Day ends at",
+          "sell_price": "Sell price",
+          "attribute": "Attribute name",
+          "second_attribute": "Second attribute",
+          "time_field": "Timestamp field",
+          "value_field": "Price field",
+          "scale": "Scale factor",
+          "home": "Home name"
+        },
+        "data_description": {
+          "area": "The bidding zone to read, for example SE3 or NO1."
+        }
       },
       "buy_price": {
         "title": "Buy price",
