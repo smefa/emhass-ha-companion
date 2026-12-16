@@ -177,3 +177,22 @@ async def test_first_run_integration_price_needs_an_integration(hass: HomeAssist
         "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
         "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
     }
+
+
+async def test_nordpool_core_area_is_a_dropdown_of_configured_areas(hass: HomeAssistant) -> None:
+    MockConfigEntry(
+        domain="nordpool", title="Nordpool", data={"areas": ["SE3", "SE4"]}
+    ).add_to_hass(hass)
+    key = "price/nordpool_core"
+    path = BUILTIN_ROOT / f"{key}.yaml"
+    document = validate_document(load_yaml(str(path)))
+    flow = EmhassCompanionConfigFlow()
+    flow.hass = hass
+    flow._profiles = {key: Profile(key, str(path), "price", document["name"], document)}
+
+    form = await flow.async_step_price({"price_kind": "integration", CONF_PROFILE: key})
+
+    selector = form["data_schema"].schema[
+        next(k for k in form["data_schema"].schema if k == "area")
+    ]
+    assert selector.config["options"] == ["SE3", "SE4"]

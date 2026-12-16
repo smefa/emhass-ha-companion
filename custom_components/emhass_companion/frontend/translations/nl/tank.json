@@ -1,0 +1,21 @@
+{
+  "title": "Temperatuurplanning",
+  "title_load": "Temperatuur {name}",
+  "no_load_named": "Geen thermische verbruiker met de naam \"{name}\".",
+  "no_load": "Nog geen thermische verbruiker. Voeg een boiler of een verwarmingsverbruiker toe om de temperatuurplanning te zien.",
+  "no_plan": "Nog geen temperatuurplanning. Deze verschijnt na de eerste optimalisatie.",
+  "legend.planned": "Geplande temperatuur",
+  "legend.min": "Minimum",
+  "legend.max": "Maximum",
+  "legend.measured": "Gemeten",
+  "legend.recorded": "Opgenomen, laatste {hours}",
+  "editor.load": "Verbruiker",
+  "editor.title": "Titel",
+  "editor.history_hours": "Uren historie",
+  "editor.load_help": "Over welke thermische verbruiker deze kaart gaat. Als dit leeg blijft, wordt de eerste getoond.",
+  "editor.history_hours_help": "Hoever de grafiek teruggaat vóór nu. Bij 0 begint ze bij nu.",
+  "editor.show_measured": "Gemeten temperatuur",
+  "editor.show_measured_help": "De opgenomen meting van de sensor zelf, vóór nu",
+  "editor.show_legend": "Legenda",
+  "editor.show_legend_help": "De kleurenlegenda onder de grafiek"
+}
