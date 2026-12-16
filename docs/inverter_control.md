@@ -40,6 +40,7 @@ control switch says.
 | **Growatt MOD / MID TL3-XH** — *untested* | `wills106/homeassistant-solax-modbus` (Marketplace) | No power setpoint; dedicates one time-of-use slot to the plan. Percentages, so it needs your rated power. No curtailment |
 | **Sigenergy SigenStor** — *untested* | `TypQxQ/Sigenergy-Local-Modbus` (Marketplace) | Turn off the integration's read-only mode and enable the control entities first — they ship disabled. Direction from the EMS mode, magnitude from the ESS limits |
 | **Ferroamp EnergyHub** — *untested* | `jonasbkarlsson/ferroamp_operation_settings` (Marketplace) | Cloud, through the Ferroamp Portal; every command ends by pressing the integration's Update button. Manual mode for forced charge, discharge and idle; Peak Shaving for self-consumption |
+| **Fronius GEN24** — *experimental, untested* | Core Home Assistant Fronius integration | Uses the core integration's battery limit entities. **No read-back:** writes are not verified. See below |
 | **Scripts (works with any inverter)** | any | The universal fallback — see below |
 
 **Fronius GEN24 owners:** the *Fronius GEN24 (native Home Assistant Fronius
