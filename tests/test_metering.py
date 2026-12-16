@@ -24,6 +24,7 @@ from custom_components.emhass_companion.metering import (
     read_meters,
 )
 from custom_components.emhass_companion.models import Plan, PlanRow, Series
+from custom_components.emhass_companion.savings import Ledger
 
 T0 = datetime(2026, 8, 3, 10, 0, tzinfo=UTC)
 
@@ -54,6 +55,42 @@ def test_forecast_callable_applies_battery_configuration(battery_enabled):
     assert forecast is not None
     assert forecast.battery_enabled is battery_enabled
     assert forecast.battery_savings == (-0.5 if battery_enabled else 0.0)
+
+
+def test_forecast_callable_uses_fleet_storage_inventory():
+    plan = Plan(
+        generated_at=T0,
+        schema_version="1.0",
+        rows=[
+            PlanRow(
+                timestamp=T0,
+                p_load=1000,
+                p_pv=3000,
+                p_grid=0,
+                unit_load_cost=2,
+                unit_prod_price=0.5,
+                soc=0.5,
+            )
+        ],
+    )
+    states = {
+        "sensor.primary_soc": State("sensor.primary_soc", "50"),
+        "sensor.extra_soc": State("sensor.extra_soc", "25"),
+    }
+    coordinator = SimpleNamespace(
+        data=SimpleNamespace(plan=plan, buy_price=Series.empty(), sell_price=Series.empty()),
+        config=SimpleNamespace(battery=SimpleNamespace(enabled=True, capacity_wh=10_000)),
+        soc_percent=50,
+        hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+    )
+
+    forecast = build_forecast_callable(
+        coordinator,
+        storage_batteries=(("sensor.primary_soc", 10.0), ("sensor.extra_soc", 20.0)),
+    )(T0, timedelta(hours=1))
+
+    assert forecast is not None
+    assert forecast.storage_carry == pytest.approx(10.0)
 
 
 def _energy_state(value: float, unit: str | None = "kWh") -> State:
@@ -399,6 +436,46 @@ def test_read_meters_takes_every_configured_meter_once():
     assert energy.battery_charge == pytest.approx(0.4)
     assert energy.battery_discharge == pytest.approx(0.9)
     assert energy.house_load is None  # unconfigured -> derived downstream, not measured here
+
+
+def test_read_meters_sums_extra_fleet_batteries_into_the_totals():
+    meters = MeterSpec(
+        grid_import=Meter("sensor.grid_import", kind="energy"),
+        grid_export=Meter("sensor.grid_export", kind="energy"),
+        battery_power=Meter("sensor.battery_0", kind="power"),
+        extra_battery_power={"b1": Meter("sensor.battery_1", kind="power", invert=True)},
+    )
+
+    def readings(first: float, second: float):
+        return _states(
+            {
+                "sensor.grid_import": _energy_state(10.0),
+                "sensor.grid_export": _energy_state(1.0),
+                "sensor.battery_0": _power_state(first),
+                "sensor.battery_1": _power_state(second),
+            }
+        )
+
+    read_meters(meters, T0, readings(-2000.0, 1000.0))
+    energy = read_meters(meters, T0 + timedelta(minutes=6), readings(0.0, 0.0))
+    # Battery 0 charges 2 kW; battery 1 reports +1 kW but is inverted, so it
+    # charges too. Both are gross flows, not netted against each other.
+    assert energy.battery_charge == pytest.approx(0.3)
+    assert energy.battery_discharge == 0.0
+    assert meters.has_battery
+    assert "battery_power_b1" in meters.describe()
+    assert energy.by_battery == {
+        "battery_0": pytest.approx((0.2, 0.0)),
+        "b1": pytest.approx((0.1, 0.0)),
+    }
+
+    ledger = Ledger()
+    ledger.record(energy, None)
+    restored = Ledger.from_dict(ledger.as_dict())
+    assert restored.battery_kwh["b1"] == pytest.approx([0.1, 0.0])
+    assert sum(own[0] for own in restored.battery_kwh.values()) == pytest.approx(
+        restored.battery_charge_kwh
+    )
 
 
 def test_read_meters_splits_a_single_signed_battery_power_sensor():

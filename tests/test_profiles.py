@@ -626,3 +626,13 @@ def test_an_optional_advanced_option_without_a_default_is_accepted():
         "selector": {"text": {}},
     }
     validate_document(doc)
+
+
+def test_steps_with_an_unset_target_are_left_out_of_what_is_proposed():
+    from custom_components.emhass_companion.profiles.engine import without_skipped_steps
+
+    unset = {"service": "select.select_option", "target": {"entity_id": ""}, "data": {"option": ""}}
+    set_ = {"service": "number.set_value", "target": {"entity_id": "number.rate"}, "data": {}}
+    untargeted = {"service": "notify.notify", "data": {}}
+
+    assert without_skipped_steps([unset, set_, untargeted]) == [set_, untargeted]

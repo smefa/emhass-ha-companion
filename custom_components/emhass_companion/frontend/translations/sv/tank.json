@@ -1,0 +1,21 @@
+{
+  "title": "Temperaturplan",
+  "title_load": "Temperatur för {name}",
+  "no_load_named": "Ingen termisk last med namnet ”{name}”.",
+  "no_load": "Ingen termisk last ännu. Lägg till en varmvattenberedare eller en värmelast för att se dess temperaturplan.",
+  "no_plan": "Ingen temperaturplan ännu. Den visas efter den första optimeringen.",
+  "legend.planned": "Planerad temperatur",
+  "legend.min": "Minimum",
+  "legend.max": "Maximum",
+  "legend.measured": "Uppmätt",
+  "legend.recorded": "Registrerat, senaste {hours}",
+  "editor.load": "Last",
+  "editor.title": "Rubrik",
+  "editor.history_hours": "Timmar av historik",
+  "editor.load_help": "Vilken termisk last kortet gäller. Om tomt visas den första.",
+  "editor.history_hours_help": "Hur långt tillbaka diagrammet sträcker sig före nu. 0 startar det vid nu.",
+  "editor.show_measured": "Uppmätt temperatur",
+  "editor.show_measured_help": "Givarens egen registrerade avläsning, före nu",
+  "editor.show_legend": "Förklaring",
+  "editor.show_legend_help": "Färgförklaringen under diagrammet"
+}

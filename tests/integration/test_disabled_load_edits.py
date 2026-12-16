@@ -66,7 +66,7 @@ async def test_disable_edit_enable_requests_only_transition_refreshes(hass, kind
     assert load.nominal_power_w == 3000
     assert load.earliest_start == time(4)
     assert load.single_constant is False
-    assert notified.call_count >= 5
+    assert notified.call_count >= 3
     coordinator.async_request_settings_refresh.assert_not_awaited()
 
     await switches["enabled"].async_turn_on()

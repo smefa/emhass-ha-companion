@@ -99,7 +99,9 @@ same way EMHASS does (the mean of each step, forward-filled).
 each request the Companion replays EMHASS's own dynamics with the heat pump
 flat out. Any floor the room cannot reach is lowered to just below that
 best case, so the solve stays feasible and the heat pump runs as hard as it
-can. A warning in the *Last request to EMHASS* sensor names the load. The
+can. When the Companion reads the outdoor forecast itself, the replay includes
+heat loss to the outdoors (the cooling constant against each step's outdoor
+temperature), so the lowered floor is one the room can really reach. A warning in the *Last request to EMHASS* sensor names the load. The
 first step is never changed.
 
 **Errors.** Incomplete or invalid model settings on an enabled load fail the

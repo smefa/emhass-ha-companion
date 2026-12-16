@@ -43,6 +43,7 @@ from custom_components.emhass_companion.terminal import (
     CANDIDATES,
     LOAD_SOURCE_LAST_PLAN,
     LOAD_SOURCE_PROFILE,
+    PRICE_MODEL_SUPPLIED,
     PRICE_MODEL_TARIFF,
     PRICE_MODEL_UNTRUSTED,
     PRICE_TAIL_FORECAST,
@@ -612,28 +613,41 @@ def test_the_shadow_plan_solves_the_window_and_shows_its_working():
     assert decision.details["plan_cost"] <= decision.details["cost_at_full"]
 
 
-def test_the_shadow_plan_recovers_the_import_tariff_from_the_sell_curve():
-    """_Tail carries no buy series, so the horizon's own prices are inferred.
+def test_the_shadow_plan_reads_supplied_horizon_prices_directly():
+    """Buy and sell both cover the horizon, so neither is reconstructed.
 
-    Both curves come off one spot price through an affine tariff -- here this
-    house's own ``1.25x + 0.80`` -- so a fit over the tail's matched pairs
-    recovers it exactly.
+    The sell curve carries a daytime premium that no affine tariff explains; a
+    fit would fail and flatten prices that were in fact supplied.
     """
+    buy = [0.20 + 0.01 * (i % 5) for i in range(48)]
+    sell = [value + (0.03 if 6 <= i % 24 < 12 else 0.0) for i, value in enumerate(buy)]
+    decision = _decide(buy_price=_series(buy), sell_price=_series(sell))
+
+    assert decision.details["price_model"] == PRICE_MODEL_SUPPLIED
+    assert decision.details["guessed_slots"] == 0
+
+
+def test_a_supplied_buy_curve_is_not_guessed_when_export_data_is_absent():
+    buy = [0.20 + 0.01 * (i % 5) for i in range(48)]
+    decision = _decide(buy_price=_series(buy))
+
+    assert decision.details["price_model"] == PRICE_MODEL_SUPPLIED
+    assert decision.details["guessed_slots"] == 0
+
+
+def test_a_missing_horizon_buy_side_is_recovered_from_a_fitting_sell_curve():
+    """Where the buy series does not reach the horizon, fit it from the tail's pairs."""
     spot = [0.5 + 0.1 * (i % 7) for i in range(48)]
-    decision = _decide(
-        buy_price=_series([value * 1.25 + 0.80 for value in spot]),
-        sell_price=_series(spot),
-    )
+    buy = Series(Point(T0 + i * HOUR, v * 1.25 + 0.80) for i, v in enumerate(spot) if i >= 24)
+    decision = _decide(buy_price=buy, sell_price=_series(spot))
 
     assert decision.details["price_model"] == PRICE_MODEL_TARIFF
 
 
 def test_a_tariff_that_will_not_fit_is_not_believed():
-    """A buy curve that is not an affine function of the sell curve."""
-    decision = _decide(
-        buy_price=_series([1.0 + (i % 5) ** 2 for i in range(48)]),
-        sell_price=_series([0.5] * 24 + [1.5] * 24),
-    )
+    """A buy curve missing from the horizon that is no affine function of sell."""
+    buy = Series(Point(T0 + i * HOUR, 1.0 + (i % 5) ** 2) for i in range(24, 48))
+    decision = _decide(buy_price=buy, sell_price=_series([0.5] * 24 + [1.5] * 24))
 
     assert decision.details["price_model"] == PRICE_MODEL_UNTRUSTED
 
@@ -975,3 +989,106 @@ def test_a_dear_day_after_a_48_hour_horizon_carries_more_than_a_cheap_one():
         return _long_horizon([value * 1.25 + 0.80 for value in spot], sell_price=_series(spot)).soc
 
     assert pin(4.0) > pin(0.1)
+
+
+def _low_power(step: timedelta, capacity_wh: float, power_w: float):
+    """A big battery behind a small inverter, grid charging allowed."""
+    count = int(timedelta(hours=48) / step)
+
+    def series(fn):
+        return Series(Point(T0 + i * step, fn(i)) for i in range(count))
+
+    battery = _battery(
+        capacity_wh=capacity_wh,
+        charge_power_max_w=power_w,
+        discharge_power_max_w=power_w,
+        soc_min=0.10,
+        soc_max=1.0,
+        soc_target=0.12,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        no_discharge_to_grid=True,
+    )
+    return decide_end_soc(
+        mode=END_SOC_OPTIMIZED,
+        soc_init=0.10,
+        battery=battery,
+        now=T0,
+        horizon_end=HORIZON_END,
+        step=step,
+        load=series(lambda i: 1200.0),
+        pv=series(lambda i: 0.0),
+        buy_price=series(lambda i: 0.20 + 0.01 * (i % 5)),
+        sell_price=series(lambda i: 0.20 + 0.01 * (i % 5)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("step_minutes", "capacity_wh", "power_w"),
+    [(15, 16_000, 800), (5, 22_000, 5_000)],
+)
+def test_a_step_smaller_than_a_soc_level_still_reaches_the_reserve(
+    step_minutes, capacity_wh, power_w
+):
+    """One step moves less energy than 1/33 of the span: the grid must refine."""
+    decision = _low_power(timedelta(minutes=step_minutes), capacity_wh, power_w)
+
+    assert "reserve_unreachable" not in decision.details
+    assert decision.details["levels"] > terminal.SOC_LEVELS
+    assert decision.soc >= 0.12
+
+
+def _export_costs(sell: float, *, curtailable: bool, export_max_w: float = 5000.0):
+    """Cost of holding 50 % versus charging ~3 % from 1 kW of surplus for one hour."""
+    from types import SimpleNamespace
+
+    battery = SimpleNamespace(
+        capacity_wh=3200,
+        charge_efficiency=1.0,
+        discharge_efficiency=1.0,
+        charge_power_max_w=800,
+        discharge_power_max_w=800,
+        weight_battery_charge=0.0,
+        weight_battery_discharge=0.0,
+        no_charge_from_grid=False,
+        no_discharge_to_grid=True,
+    )
+    tail = SimpleNamespace(
+        battery=battery,
+        grid=GridConfig(
+            import_max_w=5000.0, export_max_w=export_max_w, compute_curtailment=curtailable
+        ),
+        step_hours=1.0,
+        soc_init=0.5,
+    )
+    slot = terminal._PlanSlot(T0, -1000.0, 0.3, sell, False, pv_w=1000.0)
+    grid, _, reach = terminal._solve_window(
+        tail, [slot], pin=1, floor=0.0, ceiling=1.0, residual=0.0
+    )
+
+    def at(soc: float) -> float:
+        index = min(range(len(grid)), key=lambda i: abs(grid[i] - soc))
+        assert grid[index] == pytest.approx(soc)
+        return reach[index]
+
+    return at(0.5), at(0.53125)
+
+
+def test_a_negative_sell_price_makes_storing_surplus_pay_without_curtailment():
+    hold, store = _export_costs(-0.2, curtailable=False)
+
+    assert hold == pytest.approx(0.2)
+    assert store == pytest.approx(0.18)
+
+
+def test_free_curtailment_keeps_exports_at_a_negative_price_free():
+    assert _export_costs(-0.2, curtailable=True) == pytest.approx((0.0, 0.0))
+
+
+def test_a_positive_sell_price_is_credited_either_way():
+    for curtailable in (False, True):
+        assert _export_costs(0.2, curtailable=curtailable) == pytest.approx((-0.2, -0.18))
+
+
+def test_exports_above_the_limit_are_not_priced_at_a_negative_price():
+    assert _export_costs(-0.2, curtailable=False, export_max_w=500.0) == pytest.approx((0.1, 0.1))

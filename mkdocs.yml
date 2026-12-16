@@ -53,6 +53,7 @@ nav:
       - Thermal loads: guide/thermal_loads.md
       - Surplus loads: guide/surplus_loads.md
       - Inverter control: guide/inverter_control.md
+      - Several batteries or inverters: guide/multiple_inverters.md
       - Hub controls: guide/hub_controls.md
       - Actions (advanced): guide/actions.md
       - Network tariffs: guide/network_tariffs.md
@@ -74,6 +75,7 @@ nav:
       - End SOC: end_soc.md
       - Handing over control: handing_over_control.md
       - Inverter control: inverter_control.md
+      - Several batteries and inverters: multiple_inverters.md
       - Fronius GEN24 scripts: fronius_gen24_scripts.md
       - Data sources: data_sources.md
       - Dynamic grid limits: grid_limits.md

@@ -132,7 +132,7 @@ async def test_restore_uses_window_day(monkeypatch, restart_hour, expected):
     monkeypatch.setattr(
         sensor,
         "async_get_last_state",
-        AsyncMock(return_value=SimpleNamespace(last_updated=moment(28, 23, 59))),
+        AsyncMock(return_value=SimpleNamespace(last_updated=moment(28, 23, 59), attributes={})),
     )
     monkeypatch.setattr(dt_util, "utcnow", lambda: moment(29, restart_hour))
     await sensor.async_added_to_hass()
@@ -203,3 +203,22 @@ def test_repeated_autumn_hour_after_the_close_is_the_new_day():
     repeated_hour = datetime(2026, 10, 25, 1, 15, tzinfo=UTC)
     assert load.runtime_date(first_hour) == date(2026, 10, 24)
     assert load.runtime_date(repeated_hour) == date(2026, 10, 25)
+
+
+async def test_sensor_restores_last_run_end(monkeypatch):
+    load = load_for_night()
+    sensor = object.__new__(LoadRuntimeTodaySensor)
+    sensor.load = load
+    ended = moment(25, 12)
+    monkeypatch.setattr(
+        sensor,
+        "async_get_last_state",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                last_updated=moment(28, 23, 59),
+                attributes={"last_run_end": ended.isoformat()},
+            )
+        ),
+    )
+    await sensor._restore_last_run_end()
+    assert load.last_run_end == ended

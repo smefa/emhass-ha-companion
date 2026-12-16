@@ -11,7 +11,7 @@ back, the dishwasher is not switched off.
 from __future__ import annotations
 
 from datetime import timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant
@@ -84,6 +84,13 @@ def _register(hass: HomeAssistant, entity_id: str, state: str) -> None:
     domain, _, object_id = entity_id.partition(".")
     er.async_get(hass).async_get_or_create(domain, "test", object_id, suggested_object_id=object_id)
     hass.states.async_set(entity_id, state)
+
+
+@pytest.fixture(autouse=True)
+def _daytime():
+    """Keep the PV night exemption out of tests that are not about it."""
+    with patch("custom_components.emhass_companion.health.sun_helper.is_up", return_value=True):
+        yield
 
 
 @pytest.fixture
@@ -230,6 +237,33 @@ async def test_a_reading_gone_past_the_grace_period_is_reported_and_then_cleared
     # One notification each way, not one per scan: the listener drives an
     # inverter write, so a set that has not moved must stay quiet.
     assert changes == [(SOC_ENTITY,), ()]
+
+
+async def test_a_pv_source_offline_at_night_is_not_a_fault_but_a_daytime_one_is(
+    hass: HomeAssistant, watch, freezer
+) -> None:
+    """Inverters switch off after dark; only a daytime outage counts."""
+    entry = _entry(hass)
+    _register(hass, SOC_ENTITY, "57")
+    _register(hass, PV_ENTITY, "unavailable")
+    target = "custom_components.emhass_companion.health.sun_helper.is_up"
+
+    health = watch(entry, timedelta(minutes=15))
+    with patch(target, return_value=False):
+        await _advance(hass, freezer, timedelta(minutes=20))
+        assert health.blind == ()
+        # Other sources are still held to the grace period at night.
+        hass.states.async_set(SOC_ENTITY, "unavailable")
+        await _advance(hass, freezer, timedelta(minutes=20))
+        assert health.blind == (SOC_ENTITY,)
+        hass.states.async_set(SOC_ENTITY, "57")
+
+    with patch(target, return_value=True):
+        # The clock starts once the post-sunrise grace is over.
+        await _advance(hass, freezer, timedelta(minutes=10))
+        assert health.blind == ()
+        await _advance(hass, freezer, timedelta(minutes=20))
+        assert health.blind == (PV_ENTITY,)
 
 
 async def test_entity_ids_home_assistant_has_never_heard_of_are_ignored(

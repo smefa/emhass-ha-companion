@@ -1,15 +1,14 @@
-name: Fixed tariff
+name: Fixed price
 kind: price
 version: 1
 description: >-
-  A flat rate, or a simple peak / off-peak split. Use this when you have no
-  dynamic pricing integration.
+  The same price every day, or one price for day and one for night. Use this
+  when you have no dynamic pricing integration.
 notes: >-
-  This profile fetches nothing, so a working setup needs no price integration
-  at all. EMHASS prices the run from these peak / off-peak settings, unless the
-  buy and sell price adjustments or a network tariff change a price. Then the
-  Companion builds the price series itself, with the peak or off-peak price in
-  place of the spot price and the export price in place of the export spot
+  This fetches nothing, so a working setup needs no price integration at all.
+  EMHASS prices the run from the day and night prices below, unless a network
+  tariff changes a price. Then the Companion builds the price series itself,
+  with the day or night price as the buy price and the sell price as the sell
   price.
 
 detect:
@@ -17,8 +16,8 @@ detect:
 
 options:
   peak_cost:
-    name: Peak price
-    description: Import price per kWh during peak hours.
+    name: Day price
+    description: Price per kWh during the day.
     selector:
       number:
         min: 0
@@ -26,8 +25,8 @@ options:
         step: any
         mode: box
   offpeak_cost:
-    name: Off-peak price
-    description: Import price per kWh outside peak hours.
+    name: Night price
+    description: Price per kWh at night. Same as the day price? Use the same number.
     selector:
       number:
         min: 0
@@ -35,18 +34,18 @@ options:
         step: any
         mode: box
   peak_start:
-    name: Peak period start
+    name: Day starts at
     default: "07:00:00"
     selector:
       time: {}
   peak_end:
-    name: Peak period end
+    name: Day ends at
     default: "22:00:00"
     selector:
       time: {}
   sell_price:
-    name: Export price
-    description: What you are paid per kWh exported to the grid.
+    name: Sell price
+    description: What you are paid per kWh you send to the grid. Use 0 if you get nothing.
     default: 0
     selector:
       number:

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import partial
 import gzip
+import json
 import logging
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from homeassistant.components.lovelace.const import (
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .frontend_i18n import TRANSLATIONS_MARKER, load_card_translations
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,11 +42,11 @@ CACHE_CONTROL = "public, max-age=2678400"
 CORE_FILENAME = "emhass-core.js"
 CORE_URL = f"/{DOMAIN}/{CORE_FILENAME}"
 
-# One entry per card family, each its own Lovelace resource. All 14 elements
+# One entry per card family, each its own Lovelace resource. All 15 elements
 # used to ship from one module: when the frontend's own element-registration
 # race (home-assistant/frontend#52960) is lost, the whole module fails and
 # every card on it goes down together. Splitting by family means a lost race
-# takes out 1-3 elements instead of 14, and each file is small enough to be
+# takes out 1-3 elements instead of 15, and each file is small enough to be
 # less likely to lose that race at all. The shared code they all `import`
 # from lives in CORE_FILENAME -- served (below) but never registered as a
 # resource of its own, since nothing loads it except as a dependency.
@@ -60,6 +62,7 @@ BUNDLES: tuple[tuple[str, str], ...] = (
     ("emhass-economy-card.js", f"/{DOMAIN}/emhass-economy-card.js"),
     ("emhass-tank-card.js", f"/{DOMAIN}/emhass-tank-card.js"),
     ("emhass-reserve-card.js", f"/{DOMAIN}/emhass-reserve-card.js"),
+    ("emhass-fleet-card.js", f"/{DOMAIN}/emhass-fleet-card.js"),
 )
 
 # The dashboard strategy ("Community dashboards" in HA 2026.5+'s Add dashboard
@@ -129,7 +132,10 @@ def _read_and_compress(source: Path, version: str) -> _Bundle:
     change to it would never invalidate for a browser that had already
     fetched an older copy, even after every family bundle moved on.
     """
-    raw = source.read_text(encoding="utf-8").replace("__VERSION__", version).encode("utf-8")
+    text = source.read_text(encoding="utf-8").replace("__VERSION__", version)
+    if source.name == CORE_FILENAME:
+        text = text.replace(TRANSLATIONS_MARKER, json.dumps(load_card_translations()))
+    raw = text.encode("utf-8")
     return _Bundle(raw=raw, gzipped=gzip.compress(raw, compresslevel=9))
 
 

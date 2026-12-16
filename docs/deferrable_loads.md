@@ -43,6 +43,7 @@ you might change day to day becomes a control on the load's own page:
 | `time.<load>_earliest_start` / `_latest_finish` | The window. May cross midnight |
 | `text.<load>_power_when_running` | Power in W: one value, or a comma-separated [sequence](#sequence-loads) |
 | `number.<load>_hours_needed_per_day` | |
+| `number.<load>_minimum_hours_between_runs` | Keep the load out of the plan until this many hours have passed since its last confirmed run ended — see below. 0 = off |
 | `number.<load>_minimum_on_time` / `_minimum_off_time` | Protects compressor-driven loads from short-cycling — see below |
 | `switch.<load>_battery_lockout` | Price the battery out of discharging into this load's window — see [battery_lockout.md](battery_lockout.md) |
 | `button.<load>_run_now` | Run this load immediately, regardless of recurrence. Unavailable on a surplus load — see [surplus_loads.md](surplus_loads.md) |
@@ -99,6 +100,15 @@ actions:
       entity_id: switch.dishwasher
 ```
 
+## Water tanks over several days
+
+On a plan longer than one day, a water tank stays a single load with one
+temperature trajectory. Companion also sends EMHASS a per-step availability
+mask (`def_availability`), so the tank can only heat inside each local day's
+*Earliest start* – *Latest finish* window, not overnight between them. This
+needs EMHASS 0.18.9+ with `naive-mpc-optim`; on older backends Companion
+warns and keeps the single spanning window.
+
 ## Recurrence: daily vs on-demand
 
 By default a load wants its configured hours every single day. Some loads
@@ -116,6 +126,27 @@ optional deadlines ("run within N hours").
 
 `select.<load>_recurrence` actually has a third position, *On spare solar* —
 see [surplus_loads.md](surplus_loads.md) for what that changes.
+
+## Minimum hours between runs
+
+A washing machine may only need to run every few days. Set
+`number.<load>_minimum_hours_between_runs` (for example 72) and the load is not
+submitted to EMHASS until that long after its last *confirmed* run ended. The
+delay is a rolling window from that run, not a fixed schedule: if the load is
+eligible but doesn't run, it stays eligible every cycle until it does.
+
+- A run is confirmed when an on-demand request ends as *Completed*, *Finished
+  early* or *Cut short*; or, on a daily load, when the day's *Hours needed* have
+  been measured and the load has stopped. *Never started* and *Cancelled* do not
+  start the delay.
+- The delay may be longer than the optimisation horizon. The existing hours and
+  time window still apply once the load is eligible again.
+- *Run now* ignores the delay. `should_run` explains a held load with the reason
+  `waiting between runs`.
+- The time of the last confirmed run is kept in the number's `last_run_end`
+  attribute and survives restarts. The `next_eligible_run` attribute shows when
+  the delay ends; it stays empty until the first run has been confirmed, since
+  that is what starts the clock. Not available on a surplus load.
 
 ## Sequence loads
 

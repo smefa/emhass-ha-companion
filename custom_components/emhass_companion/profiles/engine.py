@@ -333,9 +333,17 @@ def resolve_network(
     actually be matched against a timestamp; this function only ever renders.
     """
     variables = _variables(profile, options)
+    energy_bands = render(hass, profile.energy_bands, variables)
+    if profile.energy_bands_template:
+        generated = render(hass, profile.energy_bands_template, variables)
+        if not isinstance(generated, list) or not all(isinstance(band, dict) for band in generated):
+            raise ProfileError(
+                f"Profile '{profile.key}' energy_bands_template must render to a list of mappings"
+            )
+        energy_bands = [*generated, *energy_bands]
     return {
         "calendar": render(hass, profile.calendar, variables),
-        "energy_bands": render(hass, profile.energy_bands, variables),
+        "energy_bands": energy_bands,
         "demand_charge": render(hass, profile.demand_charge, variables),
         "demand_charges": render(hass, profile.demand_charges, variables),
         "capacity_limit": render(hass, profile.capacity_limit, variables),
@@ -425,7 +433,7 @@ def convert_power(
         # best; clamping keeps a plan that overshoots from failing outright.
         value = max(-span, min(span, value))
 
-    step = float(control["round_to"])
+    step = float(profile.control_for(options)["round_to"])
     if step > 0 and capped:
         # The epsilon keeps 2500.0000001 W on a 100 W step from flooring to
         # 2400 -- float noise from the unit conversion, not real headroom.
@@ -459,7 +467,7 @@ def convert_curtail_power(
         magnitude = magnitude / rated * span
         magnitude = max(0.0, min(span, magnitude))
 
-    step = float(control["round_to"])
+    step = float(profile.control_for(options)["round_to"])
     if step > 0:
         magnitude = round(magnitude / step) * step
     return int(magnitude) if step >= 1 and magnitude == int(magnitude) else magnitude
@@ -568,6 +576,11 @@ def step_is_skipped(step: dict[str, Any]) -> bool:
     # `data: {entity_id: ...}` form a hand-written profile may still use.
     aim = target or ({"entity_id": data["entity_id"]} if "entity_id" in data else None)
     return aim is not None and _is_blank(aim)
+
+
+def without_skipped_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The steps that would actually be sent, dropping unset-target ones."""
+    return [step for step in steps if not step_is_skipped(step)]
 
 
 def steps_are_noop(steps: list[dict[str, Any]]) -> bool:

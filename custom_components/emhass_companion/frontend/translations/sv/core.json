@@ -1,0 +1,8 @@
+{
+  "overdue": "försenad",
+  "never": "aldrig",
+  "tomorrow": "imorgon",
+  "next_start.no_plan": "Ingen plan ännu",
+  "next_start.already_running": "Körs nu",
+  "next_start.not_scheduled": "Inte schemalagd"
+}

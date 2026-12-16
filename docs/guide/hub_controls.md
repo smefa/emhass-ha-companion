@@ -17,6 +17,15 @@ device**.
   **[Inverter control](inverter_control.md)**.
 - **Control enabled** (switch) — the master gate on writing to your hardware
   at all. **Ships off**, and stays off until you turn it on.
+- **Fleet control armed** (switch, several inverters only) — your consent to
+  command the batteries of a multi-inverter site. Off to begin with, and
+  switches itself off if you add, remove or re-point a battery or inverter.
+  See **[Several batteries or inverters](multiple_inverters.md)**.
+- **… send commands** (switch, one per extra battery) — lets this battery
+  be commanded. Off to begin with. The first battery follows **Control
+  enabled** alone.
+- **… enabled** (switch, one per extra inverter) — on by default. Off leaves the
+  inverter out of the plan and writes nothing to it (not a power switch).
 - **Cost function** (select) — what the optimiser is trying to achieve:
     - *Maximize profit* — the default. Weighs what you pay to import against
       what you're paid to export.

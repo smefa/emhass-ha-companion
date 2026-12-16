@@ -12,6 +12,7 @@ import pytest
 CARD = (
     Path(__file__).parents[1] / "custom_components/emhass_companion/frontend/emhass-economy-card.js"
 )
+EN_ECONOMY = CARD.parent / "translations/en/economy.json"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 _SCRIPT = r"""
@@ -60,16 +61,19 @@ function svg(tag, attrs, parent) {
   return node;
 }
 const mountChart = (root) => root;
+const en = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const t = (hass, key, vars) =>
+  en[key.replace(/^economy\./, "")].replace(/\{(\w+)\}/g, (m, name) => String(vars[name]));
 const monthlyBars = new Function(
-  "svg", "mountChart",
+  "svg", "mountChart", "t",
   grab("addTip") + grab("moneyText") + grab("monthlyBars") + "; return monthlyBars;",
-)(svg, mountChart);
-const t = Date.UTC(2026, 10, 15);
-const root = monthlyBars([{ t, v: 1050.5 }], [{ t, v: 320.25 }], { locale: { language: "en" } }, "SEK");
+)(svg, mountChart, t);
+const t0 = Date.UTC(2026, 10, 15);
+const root = monthlyBars([{ t: t0, v: 1050.5 }], [{ t: t0, v: 320.25 }], { locale: { language: "en" } }, "SEK");
 const tips = root.children
   .filter((c) => c.querySelector("title"))
   .map((c) => [c.querySelector("title").textContent, c.attrs.y, c.attrs.height]);
-const zero = monthlyBars([{ t, v: 0.001 }], [{ t, v: 0 }], { locale: { language: "en" } }, "");
+const zero = monthlyBars([{ t: t0, v: 0.001 }], [{ t: t0, v: 0 }], { locale: { language: "en" } }, "");
 const zeroTips = zero.children
   .filter((c) => c.querySelector("title"))
   .map((c) => c.querySelector("title").textContent);
@@ -80,7 +84,7 @@ console.log(JSON.stringify({ tips, zeroTips }));
 def test_monthly_bars_carry_hover_values() -> None:
     """Each month bar has a full-height hover column that names its value."""
     out = subprocess.run(
-        ["node", "-e", _TIPS_SCRIPT, str(CARD)],
+        ["node", "-e", _TIPS_SCRIPT, str(CARD), str(EN_ECONOMY)],
         capture_output=True,
         text=True,
         check=True,
@@ -93,3 +97,47 @@ def test_monthly_bars_carry_hover_values() -> None:
     ]
     # A sub-cent cost reads 0.00, never "-0.00".
     assert result["zeroTips"] == ["Nov 2026 balance: 0.00", "Nov 2026 savings: 0.00"]
+
+
+_FLEET_SCRIPT = r"""
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+const fn = src.match(/function renderFleet[\s\S]*?\n}\n/)[0];
+const rows = [];
+const valueBox = (parent, name) => {
+  const box = { name, set(text) { this.text = text; } };
+  rows.push(box);
+  return box;
+};
+const formatEnergy = (kwh) => `${kwh.toFixed(1)} kWh`;
+const renderFleet = new Function("valueBox", "formatEnergy", "t", fn + "; return renderFleet;")(valueBox, formatEnergy, (hass, key) => key);
+const ui = { fleetSection: { style: {} }, fleetRows: { style: {}, textContent: "x" } };
+const batteries = JSON.parse(process.argv[2]);
+renderFleet({ language: "en" }, ui, batteries);
+console.log(JSON.stringify({ shown: ui.fleetRows.style.display === "", rows }));
+"""
+
+
+@pytest.mark.parametrize(
+    ("batteries", "shown"),
+    [
+        ([{"id": "battery_0", "name": "House", "charged_kwh": 1.5, "discharged_kwh": 0.5}], False),
+        (
+            [
+                {"id": "battery_0", "name": "House", "charged_kwh": 1.5, "discharged_kwh": 0.5},
+                {"id": "spa2", "name": "Garage", "charged_kwh": 2, "discharged_kwh": 1},
+            ],
+            True,
+        ),
+    ],
+)
+def test_per_battery_rows_only_show_with_two_batteries(batteries: list[dict], shown: bool) -> None:
+    out = subprocess.run(
+        ["node", "-e", _FLEET_SCRIPT, str(CARD), json.dumps(batteries)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    result = json.loads(out)
+    assert result["shown"] is shown
+    assert [row["name"] for row in result["rows"]] == (["House", "Garage"] if shown else [])

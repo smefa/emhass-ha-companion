@@ -319,7 +319,7 @@ async def test_tank_targets_can_be_adjusted_and_restored(hass: HomeAssistant) ->
             state = hass.states.get(entity_ids[key])
             assert state.attributes["min"] == 5.0
             assert state.attributes["max"] == 95.0
-            assert state.attributes["step"] == 0.5
+            assert state.attributes["step"] == 0.1
             await hass.services.async_call(
                 "number", "set_value", {"entity_id": entity_ids[key], "value": value}, blocking=True
             )

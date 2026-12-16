@@ -11,6 +11,7 @@ from custom_components.emhass_companion.battery_reserve import (
     STATUS_OFF,
     STATUS_SCHEDULED,
     BatteryReserve,
+    ReserveBasis,
     from_json,
 )
 from custom_components.emhass_companion.const import ACTION_DAYAHEAD, ACTION_MPC
@@ -100,6 +101,36 @@ def test_json_round_trip() -> None:
     assert restored == reserve
     assert from_json({}) is None
     assert from_json(None) is None
+
+
+def test_reserve_basis_binds_on_the_most_restrictive_battery() -> None:
+    slow = BatteryConfig(
+        enabled=True,
+        capacity_wh=10000.0,
+        charge_power_max_w=2000.0,
+        soc_min=0.2,
+        soc_max=0.9,
+        charge_efficiency=0.9,
+    )
+    fast = BatteryConfig(
+        enabled=True,
+        capacity_wh=10000.0,
+        charge_power_max_w=5000.0,
+        soc_min=0.1,
+        soc_max=0.8,
+        charge_efficiency=0.95,
+    )
+    basis = ReserveBasis(batteries=(slow, fast), socs=(0.6, 0.3))
+
+    assert (basis.soc_min, basis.soc_max) == (0.2, 0.8)
+    assert basis.current_soc == 0.3
+    assert basis.charge_efficiency == 0.9
+    # The slow battery needs 2 h for its 0.2; the fast one 1 h for its 0.5.
+    assert basis.hours_to_charge(0.8) == pytest.approx(max(slow.hours_to_charge(0.6, 0.8), 1.0))
+    # One unknown SOC leaves no lead-in to compute.
+    unknown = ReserveBasis(batteries=(slow, fast), socs=(0.6, None))
+    assert unknown.current_soc is None
+    assert unknown.hours_to_charge(0.8) == 0.0
 
 
 def test_payload_emits_soc_floor_on_mpc_019() -> None:

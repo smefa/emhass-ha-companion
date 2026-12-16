@@ -1,0 +1,17 @@
+{
+  "no_entities": "Aucune entité EMHASS Companion trouvée. Ajoutez l'intégration dans Paramètres -> Appareils et services.",
+  "series.cost": "Coût",
+  "series.savings": "Économies",
+  "series.solar": "Solaire",
+  "series.battery": "Batterie",
+  "trend.cost_vs_savings": "Cette année, coût et économies, par mois",
+  "trend.by_source": "Économies par source, par mois",
+  "trend.multi_year": "Tendance sur plusieurs années",
+  "trend.note": "Les barres proviennent des statistiques à long terme de Home Assistant. Les chiffres exacts par jour, et les totaux pour une période personnalisée, se trouvent sur la page **Statistiques** (Outils de développement -> Statistiques).",
+  "view.overview": "Vue d'ensemble",
+  "view.plan": "Plan",
+  "view.loads": "Charges",
+  "view.economy": "Économie",
+  "view.trends": "Tendances",
+  "view.health": "État"
+}

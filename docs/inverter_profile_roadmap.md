@@ -34,6 +34,10 @@ Shipped built-in inverter profiles:
   `signed_power` profile and the first using `invert_sign`.
 - **Growatt MOD / MID TL3-XH** *(untested)* — `solax_modbus`, the first
   `tou_rewrite` profile and the first using `percent_of_rated`.
+- **Growatt SPA 3000-6000TL-BL** *(untested)* — `0xAHA/Growatt_ModbusTCP`,
+  `percent_of_rated` charge and discharge rates plus the priority mode, written
+  from the integration's source; no `idle` (no hold on the hardware). Needs a
+  tester's real entity list before the flag is cleared (issue #33).
 - **Sigenergy SigenStor** *(untested)* — `TypQxQ/Sigenergy-Local-Modbus`, the
   first profile to use `prepare`, and the first in kilowatts.
 - **Scripts (works with any inverter)** — the fallback for anything without a
@@ -198,6 +202,7 @@ Deye SUN-5K-25K-SG01HP3-EU       (needs davidrapan/ha-solarman)               �
 Fox ESS H1 / H3                  (needs nathanmarlor/foxess_modbus)           [not yet shipped]
 GoodWe ET / EH                   (needs the goodwe integration)               [not yet shipped]
 Growatt MOD / MID TL3-XH         (needs solax_modbus — not growatt_server)    — UNTESTED
+Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)              — UNTESTED
 Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                   — UNTESTED
 Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)              — UNTESTED
 SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus — not core solax)        — UNTESTED
@@ -446,87 +451,20 @@ These seven need only **three** archetypes: `signed_power`,
 | Growatt MOD / MID TL3-XH | `solax_modbus` | `tou_rewrite` | **shipped, untested.** Genuinely TOU-based — there is no setpoint register on this family — so it dedicates one slot to the plan and moves that slot's priority mode. Percentages of rated power, so it needs the nameplate rating. No curtailment: two candidate export-limit registers exist, in different units, and which one the family honours is unresolved |
 | Ferroamp EnergyHub | `jonasbkarlsson/ferroamp_operation_settings` | `mode_and_magnitude` | **shipped, untested.** Goes through the Portal's operation settings rather than `henricm/ha-ferroamp`'s charge/discharge services, which sidesteps the undocumented sign: direction is the Battery power mode select, magnitude an unsigned reference. Cloud, so a 30 s write floor. Modelled on a user's working scripts (Manual + Charge/Discharge/Off, Peak Shaving for self-consumption) |
 
-### Not planned: Fronius GEN24
+### Fronius GEN24 native profile
 
-This one was investigated three times, because each answer looked like it was
-about the wrong thing.
-
-The core `fronius` integration is read-only — Solar API, no write platforms at
-all. The obvious alternative, hand-written core `modbus:` YAML against SunSpec
-model 124, is reported to *report success while the write fails* underneath on
-this hardware, which is why every serious community project writes its own
-Modbus client instead of using it.
-
-That looked like an argument against the transport rather than against the
-brand, so the second pass asked whether a profile driving a real custom
-integration — `callifo/fronius_modbus`, the maintained fork of
-`redpomodoro/fronius_modbus` — would sidestep it. A component that owns its
-client *should* be able to manage the watchdog and the scaling internally. It
-does not:
-
-- **Control writes are silently dropped while the hub is polling.** Every
-  control method is wrapped in a busy flag that returns without writing, and
-  without raising or logging, if a poll is in flight. An automation calling
-  `number.set_value` cannot tell the difference between a write that landed and
-  one that was eaten. This is an open issue against the integration.
-- **The revert watchdog is never touched.** `InOutWRte_RvrtTms` appears nowhere
-  in the register table or in any write path — the integration inherits
-  whatever timeout the inverter already had. There is a live report of the
-  resulting desync, where the inverter stayed in forced recharge after Auto was
-  written.
-- **Firmware caps grid charging to roughly 500 W** on at least one current
-  GEN24 build paired with a BYD HVM, with external control correctly enabled.
-  No amount of software above it can route around that.
-- Grid charging also depends on an undocumented sign trick (a negative
-  `OutWRte`) AND-linked to a web-UI toggle that the integration only asserts
-  when web-API credentials were configured, best-effort, in a try/except that
-  logs a warning and carries on.
-
-Any one of those is survivable with a warning. Together they describe a route
-where a profile can look configured, look applied, and have changed nothing —
-and that is the one failure mode the `untested:` marking does *not* cover. That
-marking says "nobody has confirmed this yet", not "commands may silently
-vanish".
-
-A correction to an earlier draft of this section: the silent-drop behaviour was
-described here as an open issue upstream. It is not — no such issue exists in
-that tracker. The finding is first-hand from the source, which is stronger
-evidence but has no corroboration from other users.
-
-**The third pass** asked the obvious follow-up: is there a *better* component
-to drive? Four routes were checked, at source rather than at README:
-
-| Route | Verdict |
-|---|---|
-| `callifo/fronius_modbus` | Re-verified at HEAD (2026-08-01). `toggle_busy` still returns bare on collision, decorating ~15 control methods; `RvrtTms` still appears nowhere. New: open issue #121 — the integration **fails to load on HA 2026.7+** (`unpack_bitstring` removed from pymodbus) without a hand patch. Closed issue #97 is the tell: grid charge power was displayed in W while holding raw SunSpec percent, ≈205× off on a BYD HVM |
-| `redpomodoro/fronius_modbus` | The sibling repo. Same `toggle_busy` pattern, last commit 2025-09-09. Strictly worse. The `smartenergycontrol-be` and `Bigert` forks are copies of callifo |
-| `tz8/home-assistant-gen24-energy-control` | A genuinely different transport — local HTTP `/config/timeofuse`, no Modbus. Not usable as an executor: it is a **rival planner** (its own EPEX + Solcast logic; its only service is `apply_policy`, meaning *apply my plan*), it writes 00:00–23:59 `CHARGE_MAX`/`DISCHARGE_MAX` limits rather than a setpoint, it POSTs the whole TOU table — an unwritable decision posts `{"timeofuse": []}`, wiping the owner's entries — and its HTTP client carries **no authentication at all** |
-| `evcc` | The most-deployed Fronius battery controller anywhere, and it confirms the ceiling rather than clearing it: four *modes* only, no watt setpoint, `maxchargerate` a static config percentage. It does not manage the revert timer either. Its value here is corroboration — the negative-`OutWRte` grid-charge trick and `ChaGriSet` semantics are now cross-confirmed |
-
-Honourable mentions, neither an executor: `wiggal/GEN24_Ladesteuerung` (a
-standalone forecast/price planner that writes charge power over HTTP — it would
-fight EMHASS for the same battery) and `jtbnz/fronius-modbus-controller` (a
-Python library, so it lands where a script lands, plus a dependency).
-
-So the verdict stands, and the survey strengthens it: every serious project on
-this hardware either drops to modes or owns the whole plan. Neither shape fits
-a setpoint executor.
-
-Fronius GEN24 owners get the script escape hatch, where a script can read back
-what it wrote and fail visibly — written up concretely in
-[Fronius GEN24 — the scripts recipe](fronius_gen24_scripts.md). The register
-semantics themselves are well understood and cross-confirmed by three
-independent implementations; it is only the delivery that has no home.
-
-**If this is ever revisited**, the interesting finding is the web-API route.
-`/config/timeofuse` is persistent configuration — no watchdog to desync
-against — and it is readable back with a `GET`. What makes it a script recipe
-rather than a profile is the authentication: the GEN24 uses a non-standard
-digest handshake, challenged over `X-WWW-Authenticate` with a SHA-256 (or MD5,
-per `authenticationOptions`) secret, which neither `rest_command` nor
-`curl --digest` can speak. That needs a helper of ~60 lines, which is a
-dependency the Companion should not grow. The Modbus-plus-read-back recipe
-needs no authentication at all, which is why it is the one documented.
+The core Home Assistant Fronius integration gained Modbus TCP battery control
+(charge/discharge limit numbers and switches, plus an optional revert-if-HA-stops
+fallback). A Symo GEN24 12.0 SC owner measured forced charge at 1,993 W and
+980 W against 2,000 W and 1,000 W targets, and confirmed idle and the return to
+self-consumption by hand. That removes the main reason for the earlier verdict,
+so `fronius_gen24_native` ships as an **experimental, untested** profile. Its
+limitation is accepted and documented: there is no read-back of writes, so users
+must monitor the battery. Still to confirm on hardware: every mode transition
+and the fallback timeout. Self-consumption is modelled as both limits restored
+to 100 % and their switches off (control handed to the inverter). For a route
+that reads every write back, see
+[Fronius GEN24 — the scripts recipe](fronius_gen24_scripts.md).
 
 Also not planned: Tesla Powerwall, sonnen, Victron (AC-coupled, and Powerwall
 has no watt setpoint at all).
@@ -561,7 +499,7 @@ per profile:
 | Growatt | Whether Battery First at a zero charge rate is a true idle; which of the two export-limit registers this family honours |
 | Sigenergy | Nothing load-bearing: the profile avoids the one undocumented fact (the signed setpoint's sign) rather than guessing it. Whether the per-inverter setpoint needs the plant-level enable is unconfirmed, but this profile uses the plant-level entities throughout |
 | Ferroamp | Nothing load-bearing. Confirmed on a live install: a Portal Update reported as successful reaches the EnergyHub, and the `henricm/ha-ferroamp` sensors read battery power positive = discharging and grid power positive = importing, both matching EMHASS. The profile itself has not run yet; the mapping comes from that install's working scripts |
-| Fronius GEN24 | Not shipped at all — see "Not planned" above. The register semantics are well confirmed; the delivery path is not. The [scripts recipe](fronius_gen24_scripts.md) documents the registers but has not been run against hardware, and `InOutWRte_RvrtTms` in particular is derived from the model 124 layout rather than read out of a working implementation |
+| Fronius GEN24 | Shipped as experimental `fronius_gen24_native` (core integration, no read-back). Hardware confirmation of every mode transition and the fallback timeout is still outstanding |
 
 The earlier conclusion here — that shipping an unvalidated profile is worse
 than shipping none — has been replaced by the `untested:` marking described at
