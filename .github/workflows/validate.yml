@@ -1,8 +1,14 @@
 name: Validate
 
 on:
+  # dev: daily work (no PRs). Tags: betas are tag-only and never reach main,
+  # and a release tag gates publishing. main is covered by the release PR
+  # (which tests dev merged onto main) and the tag, so it has no push run.
   push:
+    branches: [dev]
+    tags: ["v*"]
   pull_request:
+    branches: [main]
   # Some checks depend on GitHub repository settings rather than on the
   # code, so they need re-running without a commit to change.
   workflow_dispatch:

@@ -1,0 +1,21 @@
+{
+  "title": "Temperature plan",
+  "title_load": "{name} temperature",
+  "no_load_named": "No thermal load named \"{name}\".",
+  "no_load": "No thermal load yet. Add a water tank or a heating load to see its temperature plan.",
+  "no_plan": "No temperature plan yet. It appears after the first optimisation runs.",
+  "legend.planned": "Planned temperature",
+  "legend.min": "Minimum",
+  "legend.max": "Maximum",
+  "legend.measured": "Measured",
+  "legend.recorded": "Recorded, last {hours}",
+  "editor.load": "Load",
+  "editor.title": "Title",
+  "editor.history_hours": "Hours of history",
+  "editor.load_help": "Which thermal load this card is about. Left empty, it shows the first one.",
+  "editor.history_hours_help": "How far back the chart reaches before now. 0 starts it at now.",
+  "editor.show_measured": "Measured temperature",
+  "editor.show_measured_help": "The probe's own recorded reading, before now",
+  "editor.show_legend": "Legend",
+  "editor.show_legend_help": "The colour key under the chart"
+}

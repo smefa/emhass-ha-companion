@@ -19,12 +19,56 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
+from .models import BatteryConfig
+
 STATUS_OFF = "off"
 STATUS_SCHEDULED = "scheduled"
 STATUS_ACTIVE = "active"
 STATUSES: tuple[str, ...] = (STATUS_OFF, STATUS_SCHEDULED, STATUS_ACTIVE)
 
 MAX_REASON_LENGTH = 80
+
+
+@dataclass(frozen=True, slots=True)
+class ReserveBasis:
+    """The battery figures a reserve is checked and led in against.
+
+    One battery on a single-inverter site. With several, the reserve holds each
+    battery at the target, so the binding figure is the most restrictive: the
+    highest minimum, the lowest maximum, the emptiest battery, the slowest to
+    charge. An unknown SOC on any battery leaves :attr:`current_soc` unknown.
+    """
+
+    batteries: tuple[BatteryConfig, ...]
+    socs: tuple[float | None, ...]
+
+    @property
+    def soc_min(self) -> float:
+        return max(battery.soc_min for battery in self.batteries)
+
+    @property
+    def soc_max(self) -> float:
+        return min(battery.soc_max for battery in self.batteries)
+
+    @property
+    def current_soc(self) -> float | None:
+        if not self.socs or any(soc is None for soc in self.socs):
+            return None
+        return min(soc for soc in self.socs if soc is not None)
+
+    @property
+    def charge_efficiency(self) -> float:
+        return min(battery.charge_efficiency for battery in self.batteries)
+
+    def hours_to_charge(self, target_soc: float) -> float:
+        """Hours until the slowest battery reaches ``target_soc``; 0 while a SOC is unknown."""
+        if self.current_soc is None:
+            return 0.0
+        return max(
+            battery.hours_to_charge(soc, target_soc)
+            for battery, soc in zip(self.batteries, self.socs, strict=True)
+            if soc is not None
+        )
 
 
 def _ensure_utc(value: datetime) -> datetime:

@@ -39,6 +39,7 @@ from .engine import (
     resolve_settings,
     step_is_skipped,
     steps_are_noop,
+    without_skipped_steps,
 )
 from .schema import Profile, ProfileError, ProfileLoadResult, validate_document
 
@@ -62,6 +63,7 @@ __all__ = [
     "resolve_settings",
     "step_is_skipped",
     "steps_are_noop",
+    "without_skipped_steps",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -137,6 +139,27 @@ def available_profiles(
         for profile in profiles.values()
         if profile.kind == kind and _is_detected(hass, profile)
     ]
+
+
+def unavailable_profiles(
+    hass: HomeAssistant, profiles: dict[str, Profile], kind: str
+) -> list[Profile]:
+    """Profiles hidden because none of their required integrations is installed."""
+    unavailable = []
+    for profile in profiles.values():
+        if profile.kind != kind or not profile.detect or profile.detect.get("always"):
+            continue
+        integrations = [
+            domain
+            for domain in (
+                profile.detect.get("integration"),
+                *(profile.detect.get("any_integration") or ()),
+            )
+            if domain
+        ]
+        if integrations and not any(_integration_loaded(hass, domain) for domain in integrations):
+            unavailable.append(profile)
+    return unavailable
 
 
 def _is_detected(hass: HomeAssistant, profile: Profile) -> bool:

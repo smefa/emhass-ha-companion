@@ -39,6 +39,7 @@ import {
   statTile,
   stateOf,
   svg,
+  t,
   tag,
   trackSvg,
 } from "./emhass-core.js?v=__VERSION__";
@@ -182,11 +183,14 @@ function laneRow(parent, name, color) {
   const label = tag("div", "glabel", row);
   const dot = tag("i", "gdot", label);
   dot.style.background = color || "var(--emh-surface-2)";
-  tag("span", null, label, name);
+  row.nameNode = tag("span", null, label, name);
   row.lane = tag("div", "lane", row);
   const figure = tag("div", "ghours", row, "–");
   row.setFigure = (text) => {
     figure.textContent = text;
+  };
+  row.setName = (text) => {
+    row.nameNode.textContent = text;
   };
   row.setLane = (node) => {
     row.lane.textContent = "";
@@ -206,13 +210,41 @@ function laneRow(parent, name, color) {
  * which is the only way the two stay in step.
  */
 const OVERVIEW_SECTIONS = [
-  ["show_stats", "Info boxes", "The row of value boxes under the title"],
-  ["show_price", "Import price", "The ribbon everything else is read against"],
-  ["show_surplus", "Spare solar", "The surplus window, when there is one"],
-  ["show_solar", "Solar lane", "The solar forecast, as a filled profile"],
-  ["show_battery", "Battery lane", "Discharge above the line, charging below it"],
-  ["show_soc", "State of charge", "The planned level, drawn over the battery lane"],
-  ["show_loads", "Loads", "One lane per deferrable load"],
+  [
+    "show_stats",
+    (hass) => t(hass, "overview.section.stats.label"),
+    (hass) => t(hass, "overview.section.stats.hint"),
+  ],
+  [
+    "show_price",
+    (hass) => t(hass, "overview.section.price.label"),
+    (hass) => t(hass, "overview.section.price.hint"),
+  ],
+  [
+    "show_surplus",
+    (hass) => t(hass, "overview.section.surplus.label"),
+    (hass) => t(hass, "overview.section.surplus.hint"),
+  ],
+  [
+    "show_solar",
+    (hass) => t(hass, "overview.section.solar.label"),
+    (hass) => t(hass, "overview.section.solar.hint"),
+  ],
+  [
+    "show_battery",
+    (hass) => t(hass, "overview.section.battery.label"),
+    (hass) => t(hass, "overview.section.battery.hint"),
+  ],
+  [
+    "show_soc",
+    (hass) => t(hass, "overview.section.soc.label"),
+    (hass) => t(hass, "overview.section.soc.hint"),
+  ],
+  [
+    "show_loads",
+    (hass) => t(hass, "overview.section.loads.label"),
+    (hass) => t(hass, "overview.section.loads.hint"),
+  ],
 ];
 
 /**
@@ -227,39 +259,45 @@ const OVERVIEW_SECTIONS = [
  * rather than for the entity that happens to carry it.
  */
 const TILE_METRICS = {
-  none: { label: "Nothing", read: () => ({ k: "", v: "" }) },
+  none: { label: (hass) => t(hass, "overview.tile.none.label"), read: () => ({ k: "", v: "" }) },
   solar: {
-    label: "Solar now",
-    hint: "Solar power the plan forecast for this moment.",
+    label: (hass) => t(hass, "overview.tile.solar.label"),
+    hint: (hass) => t(hass, "overview.tile.solar.hint"),
     entity: "sensor.pv_forecast",
-    read: (c) => ({ k: "Solar", v: formatPower(num(c.pv)) }),
+    read: (c) => ({ k: t(c.hass, "overview.tile.solar.caption"), v: formatPower(num(c.pv)) }),
   },
   house: {
-    label: "House now",
-    hint: "The whole house's forecast power draw for this moment.",
+    label: (hass) => t(hass, "overview.tile.house.label"),
+    hint: (hass) => t(hass, "overview.tile.house.hint"),
     entity: "sensor.load_forecast",
-    read: (c) => ({ k: "House", v: formatPower(num(c.house)) }),
+    read: (c) => ({ k: t(c.hass, "overview.tile.house.caption"), v: formatPower(num(c.house)) }),
   },
   grid: {
-    label: "Grid now",
-    hint: "Power crossing the meter: import when positive, export when negative.",
+    label: (hass) => t(hass, "overview.tile.grid.label"),
+    hint: (hass) => t(hass, "overview.tile.grid.hint"),
     entity: "sensor.grid_forecast",
     read: (c) => {
       const watts = num(c.grid);
       return {
-        k: Number.isFinite(watts) && watts < 0 ? "Grid export" : "Grid import",
+        k:
+          Number.isFinite(watts) && watts < 0
+            ? t(c.hass, "overview.tile.grid.caption_export")
+            : t(c.hass, "overview.tile.grid.caption_import"),
         v: formatPower(Math.abs(watts)),
       };
     },
   },
   battery: {
-    label: "Battery now",
-    hint: "Battery power and charge level: discharging when positive, charging when negative.",
+    label: (hass) => t(hass, "overview.tile.battery.label"),
+    hint: (hass) => t(hass, "overview.tile.battery.hint"),
     entity: "sensor.battery_power",
     read: (c) => {
       const watts = num(c.battery);
       return {
-        k: Number.isFinite(watts) && watts < 0 ? "Battery charging" : "Battery",
+        k:
+          Number.isFinite(watts) && watts < 0
+            ? t(c.hass, "overview.tile.battery.caption_charging")
+            : t(c.hass, "overview.tile.battery.caption"),
         v: `${formatPower(Math.abs(watts))}${
           isUsable(c.soc) ? ` · ${num(c.soc).toFixed(0)}%` : ""
         }`,
@@ -267,79 +305,90 @@ const TILE_METRICS = {
     },
   },
   soc: {
-    label: "Charge level",
-    hint: "The battery's state of charge right now.",
+    label: (hass) => t(hass, "overview.tile.soc.label"),
+    hint: (hass) => t(hass, "overview.tile.soc.hint"),
     entity: "sensor.battery_soc",
     read: (c) => ({
-      k: "Charge level",
+      k: t(c.hass, "overview.tile.soc.caption"),
       v: isUsable(c.soc) ? `${num(c.soc).toFixed(0)} %` : "–",
     }),
   },
   end_soc: {
-    label: "End charge target",
-    hint: "The state of charge the plan is aiming to end its horizon at.",
+    label: (hass) => t(hass, "overview.tile.end_soc.label"),
+    hint: (hass) => t(hass, "overview.tile.end_soc.hint"),
     entity: "sensor.end_soc_target",
     read: (c) => ({
-      k: "Target at end",
+      k: t(c.hass, "overview.tile.end_soc.caption"),
       v: isUsable(c.endSoc) ? `${num(c.endSoc).toFixed(0)} %` : "–",
     }),
   },
   price: {
-    label: "Import price now",
-    hint: "What buying a kWh from the grid costs right now.",
+    label: (hass) => t(hass, "overview.tile.price.label"),
+    hint: (hass) => t(hass, "overview.tile.price.hint"),
     entity: "sensor.buy_price",
-    read: (c) => ({ k: "Price now", v: isUsable(c.buy) ? num(c.buy).toFixed(3) : "–" }),
+    read: (c) => ({
+      k: t(c.hass, "overview.tile.price.caption"),
+      v: isUsable(c.buy) ? num(c.buy).toFixed(3) : "–",
+    }),
   },
   sell_price: {
-    label: "Export price now",
-    hint: "What selling a kWh back to the grid pays right now.",
+    label: (hass) => t(hass, "overview.tile.sell_price.label"),
+    hint: (hass) => t(hass, "overview.tile.sell_price.hint"),
     entity: "sensor.sell_price",
-    read: (c) => ({ k: "Export price", v: isUsable(c.sell) ? num(c.sell).toFixed(3) : "–" }),
+    read: (c) => ({
+      k: t(c.hass, "overview.tile.sell_price.caption"),
+      v: isUsable(c.sell) ? num(c.sell).toFixed(3) : "–",
+    }),
   },
   cost: {
-    label: "Forecast balance",
-    hint:
-      "What the plan expects buying and selling grid electricity to net out to -- positive is a " +
-      "net gain, negative a net cost. Not EMHASS's own objective value: that one stops being real " +
-      "money under some cost functions, so this reads the Companion's own forecast instead.",
+    label: (hass) => t(hass, "overview.tile.cost.label"),
+    hint: (hass) => t(hass, "overview.tile.cost.hint"),
     entity: "sensor.forecast_cost_24h",
-    read: (c) => ({ k: "Forecast balance", v: balanceText(c.cost).text }),
+    read: (c) => ({ k: t(c.hass, "overview.tile.cost.caption"), v: balanceText(c.cost).text }),
   },
   solar_planned: {
-    label: "Solar in the plan",
-    hint: "Solar energy the plan expects to generate over its horizon.",
+    label: (hass) => t(hass, "overview.tile.solar_planned.label"),
+    hint: (hass) => t(hass, "overview.tile.solar_planned.hint"),
     entity: "sensor.pv_forecast",
-    read: (c) => ({ k: "Solar planned", v: formatEnergy(c.solarEnergy) }),
+    read: (c) => ({
+      k: t(c.hass, "overview.tile.solar_planned.caption"),
+      v: formatEnergy(c.solarEnergy),
+    }),
   },
   charge_planned: {
-    label: "Charging in the plan",
-    hint: "Energy the plan expects to put into the battery over its horizon.",
+    label: (hass) => t(hass, "overview.tile.charge_planned.label"),
+    hint: (hass) => t(hass, "overview.tile.charge_planned.hint"),
     entity: "sensor.battery_power",
-    read: (c) => ({ k: "Charging planned", v: formatEnergy(c.chargeEnergy) }),
+    read: (c) => ({
+      k: t(c.hass, "overview.tile.charge_planned.caption"),
+      v: formatEnergy(c.chargeEnergy),
+    }),
   },
   surplus: {
-    label: "Spare solar",
-    hint: "Solar the plan expects to have no use for during the surplus window.",
+    label: (hass) => t(hass, "overview.tile.surplus.label"),
+    hint: (hass) => t(hass, "overview.tile.surplus.hint"),
     entity: "sensor.solar_surplus_energy",
     read: (c) => ({
-      k: "Spare solar",
+      k: t(c.hass, "overview.tile.surplus.caption"),
       v: isUsable(c.surplusEnergy) ? formatEnergy(num(c.surplusEnergy)) : "–",
     }),
   },
   loads: {
-    label: "Loads running",
-    hint: "How many deferrable loads are on right now, out of how many are configured.",
+    label: (hass) => t(hass, "overview.tile.loads.label"),
+    hint: (hass) => t(hass, "overview.tile.loads.hint"),
     read: (c) => ({
-      k: "Loads on",
-      v: c.loadsTotal ? `${c.loadsOn} of ${c.loadsTotal}` : "–",
+      k: t(c.hass, "overview.tile.loads.caption"),
+      v: c.loadsTotal
+        ? t(c.hass, "overview.tile.loads.value", { on: c.loadsOn, total: c.loadsTotal })
+        : "–",
     }),
   },
   age: {
-    label: "Plan age",
-    hint: "How long ago the last successful optimisation finished.",
+    label: (hass) => t(hass, "overview.tile.age.label"),
+    hint: (hass) => t(hass, "overview.tile.age.hint"),
     entity: "binary_sensor.plan_stale",
     read: (c) => ({
-      k: "Planned",
+      k: t(c.hass, "overview.tile.age.caption"),
       v: Number.isFinite(c.plannedAt) ? formatAgo(c.plannedAt, c.hass) : "–",
     }),
   },
@@ -418,7 +467,7 @@ class EmhassOverviewCard extends LiveCard {
 
     const head = tag("div", "head", pad);
     const grow = tag("div", "grow", head);
-    tag("div", "name", grow, this._config.title || "Today's plan");
+    ui.title = tag("div", "name", grow, "");
     ui.sub = tag("div", "sub", grow, "");
     ui.pill = tag("div", "pill", head);
     tag("span", "dot", ui.pill);
@@ -432,9 +481,8 @@ class EmhassOverviewCard extends LiveCard {
         const metric = tileMetric(this._config, index + 1);
         if (metric === "none") return null;
         const spec = TILE_METRICS[metric];
-        const tile = statTile(ui.stats, spec.label);
+        const tile = statTile(ui.stats, "");
         tile.metric = metric;
-        if (spec.hint) tile.title = spec.hint;
         if (spec.entity) {
           tile.classList.add("tap");
           tile.addEventListener("click", () => moreInfo(this, this._hubId(spec.entity)));
@@ -445,12 +493,11 @@ class EmhassOverviewCard extends LiveCard {
     }
 
     if (shows("show_price")) {
-      tag("div", "section", pad, "Import price");
+      ui.priceSection = tag("div", "section", pad, "");
       // The price sits in a lane of its own rather than spanning the card, so
       // it lines up with the lanes below it. A ribbon that is 90 px wider than
       // the loads it explains puts every block under the wrong hour.
-      ui.priceRow = laneRow(pad, "Price", "var(--emh-accent)");
-      ui.priceRow.title = "Import price, cheapest to most expensive by colour. Click for the price history.";
+      ui.priceRow = laneRow(pad, "", "var(--emh-accent)");
       ui.ribbon = tag("div", "ribbon", ui.priceRow.lane);
       ui.ribbonScale = tag("div", "scale", pad);
       ui.priceRow.addEventListener("click", () => moreInfo(this, this._hubId("sensor.buy_price")));
@@ -458,8 +505,6 @@ class EmhassOverviewCard extends LiveCard {
 
     if (shows("show_surplus")) {
       ui.surplusNote = tag("div", "surplus tap", pad);
-      ui.surplusNote.title =
-        "The window during which the plan expects more solar than the house can use. Click for the surplus energy history.";
       ui.surplusNote.addEventListener("click", () =>
         moreInfo(this, this._hubId("sensor.solar_surplus_energy")),
       );
@@ -473,17 +518,17 @@ class EmhassOverviewCard extends LiveCard {
         "div",
         "section",
         pad,
-        ui.showSolar && ui.showBattery ? "Solar and battery" : ui.showSolar ? "Solar" : "Battery",
+        "",
       );
       ui.power = tag("div", "gantt", pad);
       if (ui.showSolar) {
-        ui.solarRow = laneRow(ui.power, "Solar", "var(--emh-solar)");
+        ui.solarRow = laneRow(ui.power, "", "var(--emh-solar)");
         ui.solarRow.addEventListener("click", () =>
           moreInfo(this, this._hubId("sensor.pv_forecast")),
         );
       }
       if (ui.showBattery) {
-        ui.batteryRow = laneRow(ui.power, "Battery", "var(--emh-battery)");
+        ui.batteryRow = laneRow(ui.power, "", "var(--emh-battery)");
         ui.batteryRow.addEventListener("click", () =>
           moreInfo(this, this._hubId("sensor.battery_power")),
         );
@@ -492,11 +537,43 @@ class EmhassOverviewCard extends LiveCard {
     }
 
     if (shows("show_loads")) {
-      ui.loadsSection = tag("div", "section", pad, "Loads");
+      ui.loadsSection = tag("div", "section", pad, "");
       ui.gantt = tag("div", "gantt", pad);
     }
 
     if (ui.priceRow || ui.power || ui.gantt) ui.axis = tag("div", "axis", pad);
+    this._captions(this._hass);
+  }
+
+  /** The static text, reapplied on every update so a language change shows. */
+  _captions(hass) {
+    const ui = this._ui;
+    ui.title.textContent = this._config.title || t(hass, "overview.title");
+    if (ui.tiles) {
+      for (const tile of ui.tiles) {
+        if (!tile) continue;
+        const spec = TILE_METRICS[tile.metric];
+        tile.setKey(spec.label(hass));
+        if (spec.hint) tile.title = spec.hint(hass);
+      }
+    }
+    if (ui.priceRow) {
+      ui.priceSection.textContent = t(hass, "overview.section.price.label");
+      ui.priceRow.setName(t(hass, "overview.lane.price"));
+      ui.priceRow.title = t(hass, "overview.price.tooltip");
+    }
+    if (ui.surplusNote) ui.surplusNote.title = t(hass, "overview.surplus.tooltip");
+    if (ui.powerSection) {
+      ui.powerSection.textContent =
+        ui.showSolar && ui.showBattery
+          ? t(hass, "overview.section.solar_and_battery")
+          : ui.showSolar
+            ? t(hass, "overview.section.solar_only")
+            : t(hass, "overview.section.battery_only");
+    }
+    if (ui.solarRow) ui.solarRow.setName(t(hass, "overview.lane.solar"));
+    if (ui.batteryRow) ui.batteryRow.setName(t(hass, "overview.lane.battery"));
+    if (ui.loadsSection) ui.loadsSection.textContent = t(hass, "overview.section.loads.label");
   }
 
   _hubId(key) {
@@ -548,6 +625,7 @@ class EmhassOverviewCard extends LiveCard {
 
   update(hass) {
     const ui = this._ui;
+    this._captions(hass);
     const hub = findHub(hass);
     this._hub = hub;
     const pv = stateOf(hass, hub["sensor.pv_forecast"]);
@@ -567,7 +645,7 @@ class EmhassOverviewCard extends LiveCard {
 
     const isStale = Boolean(stale) && stale.state === "on";
     ui.pill.className = `pill ${isStale ? "warn" : "on"}`;
-    ui.pillText.textContent = isStale ? "Out of date" : status ? labelFor(hass, status) : "–";
+    ui.pillText.textContent = isStale ? t(hass, "overview.pill.out_of_date") : status ? labelFor(hass, status) : "–";
 
     /* --- one axis for everything below --- */
     const now = Date.now();
@@ -630,11 +708,11 @@ class EmhassOverviewCard extends LiveCard {
     }
 
     if (!lists.length) {
-      ui.sub.textContent = "No plan yet — it appears after the first optimisation.";
+      ui.sub.textContent = t(hass, "overview.no_plan");
       return;
     }
     ui.sub.textContent = formatSpan(t0, t1, hass);
-    ui.sub.title = "Everything below is drawn between these two times";
+    ui.sub.title = t(hass, "overview.axis_tooltip");
 
     // Every series is trimmed to the window before it is drawn. The lanes are
     // laid out from t0 and t1 alone, so a point outside them is not clipped by
@@ -649,6 +727,7 @@ class EmhassOverviewCard extends LiveCard {
         t0,
         t1,
         now,
+        hass,
       );
     }
     if (ui.gantt) this._gantt(loads, t0, t1, now, hass);
@@ -718,15 +797,23 @@ class EmhassOverviewCard extends LiveCard {
 
     const covered = prices[prices.length - 1].t + step;
     if (covered < t1) this._ribbonGap(covered, t1, hass);
-    tag("span", null, ui.ribbonScale, `cheapest ${lo.toFixed(3)}`);
-    tag("span", null, ui.ribbonScale, `most expensive ${hi.toFixed(3)}`);
+    tag("span", null, ui.ribbonScale, t(hass, "overview.price.cheapest", { value: lo.toFixed(3) }));
+    tag(
+      "span",
+      null,
+      ui.ribbonScale,
+      t(hass, "overview.price.most_expensive", { value: hi.toFixed(3) }),
+    );
   }
 
   /** A stretch of the axis with no published price behind it. */
   _ribbonGap(from, to, hass) {
     const cell = tag("i", "cell gap", this._ui.ribbon);
     cell.style.flexGrow = Math.max(to - from, 1);
-    cell.title = `${formatTime(from, hass)} → ${formatTime(to, hass)} · no prices published yet`;
+    cell.title = t(hass, "overview.price.gap", {
+      from: formatTime(from, hass),
+      to: formatTime(to, hass),
+    });
   }
 
   _surplus(start, end, energy, hass) {
@@ -741,14 +828,18 @@ class EmhassOverviewCard extends LiveCard {
     icon.setAttribute("icon", "mdi:white-balance-sunny");
     ui.surplusNote.appendChild(icon);
     const kwh = num(energy);
+    const span = {
+      from: formatTime(Date.parse(start.state), hass),
+      to: formatTime(Date.parse(end.state), hass),
+      kwh: Number.isFinite(kwh) ? kwh.toFixed(1) : "",
+    };
     tag(
       "span",
       null,
       ui.surplusNote,
-      `Spare solar ${formatTime(Date.parse(start.state), hass)} – ${formatTime(
-        Date.parse(end.state),
-        hass,
-      )}${Number.isFinite(kwh) ? ` · ${kwh.toFixed(1)} kWh` : ""}`,
+      Number.isFinite(kwh)
+        ? t(hass, "overview.surplus.window_energy", span)
+        : t(hass, "overview.surplus.window", span),
     );
   }
 
@@ -784,7 +875,7 @@ class EmhassOverviewCard extends LiveCard {
    * a number. The energies go in the key underneath, where there is room to
    * say which is which.
    */
-  _power(solarPoints, batteryPoints, socPoints, t0, t1, now) {
+  _power(solarPoints, batteryPoints, socPoints, t0, t1, now, hass) {
     const ui = this._ui;
     const solar = integrate(solarPoints, t1);
     const battery = integrate(batteryPoints, t1);
@@ -809,11 +900,9 @@ class EmhassOverviewCard extends LiveCard {
         ui.solarRow.setFigure(formatPower(this._solarDayPeak(solarPoints, now)));
         // Which record the shaded part is, named rather than implied: a
         // forecast and a meter reading look identical once they are drawn.
-        ui.solarRow.title = `Solar forecast, today's peak on the right. ${
-          this._config.solar_entity
-            ? `Past: measured, from ${this._config.solar_entity}`
-            : "Past: the forecast the plan was using at the time"
-        }. Click for the history.`;
+        ui.solarRow.title = this._config.solar_entity
+          ? t(hass, "overview.solar.tooltip_measured", { entity: this._config.solar_entity })
+          : t(hass, "overview.solar.tooltip_forecast");
       }
     }
 
@@ -841,11 +930,9 @@ class EmhassOverviewCard extends LiveCard {
           }),
         );
         ui.batteryRow.setFigure(formatPower(battery.peak));
-        ui.batteryRow.title = `Battery power: discharging above the line, charging below it. ${
-          this._config.battery_entity
-            ? `Past: measured, from ${this._config.battery_entity}`
-            : "Past: the battery power the plan had for that moment"
-        }. Click for the history.`;
+        ui.batteryRow.title = this._config.battery_entity
+          ? t(hass, "overview.battery.tooltip_measured", { entity: this._config.battery_entity })
+          : t(hass, "overview.battery.tooltip_plan");
       }
     }
 
@@ -856,12 +943,12 @@ class EmhassOverviewCard extends LiveCard {
     ui.powerKey.textContent = "";
     ui.powerKey.style.display = visible ? "" : "none";
     const legend = [];
-    if (hasSolar) legend.push(["var(--emh-solar)", `Solar ${formatEnergy(solar.up)}`, false]);
+    if (hasSolar) legend.push(["var(--emh-solar)", t(hass, "overview.legend.solar", { energy: formatEnergy(solar.up) }), false]);
     if (hasBattery) {
-      legend.push(["var(--emh-battery)", `Discharge ${formatEnergy(battery.up)}`, false]);
-      legend.push(["var(--emh-accent)", `Charge ${formatEnergy(battery.down)}`, false]);
+      legend.push(["var(--emh-battery)", t(hass, "overview.legend.discharge", { energy: formatEnergy(battery.up) }), false]);
+      legend.push(["var(--emh-accent)", t(hass, "overview.legend.charge", { energy: formatEnergy(battery.down) }), false]);
       if (ui.showSoc && socPoints.length > 1) {
-        legend.push(["var(--emh-dim)", "Charge level 0–100 %", true]);
+        legend.push(["var(--emh-dim)", t(hass, "overview.legend.charge_level"), true]);
       }
     }
     for (const [color, text, isLine] of legend) {
@@ -900,7 +987,7 @@ class EmhassOverviewCard extends LiveCard {
         }),
       );
       row.setFigure(Number.isFinite(view.ranToday) ? formatHours(view.ranToday) : "–");
-      row.title = "Filled blocks show when the plan expects this load to run. Click for its history.";
+      row.title = t(hass, "overview.load.tooltip");
       row.addEventListener("click", () =>
         moreInfo(this, view.find("should_run") ? view.find("should_run").entity_id : null),
       );
@@ -964,81 +1051,89 @@ EmhassOverviewCard.css = `
 
 /* ------------------------------------------------- overview visual editor */
 
-const OVERVIEW_LABELS = {
-  title: "Title",
-  history_hours: "Hours of history",
-  solar_entity: "Measured solar power",
-  battery_entity: "Measured battery power",
-  invert_battery: "That sensor is positive when charging",
-};
-const OVERVIEW_HELPERS = {
-  history_hours: "How far back the window reaches. 0 starts the card at now.",
-  solar_entity: "Left empty, the past is drawn from the forecast the plan used.",
-  battery_entity:
-    "Left empty, the Companion's own battery power sensor is used, and the plan's figure if it has none. Set here only to draw this card from a different meter.",
-  invert_battery:
-    "Only read when a sensor is named above; the Companion carries its own convention. The card draws positive as discharge, which is the plan's convention.",
-};
-for (const section of OVERVIEW_SECTIONS) {
-  OVERVIEW_LABELS[section[0]] = section[1];
-  OVERVIEW_HELPERS[section[0]] = section[2];
+function overviewLabels(hass) {
+  const labels = {
+    title: t(hass, "overview.editor.title"),
+    history_hours: t(hass, "overview.editor.history_hours"),
+    solar_entity: t(hass, "overview.editor.solar_entity"),
+    battery_entity: t(hass, "overview.editor.battery_entity"),
+    invert_battery: t(hass, "overview.editor.invert_battery"),
+  };
+  for (const section of OVERVIEW_SECTIONS) labels[section[0]] = section[1](hass);
+  for (let i = 1; i <= TILE_DEFAULTS.length; i++) {
+    labels[`tile_${i}`] = t(hass, "overview.editor.box", { n: i });
+  }
+  return labels;
 }
 
-for (let i = 1; i <= TILE_DEFAULTS.length; i++) OVERVIEW_LABELS[`tile_${i}`] = `Box ${i}`;
+function overviewHelpers(hass) {
+  const helpers = {
+    history_hours: t(hass, "overview.editor.history_hours_helper"),
+    solar_entity: t(hass, "overview.editor.solar_entity_helper"),
+    battery_entity: t(hass, "overview.editor.battery_entity_helper"),
+    invert_battery: t(hass, "overview.editor.invert_battery_helper"),
+  };
+  for (const section of OVERVIEW_SECTIONS) helpers[section[0]] = section[2](hass);
+  return helpers;
+}
 
-const TILE_OPTIONS = TILE_ORDER.map((key) => ({ value: key, label: TILE_METRICS[key].label }));
-
-const OVERVIEW_SCHEMA = [
-  { name: "title", selector: { text: {} } },
-  sectionGrid(OVERVIEW_SECTIONS),
-  // Folded away by default: the window and the six dropdowns are worth having,
-  // but not worth being the first thing between the title and the switches.
-  {
-    name: "",
-    type: "expandable",
-    title: "Window and history",
-    icon: "mdi:history",
-    schema: [
-      {
-        name: "history_hours",
-        selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
-      },
-      { name: "solar_entity", selector: { entity: { domain: "sensor" } } },
-      { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
-      { name: "invert_battery", selector: { boolean: {} } },
-    ],
-  },
-  {
-    name: "",
-    type: "expandable",
-    title: "Info boxes",
-    icon: "mdi:view-grid-outline",
-    schema: [
-      {
-        name: "",
-        type: "grid",
-        column_min_width: "220px",
-        schema: TILE_DEFAULTS.map((_default, index) => ({
-          name: `tile_${index + 1}`,
-          selector: { select: { mode: "dropdown", options: TILE_OPTIONS } },
-        })),
-      },
-    ],
-  },
-];
+function overviewSchema(hass) {
+  const tileOptions = TILE_ORDER.map((key) => ({
+    value: key,
+    label: TILE_METRICS[key].label(hass),
+  }));
+  return [
+    { name: "title", selector: { text: {} } },
+    sectionGrid(OVERVIEW_SECTIONS.map((section) => [section[0]])),
+    // Folded away by default: the window and the six dropdowns are worth having,
+    // but not worth being the first thing between the title and the switches.
+    {
+      name: "",
+      type: "expandable",
+      title: t(hass, "overview.editor.window_section"),
+      icon: "mdi:history",
+      schema: [
+        {
+          name: "history_hours",
+          selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+        },
+        { name: "solar_entity", selector: { entity: { domain: "sensor" } } },
+        { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
+        { name: "invert_battery", selector: { boolean: {} } },
+      ],
+    },
+    {
+      name: "",
+      type: "expandable",
+      title: t(hass, "overview.editor.boxes_section"),
+      icon: "mdi:view-grid-outline",
+      schema: [
+        {
+          name: "",
+          type: "grid",
+          column_min_width: "220px",
+          schema: TILE_DEFAULTS.map((_default, index) => ({
+            name: `tile_${index + 1}`,
+            selector: { select: { mode: "dropdown", options: tileOptions } },
+          })),
+        },
+      ],
+    },
+  ];
+}
 
 /** Which parts of the overview card to draw, and what its boxes carry. */
 class EmhassOverviewCardEditor extends CardEditor {
   get labels() {
-    return OVERVIEW_LABELS;
+    return overviewLabels(this._hass);
   }
 
   get helpers() {
-    return OVERVIEW_HELPERS;
+    return overviewHelpers(this._hass);
   }
 
-  schema() {
-    return OVERVIEW_SCHEMA;
+  schema(hass) {
+    return overviewSchema(hass);
   }
 
   data() {

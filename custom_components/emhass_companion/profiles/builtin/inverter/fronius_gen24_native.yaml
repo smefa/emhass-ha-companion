@@ -1,0 +1,203 @@
+name: Fronius GEN24 (native Home Assistant Fronius integration)
+kind: inverter
+version: 2
+
+brand: Fronius
+
+models:
+  - Symo GEN24 Plus
+  - Primo GEN24 Plus
+  - Tauro
+
+requires: >-
+  The core Home Assistant Fronius integration with "Inverter control via
+  Modbus" switched on in the inverter's web UI, then the integration reloaded
+
+docs: https://www.home-assistant.io/integrations/fronius/
+
+untested: true
+
+description: >-
+  Fronius GEN24 hybrid inverters with a battery, driven through the battery
+  limit numbers and switches of the core Home Assistant Fronius integration.
+
+notes: >-
+  EXPERIMENTAL. Based on the integration's documentation and one owner's
+  manual tests (Symo GEN24 12.0 SC with a BYD battery: forced charge, idle and
+  self-consumption verified by hand). NO READ-BACK: the Modbus writes are not
+  verified after they are sent, so a refused or dropped write is not noticed by
+  Companion. Watch the battery power and the limit entities yourself,
+  especially around your first scheduled charge. The integration exposes the
+  battery limits as percentages from -100 to 100. A negative discharge limit
+  with its switch on forces a charge; a negative charge limit forces a
+  discharge. The inverter refuses a charge limit plus discharge limit below
+  zero, so every action first sets the limit it does not need to a safe value.
+  Forced charging overwrites the limit it uses, which is why self-consumption
+  and restore write both limits back to 100 % before turning the switches off.
+  Self-consumption and restore turn the limit switches off, which hands the
+  battery to the inverter's own priority list. Grid charging needs BOTH the
+  "Battery grid charging" switch and the inverter's own battery setting
+  (Components > Battery, which may need the technician login). Turn on
+  "Revert the power and battery limits if Home Assistant stops" in the Fronius
+  integration options: the inverter then drops the charge and discharge limits
+  one hour after it last received them, while Home Assistant re-sends active
+  limits every 15 minutes. The battery minimum reserve and grid charging are
+  not reverted. This profile never touches the AC power limit: holding it on
+  can override a network-operator export cap. "Rated power" is the battery's
+  maximum charge power in watts (the 100 % mark), not the inverter's AC rating.
+  Some BYD HVM batteries are reported to accept only about 500 W from the grid.
+
+control:
+  archetype: mode_and_magnitude
+  power_unit: percent_of_rated
+  rated_power_w: "{{ options.rated_power_w }}"
+  signed: false
+  invert_sign: false
+  charge_boost: 1.0
+  round_to: 1
+  lifetime: persistent
+  duration_min: 30
+  deadband_w: 100
+  min_write_interval_s: 60
+  restore_required: true
+  restore_may_be_empty: false
+
+options:
+  charge_limit_number:
+    name: Battery charge power limit
+    description: The number that limits battery charging, a percentage.
+    suggest:
+      - number.fronius_battery_charge_power_limit
+    selector:
+      entity:
+        domain: number
+
+  discharge_limit_number:
+    name: Battery discharge power limit
+    description: The number that limits battery discharging, a percentage.
+    suggest:
+      - number.fronius_battery_discharge_power_limit
+    selector:
+      entity:
+        domain: number
+
+  charge_limit_switch:
+    name: Battery charge power limiting
+    description: The switch that applies the charge limit.
+    suggest:
+      - switch.fronius_battery_charge_power_limiting
+    selector:
+      entity:
+        domain: switch
+
+  discharge_limit_switch:
+    name: Battery discharge power limiting
+    description: The switch that applies the discharge limit.
+    suggest:
+      - switch.fronius_battery_discharge_power_limiting
+    selector:
+      entity:
+        domain: switch
+
+  grid_charge_switch:
+    name: Battery grid charging
+    description: Optional. Needed to charge from the grid; the inverter's own battery setting must allow it too.
+    required: false
+    suggest:
+      - switch.fronius_battery_grid_charging
+    selector:
+      entity:
+        domain: switch
+
+  rated_power_w:
+    name: Battery maximum charge power
+    description: The battery's maximum charge power in watts. Both limits are a percent of it.
+    default: 10000
+    selector:
+      number:
+        min: 1000
+        max: 30000
+        step: 100
+        unit_of_measurement: W
+        mode: box
+
+sensors:
+  battery_soc: sensor.fronius_state_of_charge
+  battery_power: sensor.fronius_power_battery
+
+actions:
+  force_charge:
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: 100 }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.charge_limit_switch }}" }
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: "{{ -power }}" }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.discharge_limit_switch }}" }
+
+  force_discharge:
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: 100 }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.discharge_limit_switch }}" }
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: "{{ -power }}" }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.charge_limit_switch }}" }
+
+  idle:
+    # Both limits go to 100 first so no step below can leave charge plus
+    # discharge under zero, whichever mode the battery was in.
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: 100 }
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: 100 }
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: 0 }
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: 0 }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.charge_limit_switch }}" }
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.discharge_limit_switch }}" }
+
+  self_consume:
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: 100 }
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: 100 }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.charge_limit_switch }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.discharge_limit_switch }}" }
+
+  restore:
+    - service: number.set_value
+      target: { entity_id: "{{ options.charge_limit_number }}" }
+      data: { value: 100 }
+    - service: number.set_value
+      target: { entity_id: "{{ options.discharge_limit_number }}" }
+      data: { value: 100 }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.charge_limit_switch }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.discharge_limit_switch }}" }
+
+  allow_grid_charge:
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.grid_charge_switch | default('') }}" }
+
+  block_grid_charge:
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch | default('') }}" }

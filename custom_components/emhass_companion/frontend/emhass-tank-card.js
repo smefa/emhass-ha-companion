@@ -26,12 +26,13 @@ import {
   showsSection,
   stateOf,
   svg,
+  t,
 } from "./emhass-core.js?v=__VERSION__";
 
 
 const TANK_SECTIONS = [
-  ["show_measured", "Measured temperature", "The probe's own recorded reading, before now"],
-  ["show_legend", "Legend", "The colour key under the chart"],
+  ["show_measured"],
+  ["show_legend"],
 ];
 
 const TANK_COLORS = {
@@ -160,7 +161,8 @@ class EmhassTankCard extends HTMLElement {
 
     const load = pickLoad(hass, this._config.load);
     title.textContent =
-      this._config.title || (load ? `${load.name} temperature` : "Temperature plan");
+      this._config.title ||
+      (load ? t(hass, "tank.title_load", { name: load.name }) : t(hass, "tank.title"));
     status.textContent = "";
 
     const empty = (text) => {
@@ -173,8 +175,8 @@ class EmhassTankCard extends HTMLElement {
     if (!load) {
       empty(
         this._config.load
-          ? `No thermal load named "${this._config.load}".`
-          : "No thermal load yet. Add a water tank or a heating load to see its temperature plan.",
+          ? t(hass, "tank.no_load_named", { name: this._config.load })
+          : t(hass, "tank.no_load"),
       );
       return;
     }
@@ -184,7 +186,7 @@ class EmhassTankCard extends HTMLElement {
     const floor = series(plannedState, "min_forecast");
     const ceiling = series(plannedState, "max_forecast");
     if (!planned.length) {
-      empty("No temperature plan yet. It appears after the first optimisation runs.");
+      empty(t(hass, "tank.no_plan"));
       return;
     }
 
@@ -210,10 +212,11 @@ class EmhassTankCard extends HTMLElement {
   _legend(hasFloor, hasCeiling, hasMeasured) {
     const node = this.shadowRoot.querySelector(".legend");
     if (!showsSection(this._config, "show_legend")) return;
-    const items = [["Planned temperature", TANK_COLORS.planned]];
-    if (hasFloor) items.push(["Minimum", TANK_COLORS.min]);
-    if (hasCeiling) items.push(["Maximum", TANK_COLORS.max]);
-    if (hasMeasured) items.push(["Measured", TANK_COLORS.measured]);
+    const hass = this._hass;
+    const items = [[t(hass, "tank.legend.planned"), TANK_COLORS.planned]];
+    if (hasFloor) items.push([t(hass, "tank.legend.min"), TANK_COLORS.min]);
+    if (hasCeiling) items.push([t(hass, "tank.legend.max"), TANK_COLORS.max]);
+    if (hasMeasured) items.push([t(hass, "tank.legend.measured"), TANK_COLORS.measured]);
     for (const [label, color] of items) {
       const span = document.createElement("span");
       const swatch = document.createElement("i");
@@ -230,7 +233,9 @@ class EmhassTankCard extends HTMLElement {
       swatch.className = "swatch band";
       swatch.style.background = COLORS.past;
       span.appendChild(swatch);
-      span.appendChild(document.createTextNode(`Recorded, last ${formatHours(hours)}`));
+      span.appendChild(document.createTextNode(
+          t(hass, "tank.legend.recorded", { hours: formatHours(hours, hass) }),
+        ));
       node.appendChild(span);
     }
   }
@@ -373,27 +378,26 @@ class EmhassTankCard extends HTMLElement {
 
 /* ------------------------------------------------------- tank card editor */
 
-const TANK_LABELS = {
-  load: "Load",
-  title: "Title",
-  history_hours: "Hours of history",
-};
-const TANK_HELPERS = {
-  load: "Which thermal load this card is about. Left empty, it shows the first one.",
-  history_hours: "How far back the chart reaches before now. 0 starts it at now.",
-};
-for (const section of TANK_SECTIONS) {
-  TANK_LABELS[section[0]] = section[1];
-  TANK_HELPERS[section[0]] = section[2];
-}
-
 class EmhassTankCardEditor extends CardEditor {
   get labels() {
-    return TANK_LABELS;
+    const hass = this._hass;
+    return {
+      load: t(hass, "tank.editor.load"),
+      title: t(hass, "tank.editor.title"),
+      history_hours: t(hass, "tank.editor.history_hours"),
+      show_measured: t(hass, "tank.editor.show_measured"),
+      show_legend: t(hass, "tank.editor.show_legend"),
+    };
   }
 
   get helpers() {
-    return TANK_HELPERS;
+    const hass = this._hass;
+    return {
+      load: t(hass, "tank.editor.load_help"),
+      history_hours: t(hass, "tank.editor.history_hours_help"),
+      show_measured: t(hass, "tank.editor.show_measured_help"),
+      show_legend: t(hass, "tank.editor.show_legend_help"),
+    };
   }
 
   schema(hass) {

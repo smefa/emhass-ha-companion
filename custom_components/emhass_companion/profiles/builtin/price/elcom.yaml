@@ -1,0 +1,32 @@
+name: Swiss Electricity Price (ElCom)
+kind: price
+version: 1
+description: Swiss electricity tariffs from the ElCom integration.
+notes: >-
+  Prices already include the configured levies and VAT.
+  Select "Already includes costs" when configuring import prices.
+
+detect:
+  integration: elcom_tariffs
+
+options:
+  entity:
+    name: ElCom price sensor
+    description: The sensor exposing raw_today and raw_tomorrow.
+    selector:
+      entity:
+        integration: elcom_tariffs
+        domain: sensor
+
+source:
+  type: attributes
+  entity: "{{ options.entity }}"
+  attributes:
+    - raw_today
+    - raw_tomorrow
+
+series:
+  time: start
+  value: value
+
+unit: currency_per_kwh

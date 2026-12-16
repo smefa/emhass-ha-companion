@@ -247,6 +247,42 @@ Action templates get `{{ power }}` (converted to the unit the profile declares),
 > command-lifetime rules and a worked example per control model. It is a valid
 > profile as it stands, and a test keeps it that way.
 
+### Step sizes and how often it writes
+
+Three `control:` settings decide how finely and how often a profile writes.
+Set them in your profile. A profile can also let the user tune them in the
+setup form: declare an `advanced` number option with the same name
+(`round_to`, `deadband_w` or `min_write_interval_s`) and its value replaces the
+profile's own. The Growatt SPA profile does this.
+
+| Setting | Unit | Does |
+| --- | --- | --- |
+| `round_to` | the profile's `power_unit` | the step the value is rounded to before writing. `power_unit: w` with `round_to: 100` writes 100 W steps; `percent_of_rated` with `round_to: 5` writes 5 % steps; `kw` with `round_to: 0.001` writes whole watts. Default `1`. |
+| `deadband_w` | watts | an unchanged command is not re-sent, and a change smaller than this is ignored. A change of direction (charge to discharge) is always sent. Default 100. |
+| `min_write_interval_s` | seconds | the shortest time between writes from this profile; `0` means no limit. A larger value is the way to hold a setting longer and write less often. |
+
+```yaml
+control:
+  power_unit: percent_of_rated
+  rated_power_w: "{{ options.rated_power_w }}"
+  round_to: 5               # 5 % steps
+  deadband_w: 150
+  min_write_interval_s: 900 # at most one write every 15 minutes
+```
+
+With `percent_of_rated`, the deadband is still in watts, so on a 3000 W
+inverter a 150 W deadband is 5 %. Keep `round_to` and `deadband_w` in step
+with each other: a deadband smaller than one step has no effect.
+
+**When a write happens.** There is no separate write timer. The check runs
+once per plan calculation, so a profile writes at most once per cycle. A
+write is sent when the action changes, when the power moves by at least
+`deadband_w`, or (for a command that expires) when it is about to lapse.
+An unchanged command is skipped. `min_write_interval_s` holds back all of
+these until that time has passed since the last write. The one exception is a
+fuse-protection cut, which is sent at once and ignores both the interval and
+the deadband.
+
 ## `network` profiles
 
 A fourth structural shape, alongside a source profile (`source`/`emhass`) and
@@ -293,6 +329,12 @@ demand_charge:
   measure: {interval: 60min, aggregate: mean_top_n, n: 3, distinct_days: true}
   period: month
 ```
+
+For profiles whose bands are entered as a variable-length list, use
+`energy_bands_template:` to render a Jinja template to a list of band mappings.
+The rendered list is placed before static `energy_bands`, which makes a static
+unconditional band a convenient fallback. It has access to the same `options`
+and `profile` variables as the other profile templates.
 
 See [Network tariffs](network_tariffs.md) for what each block does once
 resolved — the calendar semantics, how a sheet rate is converted to what

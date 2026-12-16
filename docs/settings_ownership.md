@@ -174,6 +174,8 @@ including custom-profile contributions to those fields.
 | 0.18.6 | Direct `shared_thermal_tanks` runtime handler, COP solver fields | `[]` clears shared tanks; pinned COP defaults prevent inheritance. |
 | 0.19.0 | Thermal battery `max_thermal_power` and per-step `supply_temperature` list (from `heating_curve`); MPC `soc_floor` (from battery reserve) | Omitted on older/unknown versions with a warning (heating curve falls back to scalar `supply_temperature`); `soc_floor` is sent only when an active or upcoming reserve overlaps the MPC horizon. |
 
+EMHASS 0.20.0 adds no new Companion-owned fields; the 0.19.0 capability set still applies.
+
 These gates were checked against upstream tagged `associations.csv` and the
 special handlers in `utils.treat_runtimeparams`, not just association presence.
 In particular, `def_load_config` had a direct handler before it was listed in

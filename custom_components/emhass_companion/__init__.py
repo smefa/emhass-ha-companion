@@ -12,7 +12,9 @@ the repository root for the full terms.
 from __future__ import annotations
 
 from contextlib import suppress
+import copy
 import logging
+from types import MappingProxyType
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -62,10 +64,18 @@ from .const import (
     MANUAL_DEMAND_RATE_OPTION,
     MIN_EMHASS_VERSION,
     NET_HOUSE_LOAD_KEY,
+    SUBENTRY_TYPE_INVERTER,
+    SUBENTRY_TYPE_PRIMARY_INVERTER,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRegistry, parse_power, supported_control_entity
 from .executor import Executor
+from .fleet import (
+    PRIMARY_BATTERY_ID,
+    build_topology_from_entry,
+    primary_inverter_row_wanted,
+    primary_inverter_subentry_id,
+)
 from .frontend import async_setup_frontend
 from .log_ring import LogRingHandler
 from .metering import (
@@ -76,7 +86,7 @@ from .metering import (
 )
 from .naming import async_apply_standard_names
 from .peaks import PeakTracker
-from .phase_guard import PhaseGuard
+from .phase_guard import FleetSource, PhaseGuard
 from .schedule import Scheduler
 from .services import async_register_services, async_unregister_services
 from .util import version_at_least
@@ -103,6 +113,38 @@ PLATFORMS: list[Platform] = [
 ]
 
 type EmhassConfigEntry = ConfigEntry[EmhassRuntimeData]
+
+
+def _inverter_subentry_data(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
+    """Every Inverter subentry's title and data, to spot an add, edit or removal."""
+    return {
+        subentry_id: {"title": subentry.title, **copy.deepcopy(dict(subentry.data))}
+        for subentry_id, subentry in entry.subentries.items()
+        if subentry.subentry_type == SUBENTRY_TYPE_INVERTER
+    }
+
+
+async def _async_ensure_primary_inverter_row(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Give a multi-inverter install the first inverter's row on the integration page.
+
+    Added once, and before the change signal below is connected, so it never
+    triggers a reload of its own. It carries only a name: the inverter's
+    settings stay in the entry options, which is why a single-inverter install
+    (and anything downgraded afterwards) is untouched.
+    """
+    if primary_inverter_subentry_id(entry) is not None or not primary_inverter_row_wanted(entry):
+        return
+    from .config_flow import async_primary_inverter_title
+
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType({}),
+            subentry_type=SUBENTRY_TYPE_PRIMARY_INVERTER,
+            title=await async_primary_inverter_title(hass, entry.options),
+            unique_id=None,
+        ),
+    )
 
 
 class EmhassRuntimeData:
@@ -201,6 +243,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         raise ConfigEntryNotReady(f"Cannot reach EMHASS: {err}") from err
 
     _check_version(hass, version)
+    await _async_ensure_primary_inverter_row(hass, entry)
     await _async_setup_cards(hass, entry)
 
     loads = DeferrableRegistry(hass, entry)
@@ -245,12 +288,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         # One set of phase readings feeds both the plan's import limit and the
         # executor's charge clamp. Started further down, with the other
         # trackers, once the sensors that show it exist.
+        topology = build_topology_from_entry(entry)
+        fleet_sources = (
+            tuple(
+                FleetSource(battery.id, battery.power_entity, battery.power_invert)
+                for battery in topology.batteries
+            )
+            if len(topology.inverters) > 1
+            else ()
+        )
         phase_guard = PhaseGuard(
             hass,
             coordinator.config.grid,
-            battery_enabled=coordinator.config.battery.enabled,
+            battery_enabled=coordinator.config.battery.enabled or bool(fleet_sources),
             battery_power_entity=coordinator.config.battery_power_entity,
             battery_power_invert=coordinator.config.battery_power_invert,
+            fleet_sources=fleet_sources,
         )
         coordinator.phase_guard = phase_guard
     _report_phase_clamp(hass, coordinator, executor)
@@ -259,18 +312,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     # resolved. Loaded (restoring yesterday's ledger and the meter baselines)
     # before it starts, so the first settle differences against the stored
     # readings rather than re-baselining and losing the restart's energy.
+    extra_batteries = _extra_batteries(entry)
+    storage_batteries = (
+        [
+            (
+                coordinator.config.soc_entity,
+                coordinator.config.battery.capacity_wh / 1000.0
+                if coordinator.config.battery.capacity_wh
+                else None,
+            )
+        ]
+        if coordinator.config.battery.enabled
+        else []
+    )
+    storage_batteries.extend(
+        (
+            battery.soc_entity,
+            battery.capacity_wh / 1000.0 if battery.capacity_wh > 0 else None,
+        )
+        for battery in extra_batteries
+    )
+    battery_enabled = coordinator.config.battery.enabled or bool(extra_batteries)
     tracker = SavingsTracker(
         hass,
         entry,
-        build_meters(coordinator.config, entry.options),
+        build_meters(coordinator.config, entry.options, extra_batteries),
         soc_entity=coordinator.config.soc_entity,
         capacity_kwh=(coordinator.config.battery.capacity_wh or 0.0) / 1000.0
         if coordinator.config.battery.enabled
         else None,
+        storage_batteries=storage_batteries,
         prices=build_prices_callable(coordinator),
-        plan_forecast=build_forecast_callable(coordinator),
+        plan_forecast=build_forecast_callable(coordinator, storage_batteries=storage_batteries),
         add_price_listener=coordinator.async_add_listener,
-        battery_enabled=coordinator.config.battery.enabled,
+        battery_enabled=battery_enabled,
     )
     await tracker.async_load()
 
@@ -351,6 +426,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     loaded_settings = {
         load.subentry_id: _load_settings(entry.subentries[load.subentry_id]) for load in loads.all()
     }
+    # The topology (inverters, batteries, solar arrays) is read once per run from
+    # the Inverter subentries, but options derived from it are built at setup.
+    loaded_inverters = _inverter_subentry_data(entry)
     # The entry's own state changes fire this signal again before the reload
     # runs; acting twice would release a replaced actuator twice.
     reload_scheduled = False
@@ -392,6 +470,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         # below would otherwise stay up until the next restart even after the
         # user has done exactly what it asked.
         _report_unusable_control_entities(hass, entry)
+        if _inverter_subentry_data(entry) != loaded_inverters:
+            reload_scheduled = True
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+            return
         current = {
             subentry_id
             for subentry_id, subentry in entry.subentries.items()
@@ -624,7 +706,10 @@ def _report_phase_clamp(
     protection it is not. Checked once per setup: both reasons are settings,
     and every settings change reloads the entry.
     """
-    blocker = executor.phase_clamp_blocker() if coordinator.phase_guard else None
+    # A multi-inverter site is arbitrated per battery (Executor._arbitrate_fleet_phases),
+    # which has no single-profile write-speed or sensor prerequisite to report.
+    fleet = executor._fleet_topology() is not None
+    blocker = executor.phase_clamp_blocker() if coordinator.phase_guard and not fleet else None
     if blocker is None:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_PHASE_CLAMP_OFF)
         return
@@ -785,6 +870,15 @@ def _peak_store_key(entry_id: str, index: int, name: str | None) -> str:
         return f"{DOMAIN}_{entry_id}_peaks"
     slug = slugify(name or f"component_{index}") or f"component_{index}"
     return f"{DOMAIN}_{entry_id}_peaks_{slug}"
+
+
+def _extra_batteries(entry: ConfigEntry):
+    """Fleet batteries beyond the primary one, for the savings meters."""
+    return [
+        battery
+        for battery in build_topology_from_entry(entry).batteries
+        if battery.id != PRIMARY_BATTERY_ID
+    ]
 
 
 def _build_peak_trackers(

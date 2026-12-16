@@ -97,7 +97,8 @@ def test_data_descriptions_only_describe_existing_fields():
 
 
 @pytest.mark.parametrize(
-    "filename", ["strings.json", "translations/en.json", "translations/sv.json"]
+    "filename",
+    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json"],
 )
 def test_section_descriptions_are_single_line_plain_text(filename):
     """The frontend renders a section's description as plain text.
@@ -122,13 +123,13 @@ def test_section_descriptions_are_single_line_plain_text(filename):
 
 
 @pytest.mark.parametrize(
-    "filename", ["strings.json", "translations/en.json", "translations/sv.json"]
+    "filename",
+    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json"],
 )
 @pytest.mark.parametrize(
     ("step", "blocks", "count"),
     [
         ("pv", ("config", "options"), 3),
-        ("price", ("config",), 4),
         ("temperature", ("options",), 2),
     ],
 )
@@ -419,7 +420,9 @@ def test_config_flow_steps_are_translated(strings):
         "user",
         "price",
         "price_options",
-        "tariff",
+        "buy_price",
+        "sell_price",
+        "price_forecast",
         "pv",
         "pv_options",
         "load",
@@ -437,6 +440,19 @@ def test_options_flow_menu_is_translated(strings):
     for option in ("battery", "inverter_settings", "grid", "tariff", "inverter"):
         assert option in menu
         assert option in strings["options"]["step"]
+
+
+def test_price_pages_are_translated_in_both_flows(strings):
+    for block in ("config", "options"):
+        steps = strings[block]["step"]
+        for step in (
+            "price" if block == "config" else "tariff",
+            "price_options",
+            "buy_price",
+            "sell_price",
+            "price_forecast",
+        ):
+            assert steps[step].get("title"), (block, step)
 
 
 def test_battery_action_states_are_translated(strings):
@@ -484,6 +500,7 @@ CARD_FILES = (
     "emhass-economy-card.js",
     "emhass-tank-card.js",
     "emhass-reserve-card.js",
+    "emhass-fleet-card.js",
 )
 FRONTEND_FILES = (CORE_FILE, *CARD_FILES)
 
@@ -522,6 +539,7 @@ CARDS = (
     "emhass-economy-card",
     "emhass-tank-card",
     "emhass-reserve-card",
+    "emhass-fleet-card",
 )
 
 
@@ -1015,7 +1033,8 @@ def test_cards_attach_their_shadow_root_at_most_once(bundle):
 
 
 @pytest.mark.parametrize(
-    "filename", ["strings.json", "translations/en.json", "translations/sv.json"]
+    "filename",
+    ["strings.json", "translations/en.json", "translations/sv.json", "translations/fr.json"],
 )
 @pytest.mark.parametrize("step", ["grid", "battery", "inverter_settings"])
 def test_sectioned_form_fields_are_labelled_where_the_schema_puts_them(filename, step):
@@ -1048,7 +1067,12 @@ def test_every_inverter_profile_option_has_a_label():
     for path in sorted((COMPONENT / "profiles" / "builtin" / "inverter").glob("*.yaml")):
         for key, option in (load_yaml(str(path)).get("options") or {}).items():
             options[key] = bool(option.get("advanced"))
-    for name in ("strings.json", "translations/en.json", "translations/sv.json"):
+    for name in (
+        "strings.json",
+        "translations/en.json",
+        "translations/sv.json",
+        "translations/fr.json",
+    ):
         document = _json(COMPONENT / name)
         for flow in ("config", "options"):
             step = document[flow]["step"]["inverter_options"]

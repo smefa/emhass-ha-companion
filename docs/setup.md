@@ -6,8 +6,8 @@ sources you actually have installed**.
 | Step | What it asks |
 |---|---|
 | Connect | Where EMHASS is |
-| Electricity prices | Which price source, and its settings |
-| Buy and sell prices | What your supplier and grid operator add on top of spot |
+| Where the prices come from | A fixed price, or an integration you already use, and its settings |
+| Buy and sell prices | What you pay and are paid, compared with the integration's price |
 | Solar forecast | Which forecast source — or *No solar* |
 | House consumption | Which sensor, and how to forecast from it |
 | Battery | Capacity and limits — or leave it off |
@@ -26,10 +26,9 @@ visiting once you have a thermal load. Both are covered in
 [Inverter control](inverter_control.md) and
 [Thermal loads](thermal_loads.md) rather than here.
 
-The electricity price source is the one thing asked only during initial setup
-— changing which *source* you use means removing and re-adding the
-integration, since it decides which other questions even apply. The solar
-forecast source can be changed from **Configure → Solar forecast**.
+The electricity prices can be changed from **Configure → Buy and sell prices**.
+It walks through the same pages as setup, with your current choices filled in.
+The solar forecast source can be changed from **Configure → Solar forecast**.
 
 ## Advanced settings
 
@@ -78,32 +77,33 @@ How EMHASS should predict your household's baseline load:
 
 ## Buy and sell prices
 
-![The Buy and sell prices step, with linear multiplier/adder fields and a template option for both import and export](assets/setup-buy-sell-prices.png)
-
-Price sources return **raw spot prices**. Composing your real prices happens
+Price integrations return **raw spot prices**. Composing your real prices happens
 separately, because tariff structures differ enormously between markets and
-change from year to year. Three modes, chosen independently for import and
-export:
+change from year to year. The **Buy price** and **Sell price** pages each offer:
 
-- **Linear** — `spot × multiplier + adder`. Use the multiplier for VAT and the
-  adder for grid fees, energy tax and supplier markup.
-- **Already includes costs** — some price integrations can bake fees in
-  themselves. If yours does, use this and do not add them twice.
-- **Template** — a Jinja template with `spot` and `time` (a local-time
-  `datetime`) available, for tiered or time-of-day structures. The template
-  itself is entered in the collapsed *Advanced settings* section.
+- **Yes, it is the full price** / **Yes, I get that price** — the price is used
+  as it is. Some integrations bake fees in themselves; if yours does, do not
+  add them twice.
+- **No, add VAT and a fee** (buy) / **No, adjust it** (sell) — `price × factor +
+  amount per kWh`. Use the factor for VAT and the amount for grid fees, energy
+  tax and supplier markup.
+- **My own formula** — under the collapsed *Advanced* section. A Jinja template
+  with `spot` and `time` (a local-time `datetime`) available, for tiered or
+  time-of-day structures. When it is filled in, it replaces the choice above.
 
-With the **Fixed tariff** price source there is no spot price. Its peak and
-off-peak prices take the place of `spot` on the import side, and its export
-price takes the place of `spot` on the export side. With *Linear* at multiplier
-1 and adder 0 and no network tariff, EMHASS prices the run from the fixed
-tariff directly, as before.
+Enter amounts in the same currency per kWh as the integration.
+For a euro-denominated source, use €/kWh rather than ct/kWh.
+
+With **A fixed price** there is no spot price and the buy price, sell price and
+forecast pages are skipped. The day and night prices are the buy price, and the
+sell price is the one you enter. With no network tariff, EMHASS prices the run
+from the fixed price directly.
 
 ### Template examples
 
-Paste one of these into *Import template* or *Export template* under
-*Advanced settings* and set the matching method to **Template**. `spot` is the
-raw price from your price source, in the same unit and currency as that source
+Paste one of these into *My own formula* under *Advanced* on the Buy price or
+Sell price page. `spot` is the
+raw price from your integration, in the same unit and currency as that source
 (so the result is too). `time` is the local time of the price being worked out,
 so `time.hour` is your own clock, not UTC. The template must return a single
 number.
@@ -140,6 +140,19 @@ Export: a fixed feed-in price whatever the spot price does:
 ```jinja
 {{ 0.60 }}
 ```
+
+Export: a fixed feed-in price, but nothing when the spot price is zero or
+negative (common for newer home solar installations):
+
+```jinja
+{{ 0.07 if spot > 0 else 0 }}
+```
+
+Import: a fixed price all day, whatever the spot price does. Choose
+**A fixed price** on the first page, or on the Buy price page choose
+**No, add VAT and a fee** with the VAT factor `0` and the fee set to your
+all-in price (energy plus network fee). Combined with a sell template such as the
+ones above, this is a fixed buy price with a spot-dependent sell price.
 
 A template can also read other entities, for example a price your supplier
 publishes as a sensor:
@@ -399,13 +412,13 @@ past the real prices. By default the missing hours repeat the previous day. If
 you have an [eupowerprices.com](https://eupowerprices.com) API key you can
 fill them with a two-week hourly forecast for your bidding zone instead.
 
-Configure it under **Advanced settings** on the *Buy and sell prices* step
-(also in the options flow):
+Configure it on the last page of **Buy and sell prices** (also in the options
+flow):
 
-- **Price forecast source** — *Off* (the default) or *eupowerprices.com*.
-- **Forecast API key** — your key. Stored in the config entry.
-- **Forecast area** — your bidding zone as the source names it, for example
-  `SE2` or `DE`.
+- **Forecast source** — *None* (the default) or *eupowerprices.com*.
+- **API key** — your key. Stored in the config entry.
+- **Area** — your bidding zone as the source names it, for example
+  `SE3` or `DE`.
 
 All three must be set; leaving any blank turns the forecast off.
 

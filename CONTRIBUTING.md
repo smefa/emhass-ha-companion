@@ -188,9 +188,26 @@ node --test .github/scripts/issue-triage.test.cjs
 
 ## Translations
 
-English and Swedish. `translations/sv.json` is generated from `strings.json`
-so the two cannot drift apart structurally; a test asserts they have
-identical keys and that every `{placeholder}` survives translation.
+English, Swedish and French. `translations/sv.json` and `translations/fr.json`
+mirror `strings.json`, so they cannot drift apart structurally; a test asserts
+they have identical keys and that every `{placeholder}` survives translation.
 
 Other languages are welcome — copy `strings.json`, translate the leaf values
 only, and leave the keys and placeholders alone.
+
+### Dashboard card translations
+
+The cards read their text from `custom_components/emhass_companion/frontend/translations/<language>/<namespace>.json`
+(one namespace per card, for example `horizon.json`). Each file is a flat map
+of stable keys to strings; `{name}` placeholders are filled in by the card, so
+translators may reorder them. The card follows the Home Assistant user
+language (`fr-CA` → `fr` → `en`) and falls back to English per key, then to the
+key itself.
+
+To add a language, copy the `en/` directory to a new `<language>/` directory
+(use the two-letter Home Assistant language code), translate the values only,
+and keep keys and placeholders unchanged. Missing keys are fine — they show
+English — and
+`.venv/bin/python -m pytest tests/test_frontend_translations.py` reports keys
+that are missing, unknown, or have different placeholders than English.
+In card code use `t(hass, "namespace.key", {name: value})` from `emhass-core.js`.

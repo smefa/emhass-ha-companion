@@ -7,6 +7,8 @@ plausible-looking but wrong plan rather than an error.
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
+import json
+from pathlib import Path
 
 from homeassistant.util import dt as dt_util
 import pytest
@@ -518,7 +520,27 @@ def test_an_hourly_price_is_extended_onto_the_payloads_own_grid():
 
     assert len(result.warnings) == 1
     assert "filled in by repeating the previous day" in result.warnings[0]
+    projected = result.projected_periods["load_cost_forecast"]
+    assert 0 < projected < 48
+    assert f"({projected} of 48 periods projected, from " in result.warnings[0]
+    assert "prod_price_forecast" not in result.projected_periods
     assert not any("short of the" in warning for warning in result.warnings)
+
+
+def test_a_price_ending_at_the_last_grid_row_is_complete_and_sent_as_is():
+    """The grid's last row starts a step before the horizon ends.
+
+    A source whose final point is that row covers all 48 periods; asking for a
+    point at the horizon's end itself warned, and padded the request with an
+    extra entry, for a source that was complete.
+    """
+    now = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    prices = _series(now, 24, 1.5)
+
+    result = build_payload(_inputs(now=now, buy_price=prices))
+
+    assert result.warnings == []
+    assert len(result.payload["load_cost_forecast"]) == 48
 
 
 def test_battery_disabled_still_sends_static_baseline():
@@ -2152,7 +2174,7 @@ def test_a_window_too_narrow_for_the_run_names_the_load():
     """EMHASS reports an over-tight window as an infeasible *problem*, with no
     hint which load caused it -- and one load fails the whole optimisation."""
     window = _window(earliest=time(22, 0), latest=time(23, 0), operating_steps=4)
-    assert any("infeasible" in warning for warning in window.warnings)
+    assert window.too_narrow
     assert any("Dishwasher" in warning for warning in window.warnings)
 
 
@@ -2193,6 +2215,32 @@ def test_payload_warnings_name_the_load_whose_window_is_too_tight():
     ]
     result = build_payload(_inputs(now=now, loads=loads))
     assert any("Dishwasher" in warning for warning in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_an_occurrence_that_no_longer_fits_is_skipped_and_tomorrows_kept():
+    """Sending a known-impossible requirement makes EMHASS reject the whole
+    plan, battery and other loads included. Only today's occurrence is skipped:
+    the window and runtime are not changed, and tomorrow's row is untouched."""
+    now = _local(2026, 7, 28, 13, 20)
+    loads = [
+        DeferrableLoad(
+            subentry_id="cooking",
+            name="Cooking",
+            nominal_power_w=3000,
+            operating_hours=1,
+            earliest_start=time(12, 0),
+            latest_end=time(14, 0),
+            repeats_daily=True,
+        ),
+    ]
+    result = build_payload(_inputs(now=now, loads=loads, horizon_steps=DAY_STEPS * 2))
+    payload = result.payload
+    assert payload["operating_hours_of_each_deferrable_load"][0] == 0
+    assert any(w.startswith("Cooking: needs") and "skipped" in w for w in result.warnings)
+    assert payload["operating_hours_of_each_deferrable_load"][1:] == [1.0] * (
+        len(payload["operating_hours_of_each_deferrable_load"]) - 1
+    )
 
 
 @pytest.mark.usefixtures("stockholm_timezone")
@@ -2258,14 +2306,12 @@ def test_completed_timesteps_shrink_the_window_not_just_the_energy():
 
 @pytest.mark.usefixtures("stockholm_timezone")
 def test_a_standing_window_too_narrow_is_reported_not_overridden():
-    """Unlike a deadline, a too-narrow window is a configuration error.
-
-    Widening it here would breach the user's quiet hours every night without
-    them ever finding out why, so it is named and left alone.
-    """
+    """Unlike a deadline, a hard window is never widened: it is flagged so the
+    caller can skip the occurrence rather than breach the user's quiet hours."""
     window = _window(earliest=time(22, 0), latest=time(23, 0), operating_steps=4)
     assert window.end_index - window.start_index == 2  # left as configured
-    assert any("infeasible" in warning for warning in window.warnings)
+    assert window.too_narrow
+    assert any("needs 4 steps; only 2 remain before 23:00" in w for w in window.warnings)
 
 
 # --- thermal loads -----------------------------------------------------------
@@ -2684,3 +2730,128 @@ def test_minimum_soc_is_held_when_snow_leaves_too_little_pv():
         )
     )
     assert result.payload["battery_minimum_state_of_charge"] == 0.0745
+
+
+# --- single-site golden snapshots --------------------------------------------
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_single_site_payloads_match_golden_snapshot_byte_for_byte():
+    """Representative single-site payloads must remain byte-identical."""
+    start = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    step = timedelta(minutes=30)
+
+    def make_series(values: list[float]) -> Series:
+        return Series(Point(start + step * i, value) for i, value in enumerate(values))
+
+    pv = make_series([1200.0, 2400.0, 3600.0, 4200.0, 3800.0, 2900.0, 1500.0, 400.0] + [0.0] * 40)
+    load = make_series([650.0 + (i % 4) * 100.0 for i in range(48)])
+    buy = make_series([1.20 + (i % 6) * 0.15 for i in range(48)])
+    sell = make_series([0.60 + (i % 6) * 0.08 for i in range(48)])
+
+    configs = {
+        "single_battery_hybrid_mpc": PayloadInputs(
+            action=ACTION_MPC,
+            now=start,
+            time_step_minutes=30,
+            horizon_steps=48,
+            battery=BatteryConfig(
+                enabled=True,
+                capacity_wh=10000.0,
+                charge_power_max_w=5000.0,
+                discharge_power_max_w=5000.0,
+                charge_power_derating=((0.8, 0.5),),
+                soc_min=0.1,
+                soc_max=0.9,
+                soc_target=0.5,
+                charge_efficiency=0.95,
+                discharge_efficiency=0.95,
+                weight_battery_discharge=0.02,
+                weight_battery_charge=0.0,
+                soc_final_reward_factor=0.3,
+            ),
+            grid=GridConfig(import_max_w=11000.0, export_max_w=11000.0, compute_curtailment=True),
+            hybrid_inverter=HybridInverterConfig(
+                enabled=True,
+                ac_output_max_w=10000.0,
+                ac_input_max_w=8000.0,
+                efficiency_dc_ac=0.97,
+                efficiency_ac_dc=0.96,
+            ),
+            loads=[
+                DeferrableLoad(
+                    subentry_id="dishwasher",
+                    name="Dishwasher",
+                    nominal_power_w=2000.0,
+                    operating_hours=2.0,
+                    earliest_start=time(13, 0),
+                    latest_end=time(19, 0),
+                )
+            ],
+            pv=pv,
+            use_pv=True,
+            load=load,
+            buy_price=buy,
+            sell_price=sell,
+            soc_init=0.55,
+            soc_final=0.60,
+            pv_live_w=1500.0,
+            load_live_w=700.0,
+            backend_version="0.18.9",
+        ),
+        "single_battery_ac_coupled_dayahead": PayloadInputs(
+            action=ACTION_DAYAHEAD,
+            now=start,
+            time_step_minutes=30,
+            horizon_steps=48,
+            battery=BatteryConfig(
+                enabled=True,
+                capacity_wh=15000.0,
+                charge_power_max_w=3000.0,
+                discharge_power_max_w=3000.0,
+                soc_min=0.15,
+                soc_max=0.95,
+                soc_target=0.4,
+                charge_efficiency=0.94,
+                discharge_efficiency=0.94,
+                weight_battery_discharge=0.03,
+                weight_battery_charge=0.01,
+            ),
+            grid=GridConfig(import_max_w=17250.0, export_max_w=11000.0, compute_curtailment=False),
+            hybrid_inverter=HybridInverterConfig(enabled=False),
+            pv=pv,
+            use_pv=True,
+            load=load,
+            buy_price=buy,
+            sell_price=sell,
+            soc_init=0.40,
+            backend_version="0.18.9",
+        ),
+        "pv_only_no_battery_mpc": PayloadInputs(
+            action=ACTION_MPC,
+            now=start,
+            time_step_minutes=30,
+            horizon_steps=48,
+            battery=BatteryConfig(enabled=False),
+            grid=GridConfig(import_max_w=11000.0, export_max_w=11000.0, compute_curtailment=False),
+            hybrid_inverter=HybridInverterConfig(enabled=False),
+            pv=pv,
+            use_pv=True,
+            load=load,
+            buy_price=buy,
+            sell_price=sell,
+            backend_version="0.18.9",
+        ),
+    }
+
+    actual = (
+        json.dumps(
+            {name: build_payload(inp).payload for name, inp in configs.items()},
+            sort_keys=True,
+            indent=2,
+        )
+        + "\n"
+    ).encode("utf-8")
+    golden_path = Path(__file__).parent / "fixtures" / "single_site_payload_golden.json"
+    expected = golden_path.read_bytes()
+    assert actual == expected

@@ -14,6 +14,7 @@ the registry can be repopulated after a restart.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -87,6 +88,7 @@ from .const import (
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMAL_INERTIA,
     CONF_THERMAL_MODEL,
+    CONFIRMED_RUN_REASONS,
     CONTROL_ENTITY_DOMAINS,
     DEFAULT_COMFORT_PENALTY,
     DEFAULT_HEATER_COP,
@@ -285,6 +287,7 @@ class DeferrableRuntime:
         return (
             self.enabled
             and self.participates
+            and not self.in_recurrence_delay(now)
             and not (
                 self.recurrence == RECURRENCE_DAILY
                 and self.last_completed_day == self.sequence_day(now)
@@ -439,6 +442,8 @@ class DeferrableRuntime:
     # a restart (see continuous_on_timesteps/continuous_off_timesteps below),
     # the same conservative fallback runtime_today already uses.
     off_since: datetime | None = None
+    # Last write of the restored runtime; stands in for a stop we never saw.
+    restored_stop: datetime | None = None
     runtime_day: date | None = None
     # The runtime sensor's restored value and when it was written, held until
     # every platform has restored its settings: whether it belongs to today
@@ -491,6 +496,19 @@ class DeferrableRuntime:
     # Why the last run ended, and when. Outlives the request -- see cancel().
     last_completion_reason: str | None = None
     last_completion_at: datetime | None = None
+    # The last few readings the run was judged on, for diagnostics only: the
+    # sensor's own history says what it did, not what Companion saw of it.
+    recent_readings: deque[tuple[datetime, float | None]] = field(
+        default_factory=lambda: deque(maxlen=RECENT_READINGS), repr=False, compare=False
+    )
+
+    # Minimum hours between two runs, counted from the end of the last
+    # *confirmed* run (see confirm_run). 0 means no delay. Unlike
+    # last_completion_at this is not stamped by a run that never started, a
+    # cancellation, or an unmetered no-show, so a missed run does not restart
+    # the clock -- the delay is a rolling window from the last real run.
+    minimum_hours_between_runs: float = 0.0
+    last_run_end: datetime | None = None
 
     # How far the plan-trusting fallback below has already replayed. Only ever
     # advanced for a load with no running_source; irrelevant otherwise.
@@ -547,6 +565,17 @@ class DeferrableRuntime:
         needs no special case here.
         """
         return self.recurrence == RECURRENCE_DAILY or self.requested
+
+    def in_recurrence_delay(self, now: datetime) -> bool:
+        """Whether the minimum time since the last confirmed run has not passed."""
+        if self.minimum_hours_between_runs <= 0 or self.last_run_end is None:
+            return False
+        return now < self.last_run_end + timedelta(hours=self.minimum_hours_between_runs)
+
+    def confirm_run(self, at: datetime) -> None:
+        """Record that a run really happened, ending at ``at``."""
+        if self.last_run_end is None or at > self.last_run_end:
+            self.last_run_end = at
 
     @property
     def on_demand(self) -> bool:
@@ -942,6 +971,7 @@ class DeferrableRuntime:
     def observe_power(self, watts: float | None, now: datetime) -> None:
         """Fold a power reading into the runtime accumulator."""
         self._ensure_runtime_day(now)
+        self.recent_readings.append((now, watts))
         if watts is None:
             # Treat an unavailable sensor as "stop counting" rather than
             # guessing; an unbounded open interval would inflate runtime. It is
@@ -1039,6 +1069,7 @@ class DeferrableRuntime:
         if self.runtime_date(written_at) == today:
             self.runtime_today = elapsed
             self.runtime_day = today
+            self.restored_stop = written_at
 
     def runtime_date(self, at: datetime) -> date:
         """Accounting date used by both live progress and restart restore.
@@ -1101,6 +1132,7 @@ class DeferrableRuntime:
         self._stop(now)
         self.runtime_today = timedelta()
         self.runtime_day = day
+        self.restored_stop = None
         if was_running:
             # _stop closed the open span to bank it against yesterday; the load
             # itself is still on, so today's span starts now. Without this the
@@ -1145,6 +1177,11 @@ class DeferrableRuntime:
         the user's own doing: every caller that is *not* the user reaching for
         the switch has a more specific reason to pass.
         """
+        # A metered load that never drew a watt before the timeout was cut off
+        # did not run, whatever the ending is called.
+        ran = reason in CONFIRMED_RUN_REASONS and (
+            reason != COMPLETION_CUT_SHORT or not self.metered or self.seen_running
+        )
         if reason == COMPLETION_CANCELLED:
             self.sequence_cycle = None
             self.sequence_start_pending = False
@@ -1158,6 +1195,8 @@ class DeferrableRuntime:
         self.idle_since = None
         self.last_completion_reason = reason
         self.last_completion_at = now or dt_util.utcnow()
+        if ran:
+            self.confirm_run(self.last_completion_at)
         if self.is_sequence:
             self.sequence_changed()
 
@@ -1281,6 +1320,8 @@ class DeferrableRuntime:
             else:
                 self.last_completion_reason = reason
                 self.last_completion_at = now
+                if reason in CONFIRMED_RUN_REASONS:
+                    self.confirm_run(now)
             self.sequence_changed()
             return True
         changed = False
@@ -1303,6 +1344,8 @@ class DeferrableRuntime:
                 and now - self.forced_at >= target + timedelta(minutes=step_minutes)
             )
         ):
+            if self.elapsed_today(now) >= target or idle_done:
+                self.confirm_run(now)
             self.mode = LOAD_MODE_AUTO
             self.forced_at = None
             changed = True
@@ -1333,6 +1376,20 @@ class DeferrableRuntime:
 
         if self.on_surplus and self.requested and self.remaining_energy_wh(now) == 0:
             self.cancel(COMPLETION_COMPLETED, now)
+            changed = True
+        # A daily load has no request whose end could say so: its run counts as
+        # confirmed once the day's hours have been measured and it has stopped.
+        if (
+            self.recurrence == RECURRENCE_DAILY
+            and self.minimum_hours_between_runs > 0
+            and not self.is_running
+            and not self.mid_program(now, step_minutes)
+            and (stopped := self.off_since or self.restored_stop) is not None
+            and (self.last_run_end is None or self.last_run_end < stopped)
+            and target > timedelta()
+            and self.elapsed_today(now) >= target
+        ):
+            self.confirm_run(stopped)
             changed = True
         return changed
 
@@ -1584,7 +1641,12 @@ class DeferrableRuntime:
             # is: sending zero hours *and* a window and a running state is the
             # kind of contradiction EMHASS answers by declaring the whole
             # problem infeasible.
-            wants_to_run=self.enabled and self.participates and not (surplus and budget.is_empty),
+            wants_to_run=(
+                self.enabled
+                and self.participates
+                and not (surplus and budget.is_empty)
+                and not self.in_recurrence_delay(now)
+            ),
             # A load that is already running should not be charged a startup
             # penalty again, nor be re-scheduled for work it has done today.
             # This is what credits the startup: EMHASS reads the flag straight
@@ -2281,6 +2343,8 @@ class DeferrableRegistry:
 # lives on the number or select. Kept here, beside the seeding it mirrors, so
 # that adding a field to _from_subentry and forgetting it here is a one-file
 # mistake rather than a silent gap in every support bundle.
+RECENT_READINGS: Final = 30
+
 SEEDED_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     (CONF_RECURRENCE, "recurrence"),
     (CONF_NOMINAL_POWER, "nominal_power_w"),

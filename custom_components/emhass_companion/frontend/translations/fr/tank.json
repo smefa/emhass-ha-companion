@@ -1,0 +1,21 @@
+{
+  "title": "Plan de température",
+  "title_load": "Température de {name}",
+  "no_load_named": "Aucune charge thermique nommée « {name} ».",
+  "no_load": "Aucune charge thermique pour l'instant. Ajoutez un ballon d'eau chaude ou une charge de chauffage pour voir son plan de température.",
+  "no_plan": "Aucun plan de température pour l'instant. Il apparaît après la première optimisation.",
+  "legend.planned": "Température prévue",
+  "legend.min": "Minimum",
+  "legend.max": "Maximum",
+  "legend.measured": "Mesurée",
+  "legend.recorded": "Enregistré, dernières {hours}",
+  "editor.load": "Charge",
+  "editor.title": "Titre",
+  "editor.history_hours": "Heures d'historique",
+  "editor.load_help": "La charge thermique concernée par cette carte. Si vide, la première est affichée.",
+  "editor.history_hours_help": "Jusqu'où le graphique remonte avant maintenant. 0 le fait commencer à maintenant.",
+  "editor.show_measured": "Température mesurée",
+  "editor.show_measured_help": "La mesure enregistrée par la sonde, avant maintenant",
+  "editor.show_legend": "Légende",
+  "editor.show_legend_help": "La légende des couleurs sous le graphique"
+}

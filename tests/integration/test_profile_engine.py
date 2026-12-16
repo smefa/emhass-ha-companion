@@ -422,6 +422,19 @@ async def test_entsoe_profile_resolves(hass: HomeAssistant) -> None:
     assert series.values[0] == pytest.approx(0.1234)
 
 
+async def test_elcom_profile_resolves(hass: HomeAssistant) -> None:
+    data = _fixture("elcom.json")
+    hass.states.async_set("sensor.elcom_price", "0.25", data)
+
+    series = await async_resolve_series(
+        hass, _builtin("price/elcom"), {"entity": "sensor.elcom_price"}
+    )
+
+    assert len(series) == 192
+    assert series.values[0] == pytest.approx(0.25)
+    assert series.values[-1] == pytest.approx(0.25 + 0.001 * 95)
+
+
 async def test_tibber_profile_digs_the_named_home(hass: HomeAssistant) -> None:
     data = _fixture("tibber.json")
 
