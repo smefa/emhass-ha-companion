@@ -1,11 +1,9 @@
 # Fronius GEN24 — the scripts recipe
 
-There is deliberately no Fronius profile. Every packaged route to a GEN24 has a
-way to accept a command, report success, and change nothing — see
-[Not planned: Fronius GEN24](inverter_profile_roadmap.md#not-planned-fronius-gen24)
-for the survey behind that decision.
-
-This page is the alternative: the [Scripts route](inverter_control.md#scripts-the-fallback-for-any-inverter)
+An experimental, untested profile now exists for the core Home Assistant Fronius
+integration (see [Fronius GEN24 profile](inverter_profile_roadmap.md#fronius-gen24-native-profile)).
+It has no read-back of its writes. This page is the alternative for those who
+want one: the [Scripts route](inverter_control.md#scripts-the-fallback-for-any-inverter)
 wired up for a GEN24 specifically, built around the one thing a profile could
 not give you here — **every write is read back, and a write that did not stick
 fails loudly** instead of leaving the plan and the hardware quietly disagreeing.
@@ -337,6 +335,6 @@ Only then turn control on, and read
   alongside `ChaGriSet = 1`:
   [evcc's `fronius-gen24.yaml`](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/fronius-gen24.yaml).
 - The web-UI AND-gate on grid charging, and the ~500 W firmware cap: field
-  reports collected in [the roadmap](inverter_profile_roadmap.md#not-planned-fronius-gen24).
+  reports from Fronius GEN24 owners.
 - `modbus.write_register` argument validation and the `device_address` /
   `slave` split: Home Assistant core 2026.8.1.
