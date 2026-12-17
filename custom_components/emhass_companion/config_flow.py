@@ -156,6 +156,7 @@ from .const import (
     CONF_SPECIFIC_HEATING_DEMAND,
     CONF_STANDBY_LOSS,
     CONF_STARTUP_PENALTY,
+    CONF_STRICT_TIME_WINDOW,
     CONF_SUPPLY_TEMPERATURE,
     CONF_SURPLUS_HEADROOM,
     CONF_SURPLUS_PRIORITY,
@@ -1763,6 +1764,7 @@ DEFERRABLE_ADVANCED_KEYS: Final = frozenset(
         CONF_MAX_STARTUPS,
         CONF_MINIMUM_ON_TIME,
         CONF_MINIMUM_OFF_TIME,
+        CONF_STRICT_TIME_WINDOW,
         CONF_ENERGY_NEEDED,
         CONF_SURPLUS_HEADROOM,
         CONF_SURPLUS_PRIORITY,
@@ -1974,6 +1976,13 @@ def deferrable_schema(
             ),
         }
     )
+    if not initial or recurrence != RECURRENCE_SURPLUS:
+        schema[
+            vol.Optional(
+                CONF_STRICT_TIME_WINDOW,
+                default=defaults.get(CONF_STRICT_TIME_WINDOW, False),
+            )
+        ] = selector.BooleanSelector()
     return _split_advanced(schema, DEFERRABLE_ADVANCED_KEYS) if initial else schema
 
 

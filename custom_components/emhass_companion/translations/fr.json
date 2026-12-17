@@ -1817,14 +1817,16 @@
             "control_entity": "Entité de contrôle",
             "nominal_power_w": "Puissance en fonctionnement",
             "availability_schedule": "Programme des heures autorisées",
-            "power_control_entity": "Contrôle de puissance (facultatif)"
+            "power_control_entity": "Contrôle de puissance (facultatif)",
+            "strict_time_window": "Ne jamais fonctionner hors de la plage horaire"
           },
           "data_description": {
             "power_sensor": "Facultatif. La façon la plus fiable de dire à l'optimiseur si cette charge fonctionne réellement -- détecter un fonctionnement terminé plus tôt, un qui n'a pas eu lieu malgré le plan, ou un démarré à une autre heure que prévu. Un capteur de puissance donne le plus de détails (toute unité -- W, kW, MW, ... -- est convertie automatiquement en watts) ; un binary_sensor marche/arrêt convient aussi, lu comme l'état d'une entité de contrôle. Sans l'un ni l'autre et sans entité de contrôle, l'optimiseur suppose que la charge a suivi son dernier plan, ce qui ne permet de rien voir de tout cela.",
             "control_entity": "Facultatif. Si défini, l'intégration l'allume et l'éteint pour suivre le plan, une fois le contrôle activé -- et son état sert aussi de signal de fonctionnement en l'absence de capteur de puissance. Laissez vide pour garder le contrôle dans vos propres automatisations. Sans ceci ni capteur de puissance, l'optimiseur se fie à son plan précédent -- en supposant que la charge a fonctionné chaque fois qu'elle était planifiée. Cela n'est aussi précis que votre propre suivi ; un vrai capteur ou une entité de contrôle vaut donc la peine d'être ajouté quand c'est possible.",
             "nominal_power_w": "À peu près ce que cette charge consomme quand elle est allumée. Une valeur par pas d'optimisation ({time_step} min), séparées par des virgules. La dernière valeur se répète pour remplir les heures de fonctionnement. Une seule valeur donne une puissance constante.",
             "availability_schedule": "Sélectionnez un assistant Programme pour les heures autorisées par semaine. Ajoutez éventuellement max_power_w: 3000 aux données supplémentaires d'un bloc. Laissez vide pour utiliser la plage horaire existante. Nécessite EMHASS 0.18.9 ou plus récent.",
-            "power_control_entity": "Entité numérique facultative en W ou kW pour un chargeur réglable. La puissance est définie avant l'allumage. Désactivez Fonctionne uniquement à pleine puissance pour permettre la modulation. Utilisez aussi une entité de contrôle pour le démarrage/arrêt et un vrai capteur de puissance."
+            "power_control_entity": "Entité numérique facultative en W ou kW pour un chargeur réglable. La puissance est définie avant l'allumage. Désactivez Fonctionne uniquement à pleine puissance pour permettre la modulation. Utilisez aussi une entité de contrôle pour le démarrage/arrêt et un vrai capteur de puissance.",
+            "strict_time_window": "Désactivé (par défaut) : si une échéance Terminer d'ici expire avant l'ouverture de la plage horaire, la charge démarre dès que possible. Activé : la plage horaire est une limite stricte -- une demande hors plage attend l'ouverture et démarre au plus tôt possible, même si l'échéance est dépassée."
           },
           "description": "Changez la puissance ici. La durée, la plage horaire et le modèle de charge sont des contrôles sur la page propre de la charge."
         },
@@ -1863,6 +1865,7 @@
                 "max_startups": "Nombre maximal de démarrages par plan",
                 "minimum_on_time_minutes": "Durée minimale de marche",
                 "minimum_off_time_minutes": "Durée minimale d'arrêt",
+                "strict_time_window": "Ne jamais fonctionner hors de la plage horaire",
                 "energy_needed_kwh": "Énergie nécessaire",
                 "surplus_headroom_w": "Marge de surplus solaire",
                 "surplus_priority": "Priorité du surplus"
@@ -1874,6 +1877,7 @@
                 "single_constant": "Activé si l'interrompre poserait problème, comme un cycle de lavage.",
                 "minimum_on_time_minutes": "Une fois allumée, la charge doit rester allumée au moins aussi longtemps. Protège les charges à compresseur (pompes à chaleur, congélateurs) des cycles courts. Zéro signifie aucun minimum.",
                 "minimum_off_time_minutes": "Une fois éteinte, la charge doit rester éteinte au moins aussi longtemps. Zéro signifie aucun minimum.",
+                "strict_time_window": "Désactivé (par défaut) : si une échéance Terminer d'ici expire avant l'ouverture de la plage horaire, la charge démarre dès que possible. Activé : la plage horaire est une limite stricte -- une demande hors plage attend l'ouverture et démarre au plus tôt possible, même si l'échéance est dépassée.",
                 "energy_needed_kwh": "Total facultatif : la charge cesse de demander dès qu'elle a reçu cette quantité. Laissez à zéro pour qu'elle fonctionne sur le solaire disponible jusqu'à ce que vous éteigniez son interrupteur Demandé.",
                 "surplus_headroom_w": "Quel surplus solaire doit exister au-delà de la consommation propre de cette charge pour qu'un pas de temps compte. Une marge contre une prévision solaire trop optimiste -- sans elle, un pas de temps compté à exactement la puissance de cette charge importe dès qu'un nuage arrive.",
                 "surplus_priority": "N'a d'importance qu'avec plus d'une charge sur surplus solaire. Le nombre le plus bas réclame le surplus partagé en premier ; les égalités sont départagées par le nom. Laissez à zéro sauf si vous en avez plusieurs et voulez en servir une avant une autre.",

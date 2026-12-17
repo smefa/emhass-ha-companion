@@ -82,6 +82,7 @@ from .const import (
     CONF_SINGLE_CONSTANT,
     CONF_STANDBY_LOSS,
     CONF_STARTUP_PENALTY,
+    CONF_STRICT_TIME_WINDOW,
     CONF_SURPLUS_HEADROOM,
     CONF_SURPLUS_PRIORITY,
     CONF_TANK_VOLUME,
@@ -328,6 +329,7 @@ class DeferrableRuntime:
     control_entity: str | None = None
     availability_schedule: str | None = None
     power_control_entity: str | None = None
+    strict_time_window: bool = False
     temperature_sensor: str | None = None
     sense: str = SENSE_HEAT
     thermal_model: str = THERMAL_MODEL_ROOM
@@ -1592,6 +1594,7 @@ class DeferrableRuntime:
             hours_from_surplus_budget=surplus,
             earliest_start=self.earliest_start if windowed and not surplus else None,
             latest_end=self.latest_end if windowed and not surplus else None,
+            strict_time_window=self.strict_time_window and windowed and not surplus,
             # The window the surplus itself occupies, as absolute instants
             # rather than a recurring wall-clock pair: it is derived fresh from
             # this plan and means nothing tomorrow. Clamping to it is what keeps
@@ -2485,6 +2488,7 @@ def _apply_subentry_fields(
     load.control_entity = supported_control_entity(data.get(CONF_CONTROL_ENTITY))
     load.availability_schedule = data.get(CONF_AVAILABILITY_SCHEDULE) or None
     load.power_control_entity = data.get(CONF_POWER_CONTROL_ENTITY) or None
+    load.strict_time_window = bool(data.get(CONF_STRICT_TIME_WINDOW, False))
     load.temperature_sensor = data.get(CONF_TEMPERATURE_SENSOR) or None
     load.sense = data.get(CONF_SENSE) or SENSE_HEAT
     load.thermal_model = data.get(CONF_THERMAL_MODEL, THERMAL_MODEL_ROOM)

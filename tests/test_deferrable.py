@@ -606,6 +606,16 @@ def test_a_deadline_is_independent_of_the_time_window_switch():
     assert snapshot.deadline_at == T0 + timedelta(hours=4)
 
 
+def test_strict_time_window_only_applies_when_windowed():
+    load = _load(recurrence=RECURRENCE_ON_DEMAND, run_within_hours=2)
+    load.strict_time_window = True
+    load.use_time_window = False
+    load.request(T0)
+    assert load.to_load(T0, 30).strict_time_window is False
+    load.use_time_window = True
+    assert load.to_load(T0, 30).strict_time_window is True
+
+
 def test_cancelling_clears_the_anchor_as_well_as_the_flag():
     load = _load(recurrence=RECURRENCE_ON_DEMAND, run_within_hours=4)
     load.request(T0)
