@@ -199,7 +199,7 @@
           "capacity_wh": "Bruikbare capaciteit",
           "charge_power_max_w": "Maximaal laadvermogen",
           "discharge_power_max_w": "Maximaal ontlaadvermogen",
-          "no_discharge_to_grid": "Teruglevering aan het net blokkeren",
+          "no_discharge_to_grid": "Teruglevering vanuit de batterij blokkeren",
           "soc_min": "Minimaal laadniveau",
           "soc_max": "Maximaal laadniveau",
           "soc_entity": "Batterij-SOC-sensor",
@@ -207,7 +207,7 @@
           "battery_power_invert": "Die sensor is positief tijdens laden"
         },
         "data_description": {
-          "no_discharge_to_grid": "Aan voorkomt dat de batterij teruglevert en arbitrage gebruikt - het woningvermogen blijft ongewijzigd.",
+          "no_discharge_to_grid": "Aan: de batterij voedt alleen het huis en levert nooit terug aan het net. Zonne-overschot kan nog steeds worden teruggeleverd en laden vanaf het net blijft mogelijk. Ondersteunde omvormerprofielen (bijv. Fronius) begrenzen de ontlading dienovereenkomstig.",
           "soc_min": "De optimalisatie plant de batterij niet onder dit niveau.",
           "soc_entity": "Wordt aan het begin van elke run uitgelezen, zodat de planning vanuit de werkelijkheid start.",
           "battery_power_entity": "Wat de batterij nu doet, zodat de dashboardkaarten dit naast de planning kunnen tekenen. Niets in de optimalisatie leest dit.",
@@ -610,7 +610,7 @@
           "capacity_wh": "Bruikbare capaciteit",
           "charge_power_max_w": "Maximaal laadvermogen",
           "discharge_power_max_w": "Maximaal ontlaadvermogen",
-          "no_discharge_to_grid": "Teruglevering aan het net blokkeren",
+          "no_discharge_to_grid": "Teruglevering vanuit de batterij blokkeren",
           "soc_min": "Minimaal laadniveau",
           "soc_max": "Maximaal laadniveau",
           "soc_entity": "Batterij-SOC-sensor",
@@ -618,7 +618,7 @@
           "battery_power_invert": "Die sensor is positief tijdens laden"
         },
         "data_description": {
-          "no_discharge_to_grid": "Aan voorkomt dat de batterij teruglevert en arbitrage gebruikt - het woningvermogen blijft ongewijzigd.",
+          "no_discharge_to_grid": "Aan: de batterij voedt alleen het huis en levert nooit terug aan het net. Zonne-overschot kan nog steeds worden teruggeleverd en laden vanaf het net blijft mogelijk. Ondersteunde omvormerprofielen (bijv. Fronius) begrenzen de ontlading dienovereenkomstig.",
           "battery_power_entity": "Wat de batterij nu doet, zodat de dashboardkaarten dit naast de planning kunnen tekenen. Niets in de optimalisatie leest dit.",
           "battery_power_invert": "Laat uit als de sensor positief is tijdens ontladen, wat de eigen conventie van de planning is. Bij de verkeerde instelling wordt een ladende batterij als ontladend weergegeven."
         },
@@ -2410,7 +2410,7 @@
             "capacity_wh": "Bruikbare capaciteit",
             "charge_power_max_w": "Maximaal laadvermogen",
             "discharge_power_max_w": "Maximaal ontlaadvermogen",
-            "no_discharge_to_grid": "Export naar het net blokkeren",
+            "no_discharge_to_grid": "Teruglevering vanuit de batterij blokkeren",
             "soc_min": "Minimaal laadniveau",
             "soc_max": "Maximaal laadniveau",
             "soc_entity": "Laadniveausensor van de batterij",
@@ -2418,7 +2418,7 @@
             "battery_power_invert": "Die sensor is positief bij laden"
           },
           "data_description": {
-            "no_discharge_to_grid": "Aan voorkomt dat de batterij exporteert en arbitrage doet - het huisvermogen blijft ongemoeid.",
+            "no_discharge_to_grid": "Aan: de batterij voedt alleen het huis en levert nooit terug aan het net. Zonne-overschot kan nog steeds worden teruggeleverd en laden vanaf het net blijft mogelijk. Ondersteunde omvormerprofielen (bijv. Fronius) begrenzen de ontlading dienovereenkomstig.",
             "battery_power_entity": "Wat de batterij nu doet, zodat de dashboardkaarten het tegen de planning kunnen tekenen. De optimalisatie leest dit niet.",
             "battery_power_invert": "Laat uit als de sensor positief is bij ontladen, wat de eigen conventie van de planning is. Verkeerd om instellen markeert een ladende batterij als ontladend."
           },

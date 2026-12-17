@@ -341,12 +341,17 @@ limits:
 #   curtail        Optional. Limit export/production to `curtail_w`.
 #   uncurtail      Optional. Remove that limit.
 #   allow_grid_charge / block_grid_charge
-#                  Optional but important on most hybrids: grid charging is
-#                  separately permissioned (Growatt allow_grid_charge, Deye
-#                  grid_charge_enabled, SolarEdge ac_charge_policy, Huawei
-#                  storage_power_of_charge_from_grid). EMHASS knows nothing
-#                  about that gate, so without these a planned cheap-hours grid
-#                  charge is silently refused by the hardware.
+#                  Reserved for a future central grid-charge gate; the
+#                  Companion does not run them yet. Grid charging is
+#                  separately permissioned on most hybrids (Growatt
+#                  allow_grid_charge, Deye grid_charge_enabled, SolarEdge
+#                  ac_charge_policy, Huawei storage_power_of_charge_from_grid),
+#                  and EMHASS knows nothing about that gate, so a planned grid
+#                  charge can be silently refused. For now handle it inline:
+#                  turn the permission on in force_charge and off in every
+#                  other mode and in restore, guarded by an optional entity
+#                  option (see the Deye, Growatt TL3-XH, Huawei and Fronius native
+#                  profiles).
 #
 # ~~~ Variables available in every action ~~~
 #
@@ -358,6 +363,10 @@ limits:
 #   {{ duration_min }}  From control.duration_min. For `expires` inverters.
 #   {{ soc }}           Battery state of charge now, percent (may be None).
 #   {{ soc_target }}    Configured target, percent.
+#   {{ no_discharge_to_grid }}  True when "Block battery export to grid" is on. A
+#                       force_discharge should then cap discharge at `power`
+#                       and let the inverter follow the house load, rather
+#                       than force it out (which can export when load drops).
 #   {{ action }}        The action name being rendered.
 #   {{ options.<key> }} Answers to the questions above.
 #
