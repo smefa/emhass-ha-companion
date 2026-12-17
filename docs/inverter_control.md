@@ -49,6 +49,10 @@ integration's battery limit numbers and switches. **It has no read-back:** the
 integration does not verify its Modbus writes, so a refused write is not
 noticed — watch the battery yourself. If you want every write verified, use
 [the scripts recipe](fronius_gen24_scripts.md). Background is in the [roadmap](inverter_profile_roadmap.md#fronius-gen24-native-profile).
+With *Block battery export to grid* on, a planned discharge is written as a cap
+(the battery covers the house up to the planned power) rather than a forced
+discharge, so a sudden drop in load does not push battery power to the grid.
+PV surplus can still be exported.
 
 Anything marked *untested* was written from the integration's source and the
 inverter's register map, but nobody has confirmed it against that hardware
@@ -85,7 +89,9 @@ Point four script entities of your own at the four battery actions:
 | Idle script | Neither charging nor discharging |
 
 Each script receives `power_w` (the requested power, in watts), plus `soc`
-and `soc_target` as percentages, as script variables. Only the
+and `soc_target` as percentages, as script variables. The discharge script
+also gets `no_discharge_to_grid`, true when *Block battery export to grid* is on:
+cap the discharge at the house load then, rather than forcing it. Only the
 self-consumption script is required, since the executor calls it whenever
 the plan goes stale; leave any of the other three unset if your inverter
 genuinely has no such mode, and that action is skipped instead of being
@@ -170,9 +176,11 @@ all-or-nothing.
 
 > Some inverters also separately permission charging from the grid at all,
 > on top of the plan asking for it (Growatt's `allow_grid_charge`, Deye's
-> `grid_charge_enabled`, and others). The Companion doesn't yet assert that
-> permission automatically — it's on the roadmap; see
-> [Inverter profile roadmap](inverter_profile_roadmap.md). Until then, if
-> your inverter gates grid charging, make sure that gate is left open
-> yourself, or a scheduled grid charge may be silently refused by the
-> hardware.
+> `grid_charge_enabled`, and others). The built-in Deye, Growatt TL3-XH, Huawei
+> and native Fronius profiles handle it themselves when you pick that entity in
+> the profile options: a forced charge turns it on, and every other mode and
+> handing control back turn it off. Leave the option blank and the profile
+> never touches it. Other profiles don't manage it yet (see
+> [Inverter profile roadmap](inverter_profile_roadmap.md)), so if your
+> inverter gates grid charging, leave that gate open yourself, or a scheduled
+> grid charge may be silently refused by the hardware.

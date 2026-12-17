@@ -199,7 +199,7 @@
           "capacity_wh": "Capacité utilisable",
           "charge_power_max_w": "Puissance de charge maximale",
           "discharge_power_max_w": "Puissance de décharge maximale",
-          "no_discharge_to_grid": "Bloquer l'export vers le réseau",
+          "no_discharge_to_grid": "Bloquer l'export de la batterie vers le réseau",
           "soc_min": "Niveau de charge minimal",
           "soc_max": "Niveau de charge maximal",
           "soc_entity": "Capteur de SOC de la batterie",
@@ -207,7 +207,7 @@
           "battery_power_invert": "Ce capteur est positif pendant la charge"
         },
         "data_description": {
-          "no_discharge_to_grid": "Activé, la batterie ne peut plus exporter ni faire d'arbitrage - la puissance de la maison n'est pas affectée.",
+          "no_discharge_to_grid": "Activé : la batterie alimente seulement la maison et ne revend jamais au réseau. Le surplus solaire peut toujours être exporté et la charge depuis le réseau reste possible. Les profils d'onduleur compatibles (p. ex. Fronius) limitent la décharge en conséquence.",
           "soc_min": "L'optimiseur ne planifiera pas la batterie sous ce niveau.",
           "soc_entity": "Lu au début de chaque exécution pour que le plan parte de la réalité.",
           "battery_power_entity": "Ce que fait la batterie en ce moment, pour que les cartes du tableau de bord puissent le comparer au plan. Rien dans l'optimisation ne le lit.",
@@ -610,7 +610,7 @@
           "capacity_wh": "Capacité utilisable",
           "charge_power_max_w": "Puissance de charge maximale",
           "discharge_power_max_w": "Puissance de décharge maximale",
-          "no_discharge_to_grid": "Bloquer l'export vers le réseau",
+          "no_discharge_to_grid": "Bloquer l'export de la batterie vers le réseau",
           "soc_min": "Niveau de charge minimal",
           "soc_max": "Niveau de charge maximal",
           "soc_entity": "Capteur de SOC de la batterie",
@@ -618,7 +618,7 @@
           "battery_power_invert": "Ce capteur est positif pendant la charge"
         },
         "data_description": {
-          "no_discharge_to_grid": "Activé, la batterie ne peut plus exporter ni faire d'arbitrage - la puissance de la maison n'est pas affectée.",
+          "no_discharge_to_grid": "Activé : la batterie alimente seulement la maison et ne revend jamais au réseau. Le surplus solaire peut toujours être exporté et la charge depuis le réseau reste possible. Les profils d'onduleur compatibles (p. ex. Fronius) limitent la décharge en conséquence.",
           "battery_power_entity": "Ce que fait la batterie en ce moment, pour que les cartes du tableau de bord puissent le comparer au plan. Rien dans l'optimisation ne le lit.",
           "battery_power_invert": "Laissez désactivé si le capteur est positif pendant la décharge, ce qui est la convention du plan. Se tromper de sens fait apparaître une batterie en charge comme en décharge."
         },
@@ -2410,7 +2410,7 @@
             "capacity_wh": "Capacité utilisable",
             "charge_power_max_w": "Puissance de charge maximale",
             "discharge_power_max_w": "Puissance de décharge maximale",
-            "no_discharge_to_grid": "Bloquer l'export vers le réseau",
+            "no_discharge_to_grid": "Bloquer l'export de la batterie vers le réseau",
             "soc_min": "Niveau de charge minimal",
             "soc_max": "Niveau de charge maximal",
             "soc_entity": "Capteur de SOC de la batterie",
@@ -2418,7 +2418,7 @@
             "battery_power_invert": "Ce capteur est positif pendant la charge"
           },
           "data_description": {
-            "no_discharge_to_grid": "Activé, la batterie ne peut plus exporter ni faire d'arbitrage - la puissance de la maison n'est pas affectée.",
+            "no_discharge_to_grid": "Activé : la batterie alimente seulement la maison et ne revend jamais au réseau. Le surplus solaire peut toujours être exporté et la charge depuis le réseau reste possible. Les profils d'onduleur compatibles (p. ex. Fronius) limitent la décharge en conséquence.",
             "battery_power_entity": "Ce que fait la batterie en ce moment, pour que les cartes du tableau de bord puissent le comparer au plan. Rien dans l'optimisation ne le lit.",
             "battery_power_invert": "Laissez désactivé si le capteur est positif pendant la décharge, ce qui est la convention du plan. Se tromper de sens fait apparaître une batterie en charge comme en décharge."
           },

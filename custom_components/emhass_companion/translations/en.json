@@ -199,7 +199,7 @@
           "capacity_wh": "Usable capacity",
           "charge_power_max_w": "Maximum charge power",
           "discharge_power_max_w": "Maximum discharge power",
-          "no_discharge_to_grid": "Block export to grid",
+          "no_discharge_to_grid": "Block battery export to grid",
           "soc_min": "Minimum charge level",
           "soc_max": "Maximum charge level",
           "soc_entity": "Battery SOC sensor",
@@ -207,7 +207,7 @@
           "battery_power_invert": "That sensor is positive when charging"
         },
         "data_description": {
-          "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+          "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
           "soc_min": "The optimiser will not plan the battery below this level.",
           "soc_entity": "Read at the start of every run so the plan starts from reality.",
           "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
@@ -610,7 +610,7 @@
           "capacity_wh": "Usable capacity",
           "charge_power_max_w": "Maximum charge power",
           "discharge_power_max_w": "Maximum discharge power",
-          "no_discharge_to_grid": "Block export to grid",
+          "no_discharge_to_grid": "Block battery export to grid",
           "soc_min": "Minimum charge level",
           "soc_max": "Maximum charge level",
           "soc_entity": "Battery SOC sensor",
@@ -618,7 +618,7 @@
           "battery_power_invert": "That sensor is positive when charging"
         },
         "data_description": {
-          "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+          "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
           "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
           "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
         },
@@ -2410,7 +2410,7 @@
             "capacity_wh": "Usable capacity",
             "charge_power_max_w": "Maximum charge power",
             "discharge_power_max_w": "Maximum discharge power",
-            "no_discharge_to_grid": "Block export to grid",
+            "no_discharge_to_grid": "Block battery export to grid",
             "soc_min": "Minimum charge level",
             "soc_max": "Maximum charge level",
             "soc_entity": "Battery SOC sensor",
@@ -2418,7 +2418,7 @@
             "battery_power_invert": "That sensor is positive when charging"
           },
           "data_description": {
-            "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+            "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
             "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
             "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
           },

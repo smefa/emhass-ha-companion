@@ -1,7 +1,7 @@
 name: Fronius GEN24 (native Home Assistant Fronius integration)
 kind: inverter
 version: 2
-revision: 2
+revision: 3
 
 brand: Fronius
 
@@ -31,14 +31,19 @@ notes: >-
   especially around your first scheduled charge. The integration exposes the
   battery limits as percentages from -100 to 100. A negative discharge limit
   with its switch on forces a charge; a negative charge limit forces a
-  discharge. The inverter refuses a charge limit plus discharge limit below
+  discharge. When "Block battery export to grid" is on in Companion's battery
+  settings, a planned discharge is written as a cap instead (charge limit 0,
+  discharge limit = planned power): the battery then covers the house up to
+  that power but never exports, while PV surplus still can. The inverter refuses a charge limit plus discharge limit below
   zero, so every action first sets the limit it does not need to a safe value.
   Forced charging overwrites the limit it uses, which is why self-consumption
   and restore write both limits back to 100 % before turning the switches off.
   Self-consumption and restore turn the limit switches off, which hands the
   battery to the inverter's own priority list. Grid charging needs BOTH the
   "Battery grid charging" switch and the inverter's own battery setting
-  (Components > Battery, which may need the technician login). Turn on
+  (Components > Battery, which may need the technician login). When that
+  switch is set here, a forced charge turns it on and every other mode and
+  restore turn it off. Turn on
   "Revert the power and battery limits if Home Assistant stops" in the Fronius
   integration options: the inverter then drops the charge and discharge limits
   one hour after it last received them, while Home Assistant re-sends active
@@ -105,7 +110,7 @@ options:
 
   grid_charge_switch:
     name: Battery grid charging
-    description: Optional. Needed to charge from the grid; the inverter's own battery setting must allow it too.
+    description: Optional. Needed to charge from the grid; Companion switches it on for a forced charge and off otherwise, including on restore. The inverter's own battery setting must allow it too.
     required: false
     suggest:
       - switch.fronius_battery_grid_charging
@@ -170,6 +175,10 @@ sensors:
 
 actions:
   force_charge:
+    # Grid charging on first, so the charge below can draw from the grid.
+    # Every other mode turns it off last. Skipped when the option is unset.
+    - service: switch.turn_on
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
     - service: number.set_value
       target: { entity_id: "{{ options.charge_limit_number }}" }
       data: { value: 100 }
@@ -182,6 +191,11 @@ actions:
       target: { entity_id: "{{ options.discharge_limit_switch }}" }
 
   force_discharge:
+    # With "Block battery export to grid" on, this caps the discharge instead of
+    # forcing it: charge limit 0 and discharge limit +power let the battery
+    # cover the house up to that power but never push to the grid, while PV
+    # surplus can still be exported. Without it, a negative charge limit forces
+    # the planned power out whatever the house draws.
     - service: number.set_value
       target: { entity_id: "{{ options.discharge_limit_number }}" }
       data: { value: 100 }
@@ -189,9 +203,17 @@ actions:
       target: { entity_id: "{{ options.discharge_limit_switch }}" }
     - service: number.set_value
       target: { entity_id: "{{ options.charge_limit_number }}" }
-      data: { value: "{{ -power }}" }
+      data: { value: "{{ 0 if no_discharge_to_grid else -power }}" }
+    # The cap itself, written only in capped mode (skipped otherwise). Last of
+    # the limits, so the sum never dips below zero on the way.
+    - service: number.set_value
+      target:
+        entity_id: "{{ options.discharge_limit_number if no_discharge_to_grid else '' }}"
+      data: { value: "{{ power }}" }
     - service: switch.turn_on
       target: { entity_id: "{{ options.charge_limit_switch }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
 
   idle:
     # Both limits go to 100 first so no step below can leave charge plus
@@ -212,6 +234,8 @@ actions:
       target: { entity_id: "{{ options.charge_limit_switch }}" }
     - service: switch.turn_on
       target: { entity_id: "{{ options.discharge_limit_switch }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
 
   self_consume:
     - service: number.set_value
@@ -224,6 +248,8 @@ actions:
       target: { entity_id: "{{ options.charge_limit_switch }}" }
     - service: switch.turn_off
       target: { entity_id: "{{ options.discharge_limit_switch }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
 
   restore:
     - service: number.set_value
@@ -236,11 +262,5 @@ actions:
       target: { entity_id: "{{ options.charge_limit_switch }}" }
     - service: switch.turn_off
       target: { entity_id: "{{ options.discharge_limit_switch }}" }
-
-  allow_grid_charge:
-    - service: switch.turn_on
-      target: { entity_id: "{{ options.grid_charge_switch | default('') }}" }
-
-  block_grid_charge:
     - service: switch.turn_off
-      target: { entity_id: "{{ options.grid_charge_switch | default('') }}" }
+      target: { entity_id: "{{ options.grid_charge_switch }}" }

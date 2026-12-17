@@ -199,7 +199,7 @@
           "capacity_wh": "Användbar kapacitet",
           "charge_power_max_w": "Maximal laddeffekt",
           "discharge_power_max_w": "Maximal urladdningseffekt",
-          "no_discharge_to_grid": "Blockera export till elnätet",
+          "no_discharge_to_grid": "Blockera batteriexport till elnätet",
           "soc_min": "Lägsta laddningsnivå",
           "soc_max": "Högsta laddningsnivå",
           "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -207,7 +207,7 @@
           "battery_power_invert": "Sensorn är positiv vid laddning"
         },
         "data_description": {
-          "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+          "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
           "soc_min": "Optimeringen planerar aldrig batteriet under denna nivå.",
           "soc_entity": "Läses vid varje körning så att planen utgår från verkligheten.",
           "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
@@ -708,7 +708,7 @@
           "capacity_wh": "Användbar kapacitet",
           "charge_power_max_w": "Maximal laddeffekt",
           "discharge_power_max_w": "Maximal urladdningseffekt",
-          "no_discharge_to_grid": "Blockera export till elnätet",
+          "no_discharge_to_grid": "Blockera batteriexport till elnätet",
           "soc_min": "Lägsta laddningsnivå",
           "soc_max": "Högsta laddningsnivå",
           "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -716,7 +716,7 @@
           "battery_power_invert": "Sensorn är positiv vid laddning"
         },
         "data_description": {
-          "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+          "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
           "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
           "battery_power_invert": "Lämna av om sensorn är positiv vid urladdning, vilket är planens egen konvention. Fel håll gör att ett batteri som laddas visas som att det laddas ur."
         },
@@ -2410,7 +2410,7 @@
             "capacity_wh": "Användbar kapacitet",
             "charge_power_max_w": "Maximal laddeffekt",
             "discharge_power_max_w": "Maximal urladdningseffekt",
-            "no_discharge_to_grid": "Blockera export till elnätet",
+            "no_discharge_to_grid": "Blockera batteriexport till elnätet",
             "soc_min": "Lägsta laddningsnivå",
             "soc_max": "Högsta laddningsnivå",
             "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -2418,7 +2418,7 @@
             "battery_power_invert": "Sensorn är positiv vid laddning"
           },
           "data_description": {
-            "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+            "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
             "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
             "battery_power_invert": "Lämna av om sensorn är positiv vid urladdning, vilket är planens egen konvention. Fel håll gör att ett batteri som laddas visas som att det laddas ur."
           },

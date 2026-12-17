@@ -239,7 +239,7 @@ actions:
   idle: ...
 ```
 
-Action templates get `{{ power }}` (converted to the unit the profile declares), plus `power_w`, `magnitude_w`, `duration_min`, `soc` and `soc_target`. Any action can call `script.turn_on` instead, which covers inverters needing multi-step or conditional sequences without a plugin loader.
+Action templates get `{{ power }}` (converted to the unit the profile declares), plus `power_w`, `magnitude_w`, `duration_min`, `soc`, `soc_target` and `no_discharge_to_grid` (true when *Block battery export to grid* is on in the battery settings, so a discharge action can cap the battery at the house load instead of forcing it). Any action can call `script.turn_on` instead, which covers inverters needing multi-step or conditional sequences without a plugin loader.
 
 > **Writing an inverter profile?** Start from
 > **[inverter_profile_template.yaml](inverter_profile_template.yaml)** — one
