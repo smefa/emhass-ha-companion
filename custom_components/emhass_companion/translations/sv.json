@@ -1817,14 +1817,16 @@
             "control_entity": "Styrenhet",
             "nominal_power_w": "Effekt när den är igång",
             "availability_schedule": "Tillåtna tider (schema)",
-            "power_control_entity": "Effektstyrning (valfri)"
+            "power_control_entity": "Effektstyrning (valfri)",
+            "strict_time_window": "Kör aldrig utanför tidsfönstret"
           },
           "data_description": {
             "power_sensor": "Valfritt. Det säkraste sättet att låta optimeringen veta om lasten faktiskt kör -- fångar ett pass som avslutades tidigt, ett som aldrig blev av trots att det var planerat, eller ett som startades vid en annan tidpunkt än schemalagt. En effektsensor ger mest detalj (valfri enhet -- W, kW, MW, ... -- räknas automatiskt om till watt); en enkel av/på-binary_sensor fungerar också, och läses på samma sätt som en styrenhets tillstånd. Utan någon av dem och utan styrenhet antar optimeringen i stället att lasten följde sin egen senaste plan, vilket inte kan se något av detta.",
             "control_entity": "Valfritt. Om den anges slår integrationen på och av denna för att följa planen, när du aktiverat styrning -- och dess tillstånd används dessutom som körsignal när det inte finns någon effektsensor. Lämna tom för att behålla styrningen i dina egna automationer. Utan vare sig denna eller en effektsensor litar optimeringen i stället på sin egen tidigare plan -- och antar att lasten körde när den var schemalagd. Det är bara så tillförlitligt som din egen efterlevnad, så en riktig sensor eller styrenhet är värd att lägga till när det går.",
             "nominal_power_w": "Ungefär vad lasten drar när den är igång. En effekt per optimeringssteg ({time_step} min), separerade med kommatecken. Det sista värdet upprepas för att fylla drifttiden. Ett värde ger konstant effekt.",
             "availability_schedule": "Välj en Schema-hjälpare med veckans tillåtna tider. Lägg valfritt till max_power_w: 3000 i ett tidsblocks extra data. Tomt fält använder befintligt tidsfönster. Kräver EMHASS 0.18.9 eller senare.",
-            "power_control_entity": "Valfri number-entitet i W eller kW för en reglerbar laddare. Effekten sätts innan lasten slås på. Stäng av Kör endast med full effekt för reglering. Använd också en styrenhet för start/stopp och en riktig effektsensor."
+            "power_control_entity": "Valfri number-entitet i W eller kW för en reglerbar laddare. Effekten sätts innan lasten slås på. Stäng av Kör endast med full effekt för reglering. Använd också en styrenhet för start/stopp och en riktig effektsensor.",
+            "strict_time_window": "Av (standard): om en Kör inom-tidsgräns löper ut innan tidsfönstret öppnar kör lasten så snart som möjligt. På: tidsfönstret är en hård gräns -- en begäran utanför fönstret väntar tills det öppnar och startar så tidigt som möjligt, även om tidsgränsen då passeras."
           },
           "description": "Effekt kan ändras här. Drifttid, tidsfönster och lastmodell är kontroller på lastens egen sida."
         },
@@ -1863,6 +1865,7 @@
                 "max_startups": "Högsta antal starter per plan",
                 "minimum_on_time_minutes": "Minsta tid på",
                 "minimum_off_time_minutes": "Minsta tid av",
+                "strict_time_window": "Kör aldrig utanför tidsfönstret",
                 "energy_needed_kwh": "Energi som behövs",
                 "surplus_headroom_w": "Marginal för solöverskott",
                 "surplus_priority": "Prioritet för solöverskott"
@@ -1874,6 +1877,7 @@
                 "single_constant": "På om det vore ett problem att avbryta den, som ett tvättprogram.",
                 "minimum_on_time_minutes": "När lasten slås på måste den vara på minst så här länge. Skyddar kompressordrivna laster (värmepumpar, frysar) mot korta cykler. Noll betyder ingen minimigräns.",
                 "minimum_off_time_minutes": "När lasten stängs av måste den vara av minst så här länge. Noll betyder ingen minimigräns.",
+                "strict_time_window": "Av (standard): om en Kör inom-tidsgräns löper ut innan tidsfönstret öppnar kör lasten så snart som möjligt. På: tidsfönstret är en hård gräns -- en begäran utanför fönstret väntar tills det öppnar och startar så tidigt som möjligt, även om tidsgränsen då passeras.",
                 "energy_needed_kwh": "Valfri total: lasten slutar be om mer när den fått så här mycket. Lämna på noll för att låta den köra på det solöverskott som finns tills du stänger av dess Begärd-brytare.",
                 "surplus_headroom_w": "Hur mycket solöverskott det måste finnas utöver lastens egen förbrukning innan ett tidssteg räknas. En marginal mot att solprognosen slår fel -- utan den importerar ett tidssteg som räknats vid exakt lastens effekt så snart ett moln kommer.",
                 "surplus_priority": "Betyder bara något med fler än en last på solöverskott. Lägsta numret gör anspråk på det delade överskottet först; lika värden avgörs av namn. Lämna på noll om du inte har flera och vill att en ska köras före en annan.",

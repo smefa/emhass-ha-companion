@@ -64,6 +64,8 @@ from custom_components.emhass_companion.const import (
     PRICE_ADVANCED_PROFILES,
     PRICE_PROFILE_ORDER,
     PV_ADVANCED_PROFILES,
+    RECURRENCE_ON_DEMAND,
+    RECURRENCE_SURPLUS,
     TEMPERATURE_ADVANCED_PROFILES,
 )
 from custom_components.emhass_companion.profiles import BUILTIN_ROOT
@@ -1141,3 +1143,18 @@ def test_profile_selector_can_lead_with_a_none_option():
     sel = _profile_selector([], none_option=("none", "None"))
     assert sel.config["options"][0]["value"] == "none"
     assert _profile_selector([]).config["options"] == []
+
+
+def test_deferrable_offers_strict_time_window_in_advanced_at_setup_and_flat_on_reconfigure():
+    setup = deferrable_schema({}, recurrence=RECURRENCE_ON_DEMAND, initial=True)
+    advanced = next(value for key, value in setup.items() if str(key) == ADVANCED_SECTION)
+    assert "strict_time_window" in {str(key) for key in advanced.schema.schema}
+    assert "strict_time_window" not in {str(key) for key in setup}
+
+    surplus_setup = deferrable_schema({}, recurrence=RECURRENCE_SURPLUS, initial=True)
+    surplus_adv = next(
+        value for key, value in surplus_setup.items() if str(key) == ADVANCED_SECTION
+    )
+    assert "strict_time_window" not in {str(key) for key in surplus_adv.schema.schema}
+
+    assert "strict_time_window" in {str(key) for key in deferrable_schema({}, initial=False)}

@@ -187,6 +187,7 @@ def resolve_load_window(
     operating_steps: int = 0,
     start_at: datetime | None = None,
     end_at: datetime | None = None,
+    strict_time_window: bool = False,
 ) -> LoadWindow:
     """Combine every kind of "when may this run" into timestep indices.
 
@@ -232,7 +233,7 @@ def resolve_load_window(
     # so the intersection is the only safe reading. Deliberately folded in
     # before the deadline logic below, so a deadline still measures itself
     # against whatever the two windows leave.
-    opens_at_is_hard = False
+    opens_at_is_hard = strict_time_window
     if start_at is not None and (opens_at is None or start_at > opens_at):
         opens_at = start_at
         opens_at_is_hard = True
@@ -295,6 +296,7 @@ def resolve_load_window(
         opens_beyond_horizon = True
 
     closed = False
+    horizon_too_short = False
     if ends_at is None:
         end_index = 0
     else:
@@ -313,7 +315,7 @@ def resolve_load_window(
             # starts out here becomes binding on its own as later runs advance
             # the horizon towards it.
             end_index = 0
-        elif end_is_deadline and end_index - start_index < operating_steps:
+        elif not opens_beyond_horizon and end_is_deadline and end_index - start_index < operating_steps:
             # The deadline can no longer be met -- either it has passed, or the
             # run no longer fits in what is left of it, which is the ordinary
             # outcome of an anchored deadline as the clock advances towards it.
@@ -326,25 +328,90 @@ def resolve_load_window(
             # Scheduling it as soon as it physically fits misses the deadline
             # by as little as possible, which is the nearest thing to what was
             # actually requested.
-            soonest = min(start_index + max(operating_steps, 1), horizon_steps - 1)
-            missed = (
-                "has already passed"
-                if end_index <= start_index
-                else ("no longer leaves room for the full run")
-            )
-            warnings.append(
-                f"{name}: its deadline {missed}; scheduling it at the earliest opportunity instead."
-            )
-            end_index = max(soonest, 0)
+            needed = max(operating_steps, 1)
+            if strict_time_window:
+                soonest = start_index + needed
+                closes_index = (
+                    math.floor(elapsed_steps(closes_at)) if closes_at is not None else None
+                )
+                if closes_index is not None and closes_index <= 0:
+                    closed = True
+                    end_index = 0
+                elif closes_index is not None and closes_index < horizon_steps and soonest > closes_index:
+                    # A strict window closes before the run can finish: never
+                    # stretch past latest_end; fall through to too_narrow so
+                    # the caller skips this occurrence cleanly.
+                    end_index = closes_index
+                    end_is_deadline = False
+                elif soonest > horizon_steps:
+                    # The strict window opens inside the horizon, but not
+                    # enough steps remain before the horizon ends for the full
+                    # run. Park until the horizon advances far enough.
+                    horizon_too_short = True
+                    end_index = 0
+                    warnings.append(
+                        f"{name}: needs {operating_steps} steps; only "
+                        f"{max(horizon_steps - start_index, 0)} remain in the "
+                        f"{horizon_steps}-step horizon after its time window opens; "
+                        f"skipped for this plan."
+                    )
+                else:
+                    if opens_at is not None and deadline is not None and deadline <= opens_at:
+                        local_opens_at = dt_util.as_local(opens_at)
+                        warnings.append(
+                            f"{name}: its deadline falls before its time window opens "
+                            f"({local_opens_at:%H:%M}); scheduling it at the earliest "
+                            f"opportunity from {local_opens_at:%H:%M} instead."
+                        )
+                    else:
+                        missed = (
+                            "has already passed"
+                            if end_index <= start_index
+                            else "no longer leaves room for the full run"
+                        )
+                        warnings.append(
+                            f"{name}: its deadline {missed}; scheduling it at the earliest "
+                            f"opportunity instead."
+                        )
+                    # EMHASS's end_index == 0 means "to the end of the horizon".
+                    end_index = 0 if soonest == horizon_steps else soonest
+            else:
+                soonest = min(start_index + needed, horizon_steps - 1)
+                missed = (
+                    "has already passed"
+                    if end_index <= start_index
+                    else ("no longer leaves room for the full run")
+                )
+                warnings.append(
+                    f"{name}: its deadline {missed}; scheduling it at the earliest opportunity instead."
+                )
+                end_index = max(soonest, 0)
 
-    too_narrow = (
+    if (
+        not horizon_too_short
+        and strict_time_window
+        and not opens_beyond_horizon
+        and not closed
+        and operating_steps > 0
+        and end_index == 0
+        and horizon_steps - start_index < operating_steps
+    ):
+        horizon_too_short = True
+        warnings.append(
+            f"{name}: needs {operating_steps} steps; only "
+            f"{max(horizon_steps - start_index, 0)} remain in the "
+            f"{horizon_steps}-step horizon after its time window opens; "
+            f"skipped for this plan."
+        )
+
+    too_narrow = horizon_too_short or (
         not opens_beyond_horizon
         and operating_steps > 0
         and end_index > 0
         and not end_is_deadline
         and end_index - start_index < operating_steps
     )
-    if too_narrow:
+    if too_narrow and not horizon_too_short:
         # Not an error in the configuration: a daily window the clock has
         # partly consumed. The hard end is the user's rule, so it is neither
         # widened nor is the run shortened; the caller skips this occurrence
@@ -2480,6 +2547,7 @@ def _describe(
             operating_steps=steps,
             start_at=load.start_at,
             end_at=load.end_at,
+            strict_time_window=load.strict_time_window,
         )
         warnings.extend(window.warnings)
         available = (window.end_index or inputs.horizon_steps) - window.start_index
@@ -2524,6 +2592,7 @@ def _describe(
         operating_steps=remaining_steps,
         start_at=load.start_at,
         end_at=load.end_at,
+        strict_time_window=load.strict_time_window,
     )
     warnings.extend(window.warnings)
 

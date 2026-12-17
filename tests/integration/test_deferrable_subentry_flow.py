@@ -30,6 +30,7 @@ from custom_components.emhass_companion.const import (
     CONF_SEMI_CONTINUOUS,
     CONF_SINGLE_CONSTANT,
     CONF_STARTUP_PENALTY,
+    CONF_STRICT_TIME_WINDOW,
     CONF_TIME_STEP,
     DOMAIN,
     SUBENTRY_TYPE_DEFERRABLE,
@@ -171,6 +172,7 @@ async def test_reconfigure_offers_only_what_the_subentry_still_owns(
         CONF_CONTROL_ENTITY,
         CONF_AVAILABILITY_SCHEDULE,
         CONF_POWER_CONTROL_ENTITY,
+        CONF_STRICT_TIME_WINDOW,
     }
 
 

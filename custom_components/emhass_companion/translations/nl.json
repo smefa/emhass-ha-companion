@@ -1817,14 +1817,16 @@
             "control_entity": "Besturingsentiteit",
             "nominal_power_w": "Vermogen tijdens bedrijf",
             "availability_schedule": "Schema met toegestane tijden",
-            "power_control_entity": "Vermogensbesturing (optioneel)"
+            "power_control_entity": "Vermogensbesturing (optioneel)",
+            "strict_time_window": "Nooit buiten het tijdvenster draaien"
           },
           "data_description": {
             "power_sensor": "Optioneel. De betrouwbaarste manier om de optimalisator te vertellen of deze verbruiker echt draait -- zodat een run die eerder klaar was, een run die ondanks de planning nooit plaatsvond, of een run die op een ander tijdstip startte dan gepland, wordt opgemerkt. Een vermogenssensor geeft de meeste details (elke eenheid -- W, kW, MW, ... -- wordt automatisch naar watt omgerekend); een gewone aan/uit-binary_sensor werkt ook, en wordt op dezelfde manier gelezen als de status van een besturingsentiteit. Zonder beide en zonder besturingsentiteit gaat de optimalisator ervan uit dat de verbruiker zijn eigen laatste planning volgde, en kan hij niets van dit alles zien.",
             "control_entity": "Optioneel. Indien ingesteld, schakelt de integratie dit aan en uit om de planning te volgen zodra je besturing inschakelt -- en de status ervan dient ook als signaal dat de verbruiker draait als er geen vermogenssensor is. Laat leeg om de besturing in je eigen automatiseringen te houden. Zonder dit en zonder vermogenssensor vertrouwt de optimalisator op zijn eigen vorige planning -- ervan uitgaand dat de verbruiker draaide wanneer hij gepland stond. Dat is alleen zo nauwkeurig als je eigen opvolging, dus een echte sensor of besturingsentiteit is de moeite waard als dat kan.",
             "nominal_power_w": "Ongeveer wat deze verbruiker opneemt als hij aan staat. Eén waarde per optimalisatiestap ({time_step} min), gescheiden door komma's. De laatste waarde wordt herhaald om de bedrijfsuren te vullen. Eén enkele waarde geeft constant vermogen.",
             "availability_schedule": "Kies een Schema-helper voor wekelijks toegestane tijden. Voeg eventueel max_power_w: 3000 toe aan de Aanvullende gegevens van een blok. Laat leeg om het bestaande tijdvenster te gebruiken. Vereist EMHASS 0.18.9 of nieuwer.",
-            "power_control_entity": "Optionele number-entiteit in W of kW voor een regelbare lader. Het vermogen wordt ingesteld vóór het inschakelen. Schakel Draait alleen op vol vermogen uit om modulatie toe te staan. Gebruik ook een besturingsentiteit voor start/stop en een echte vermogenssensor."
+            "power_control_entity": "Optionele number-entiteit in W of kW voor een regelbare lader. Het vermogen wordt ingesteld vóór het inschakelen. Schakel Draait alleen op vol vermogen uit om modulatie toe te staan. Gebruik ook een besturingsentiteit voor start/stop en een echte vermogenssensor.",
+            "strict_time_window": "Uit (standaard): als een Starten binnen-deadline verloopt voordat het tijdvenster opent, draait de verbruiker zo snel mogelijk. Aan: het tijdvenster is een harde grens -- een aanvraag buiten het venster wacht tot het opent en start zo vroeg als haalbaar, ook als de deadline daardoor verstrijkt."
           },
           "description": "Wijzig hier het vermogen. Looptijd, tijdvenster en verbruikersmodel zijn besturingselementen op de eigen pagina van de verbruiker."
         },
@@ -1863,6 +1865,7 @@
                 "max_startups": "Maximaal aantal starts per planning",
                 "minimum_on_time_minutes": "Minimale inschakeltijd",
                 "minimum_off_time_minutes": "Minimale uitschakeltijd",
+                "strict_time_window": "Nooit buiten het tijdvenster draaien",
                 "energy_needed_kwh": "Benodigde energie",
                 "surplus_headroom_w": "Marge voor overtollige zonne-energie",
                 "surplus_priority": "Prioriteit bij overschot"
@@ -1874,6 +1877,7 @@
                 "single_constant": "Aan als onderbreken een probleem zou zijn, zoals bij een wasprogramma.",
                 "minimum_on_time_minutes": "Eenmaal ingeschakeld moet de verbruiker minstens zo lang aan blijven. Beschermt compressorgedreven verbruikers (warmtepompen, vriezers) tegen korte cycli. Nul betekent geen minimum.",
                 "minimum_off_time_minutes": "Eenmaal uitgeschakeld moet de verbruiker minstens zo lang uit blijven. Nul betekent geen minimum.",
+                "strict_time_window": "Uit (standaard): als een Starten binnen-deadline verloopt voordat het tijdvenster opent, draait de verbruiker zo snel mogelijk. Aan: het tijdvenster is een harde grens -- een aanvraag buiten het venster wacht tot het opent en start zo vroeg als haalbaar, ook als de deadline daardoor verstrijkt.",
                 "energy_needed_kwh": "Optioneel totaal: de verbruiker vraagt niets meer zodra hij zoveel heeft gehad. Laat op nul staan om hem op de beschikbare overtollige zonne-energie te laten draaien tot je de schakelaar Aangevraagd uitzet.",
                 "surplus_headroom_w": "Hoeveel overtollige zonne-energie er moet zijn bovenop het eigen verbruik van deze verbruiker voordat een tijdstap meetelt. Een marge voor als de zonneprognose tegenvalt -- zonder die marge wordt bij een tijdstap die precies op het vermogen van deze verbruiker is geteld, geïmporteerd zodra er een wolk komt.",
                 "surplus_priority": "Alleen van belang bij meer dan één verbruiker op overtollige zonne-energie. Het laagste nummer claimt het gedeelde overschot eerst; bij gelijke stand beslist de naam. Laat op nul staan tenzij je er meerdere hebt en de ene voor de andere wilt bedienen.",

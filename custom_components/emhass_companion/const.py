@@ -302,6 +302,7 @@ CONF_BATTERY_DISCHARGE_ENERGY_ENTITY: Final = "battery_discharge_energy_entity"
 CONF_NAME: Final = "name"
 CONF_AVAILABILITY_SCHEDULE: Final = "availability_schedule"
 CONF_POWER_CONTROL_ENTITY: Final = "power_control_entity"
+CONF_STRICT_TIME_WINDOW: Final = "strict_time_window"
 CONF_POWER_SEQUENCE: Final = "power_sequence"
 # When reconfigure last changed a scalar Power. The number restores its own
 # value only if that state is newer, so an edit made while the entry was not
