@@ -253,6 +253,8 @@ class _Sample:
     published and the second half is not, and a rule that may only act on
     published prices has to be able to tell those two halves apart."""
     sell: float | None = None
+    sell_proxied: bool = False
+    """True when ``sell`` is yesterday's curve rather than a published one."""
 
 
 @dataclass(slots=True)
@@ -974,9 +976,11 @@ class _PlanSlot:
     buy: float
     sell: float
     proxied: bool
-    """True when the price is yesterday's curve rather than a cleared market."""
+    """True when the buy price is yesterday's curve rather than a cleared market."""
     pv_w: float = 0.0
     """PV alone, for ``no_charge_from_grid``: EMHASS caps battery charge at it."""
+    sell_proxied: bool = False
+    """True when the sell price is yesterday's curve rather than a cleared market."""
 
 
 def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
@@ -1032,23 +1036,26 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
 
         sell = _real_value(tail.sell, when)
         buy = _real_value(tail.buy, when)
-        proxied = False
+        buy_proxied = False
+        sell_proxied = False
         if sell is None:
             sell = _real_value(tail.sell, when - DAY)
             # No export series at all is a known zero, not a guess, so a
             # supplied buy curve keeps its shape.
-            proxied = bool(tail.sell)
+            sell_proxied = bool(tail.sell)
         if buy is None:
-            if trusted and sell is not None and not proxied:
+            if trusted and sell is not None and not sell_proxied:
                 buy = slope * sell + intercept
             else:
                 buy = twin.price if twin.price is not None else fallback_buy
-                proxied = True
+                buy_proxied = True
             used_fit = True
         if sell is None:
             sell = twin.sell if twin.sell is not None else 0.0
-            proxied = proxied or bool(tail.sell)
-        slots.append(_PlanSlot(when, twin.load_w - pv_w, buy, sell, proxied, pv_w))
+            sell_proxied = sell_proxied or bool(tail.sell)
+        slots.append(
+            _PlanSlot(when, twin.load_w - pv_w, buy, sell, buy_proxied, pv_w, sell_proxied)
+        )
 
     for sample in samples:
         pv_w = 0.0 if sample.pv_proxied else sample.pv_w
@@ -1061,6 +1068,7 @@ def _plan_window(tail: _Tail) -> tuple[list[_PlanSlot], int, dict[str, Any]]:
                 sample.sell if sample.sell is not None else 0.0,
                 sample.price_proxied or sample.price is None,
                 pv_w,
+                sample.sell_proxied or (bool(tail.sell) and sample.sell is None),
             )
         )
 
@@ -1124,18 +1132,28 @@ def _flatten_guesses(slots: list[_PlanSlot]) -> dict[str, Any]:
     future look cheaper to buy or richer to sell than the market that has
     actually cleared.
     """
-    guessed = [slot for slot in slots if slot.proxied]
-    if not guessed:
-        return {}
-    published = [slot for slot in slots if not slot.proxied]
-    buy = _median([slot.buy for slot in guessed])
-    sell = _median([slot.sell for slot in guessed])
-    if published:
-        buy = max(buy, _median([slot.buy for slot in published]))
-        sell = min(sell, _median([slot.sell for slot in published]))
-    for slot in guessed:
-        slot.buy, slot.sell = buy, sell
-    return {"guessed_buy": round(buy, 4), "guessed_sell": round(sell, 4)}
+    notes: dict[str, Any] = {}
+    guessed_buy = [slot for slot in slots if slot.proxied]
+    if guessed_buy:
+        published_buy = [slot.buy for slot in slots if not slot.proxied]
+        buy = _median([slot.buy for slot in guessed_buy])
+        if published_buy:
+            buy = max(buy, _median(published_buy))
+        for slot in guessed_buy:
+            slot.buy = buy
+        notes["guessed_buy"] = round(buy, 4)
+
+    guessed_sell = [slot for slot in slots if slot.sell_proxied]
+    if guessed_sell:
+        published_sell = [slot.sell for slot in slots if not slot.sell_proxied]
+        sell = _median([slot.sell for slot in guessed_sell])
+        if published_sell:
+            sell = min(sell, _median(published_sell))
+        for slot in guessed_sell:
+            slot.sell = sell
+        notes["guessed_sell"] = round(sell, 4)
+
+    return notes
 
 
 def _price_level(slots: list[_PlanSlot]) -> float:
@@ -1419,11 +1437,22 @@ def _build_tail(
                 price_proxied = True
 
         sell = _real_value(sell_price, when)
+        sample_sell_proxied = False
         if sell is None:
             sell = _real_value(sell_price, when - day)
+            sample_sell_proxied = bool(sell_price)
 
         samples.append(
-            _Sample(when, pv_w, sample_proxied, load_w, price, sample_price_proxied, sell)
+            _Sample(
+                when,
+                pv_w,
+                sample_proxied,
+                load_w,
+                price,
+                sample_price_proxied,
+                sell,
+                sample_sell_proxied,
+            )
         )
         when += step
 
