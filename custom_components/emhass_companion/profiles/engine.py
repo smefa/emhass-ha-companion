@@ -8,7 +8,8 @@ other specific integration; that knowledge lives in the profile documents.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 import logging
 import math
 from typing import Any
@@ -31,10 +32,21 @@ from ..const import (
     SOURCE_TYPE_SERVICE,
     SOURCE_TYPE_TEMPLATE,
 )
-from ..models import Point, Series, parse_utc
+from ..models import Point, Series, SeriesError, parse_utc
 from .schema import Profile, ProfileError
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class ResolvedSeries:
+    """A resolved series together with real-vs-forecast boundary metadata."""
+
+    series: Series
+    real_end: datetime | None = None
+    has_forecast: bool = False
+    data_status: str | None = None
+    data_updated: datetime | None = None
 
 
 def render(hass: HomeAssistant, value: Any, variables: dict[str, Any]) -> Any:
@@ -74,14 +86,43 @@ async def async_resolve_series(
     options: dict[str, Any],
 ) -> Series:
     """Resolve a source profile into a time series."""
+    resolved = await async_resolve_series_with_meta(hass, profile, options)
+    return resolved.series
+
+
+async def async_resolve_series_with_meta(
+    hass: HomeAssistant,
+    profile: Profile,
+    options: dict[str, Any],
+) -> ResolvedSeries:
+    """Resolve a source profile into a time series plus forecast boundary metadata."""
     source = profile.source
     if source is None:
-        return Series.empty()
+        return ResolvedSeries(series=Series.empty())
 
     variables = _variables(profile, options)
     source_type = source["type"]
+    # The field mapping is rendered too, so a profile can expose the choice of
+    # field as a user option -- Solcast's P10/P50/P90 estimates, for instance,
+    # differ only in which key is read.
+    series_map = render(hass, profile.series_map, variables)
 
     if source_type == SOURCE_TYPE_ATTRIBUTES:
+        if source.get("forecast_attributes"):
+            real_records, forecast_records, data_status, data_updated = (
+                _read_attributes_with_forecast(hass, source, variables)
+            )
+            real_series = _map_records(real_records, series_map)
+            forecast_series = _map_records(forecast_records, series_map)
+            # Real prices win on any timestamp overlap (Series keeps the later entry).
+            merged = Series.concat((forecast_series, real_series))
+            return ResolvedSeries(
+                series=merged,
+                real_end=real_series.end if real_series else None,
+                has_forecast=bool(forecast_series),
+                data_status=data_status,
+                data_updated=data_updated,
+            )
         records = _read_attributes(hass, source, variables)
     elif source_type == SOURCE_TYPE_SERVICE:
         records = await _call_service(hass, source, variables)
@@ -90,10 +131,8 @@ async def async_resolve_series(
     else:  # pragma: no cover - schema restricts the set
         raise ProfileError(f"Unknown source type: {source_type}")
 
-    # The field mapping is rendered too, so a profile can expose the choice of
-    # field as a user option -- Solcast's P10/P50/P90 estimates, for instance,
-    # differ only in which key is read.
-    return _map_records(records, render(hass, profile.series_map, variables))
+    series = _map_records(records, series_map)
+    return ResolvedSeries(series=series, real_end=series.end if series else None)
 
 
 # --- source types ------------------------------------------------------------
@@ -146,6 +185,60 @@ def _read_attributes(
             ", ".join(missing),
         )
     return records
+
+
+def _read_attributes_with_forecast(
+    hass: HomeAssistant, source: dict[str, Any], variables: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None, datetime | None]:
+    """Read known and forecast attribute lists separately, plus optional freshness metadata."""
+    resolved = render(hass, source["entity"], variables)
+    entity_ids = resolved if isinstance(resolved, list) else [resolved]
+    real_attrs = render(hass, source["attributes"], variables)
+    forecast_attrs = render(hass, source["forecast_attributes"], variables)
+
+    real_records: list[dict[str, Any]] = []
+    forecast_records: list[dict[str, Any]] = []
+    missing: list[str] = []
+    found = 0
+    data_status: str | None = None
+    data_updated: datetime | None = None
+
+    for entity_id in entity_ids:
+        if not entity_id:
+            continue
+        state = hass.states.get(entity_id)
+        if state is None:
+            missing.append(entity_id)
+            continue
+        found += 1
+        if data_status is None and isinstance(raw_status := state.attributes.get("data_status"), str):
+            data_status = raw_status
+        if data_updated is None and (raw_updated := state.attributes.get("data_updated")):
+            try:
+                data_updated = parse_utc(raw_updated)
+            except (SeriesError, ValueError, TypeError):
+                _LOGGER.debug("Ignoring unparseable data_updated on %s: %r", entity_id, raw_updated)
+        for attrs, target in ((real_attrs, real_records), (forecast_attrs, forecast_records)):
+            for attribute in attrs:
+                value = state.attributes.get(attribute)
+                if value is None:
+                    _LOGGER.debug("Attribute %s missing on %s", attribute, entity_id)
+                    continue
+                if not isinstance(value, list):
+                    raise ProfileError(
+                        f"Attribute '{attribute}' on {entity_id} is "
+                        f"{type(value).__name__}, expected a list"
+                    )
+                target.extend(value)
+
+    if missing:
+        if not found:
+            raise ProfileError(f"Entity not found: {', '.join(missing)}")
+        _LOGGER.warning(
+            "Entity not found: %s; continuing with the remaining sources",
+            ", ".join(missing),
+        )
+    return real_records, forecast_records, data_status, data_updated
 
 
 def _is_time_value_map(value: Any) -> bool:

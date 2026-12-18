@@ -435,6 +435,7 @@ def test_config_flow_steps_are_translated(strings):
         "buy_price",
         "sell_price",
         "price_forecast",
+        "price_forecast_options",
         "pv",
         "pv_options",
         "load",
@@ -463,6 +464,7 @@ def test_price_pages_are_translated_in_both_flows(strings):
             "buy_price",
             "sell_price",
             "price_forecast",
+            "price_forecast_options",
         ):
             assert steps[step].get("title"), (block, step)
 
