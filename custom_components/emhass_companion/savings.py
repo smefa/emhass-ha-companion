@@ -724,9 +724,9 @@ def _row_prices(row: PlanRow, buy: Series, sell: Series) -> Prices | None:
     sell_price = row.unit_prod_price
     if sell_price is None:
         sell_price = sell.value_at(row.timestamp) if sell else None
-    if buy_price is None:
+    if buy_price is None or (sell_price is None and bool(sell)):
         return None
-    return Prices(buy=float(buy_price), sell=float(sell_price or 0.0))
+    return Prices(buy=float(buy_price), sell=float(sell_price if sell_price is not None else 0.0))
 
 
 def _forecast_carry(

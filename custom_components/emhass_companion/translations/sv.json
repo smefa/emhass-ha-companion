@@ -36,6 +36,18 @@
         },
         "data_description": {
           "profile": "Används bara när du väljer en integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Använd en separat integration för säljpriser.",
+            "data": {
+              "sell_profile": "Källa för säljpris"
+            },
+            "data_description": {
+              "sell_profile": "Lämna som Samma som inköp om inte dina säljpriser kommer från en separat integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -58,6 +70,32 @@
           "peak_start": "Dagen börjar kl.",
           "peak_end": "Dagen slutar kl.",
           "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Avancerade inställningar",
+            "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
+          }
+        },
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
           "attribute": "Attributnamn",
           "second_attribute": "Andra attribut",
           "time_field": "Tidsstämpelfält",
@@ -581,6 +619,18 @@
         },
         "data_description": {
           "profile": "Används bara när du väljer en integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Använd en separat integration för säljpriser.",
+            "data": {
+              "sell_profile": "Källa för säljpris"
+            },
+            "data_description": {
+              "sell_profile": "Lämna som Samma som inköp om inte dina säljpriser kommer från en separat integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -603,6 +653,32 @@
           "peak_start": "Dagen börjar kl.",
           "peak_end": "Dagen slutar kl.",
           "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Avancerade inställningar",
+            "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
+          }
+        },
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
           "attribute": "Attributnamn",
           "second_attribute": "Andra attribut",
           "time_field": "Tidsstämpelfält",

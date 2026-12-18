@@ -83,7 +83,7 @@ async def test_saving_tariff_options_does_not_raise_the_reload_conflict(
     assert "**ENTSO-E**" in result["description_placeholders"]["uninstalled_profiles"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"price_kind": "fixed"},
+        {"price_kind": "fixed", "advanced": {}},
     )
 
     assert result["step_id"] == "price_options"
@@ -115,7 +115,7 @@ async def test_tariff_options_can_change_the_price_source(hass: HomeAssistant) -
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"price_kind": "fixed"},
+        {"price_kind": "fixed", "advanced": {}},
     )
     assert result["step_id"] == "price_options"
 
@@ -153,7 +153,7 @@ async def test_integration_price_goes_through_buy_sell_and_forecast_pages(
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"price_kind": "integration", "profile": "price/generic_attribute"},
+        {"price_kind": "integration", "profile": "price/generic_attribute", "advanced": {}},
     )
     assert result["step_id"] == "price_options"
     assert result["last_step"] is False
@@ -228,7 +228,7 @@ async def test_tariff_options_can_reconfigure_the_current_price_source(
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"price_kind": "fixed"},
+        {"price_kind": "fixed", "advanced": {}},
     )
 
     assert result["step_id"] == "price_options"
@@ -277,12 +277,137 @@ async def test_current_custom_nord_pool_source_shows_its_saved_sensor(
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"price_kind": "integration", CONF_PROFILE: "price/nordpool_custom"},
+        {"price_kind": "integration", CONF_PROFILE: "price/nordpool_custom", "advanced": {}},
     )
 
     assert result["step_id"] == "price_options"
     entity_key = next(key for key in result["data_schema"].schema if str(key) == "entity")
     assert entity_key.description["suggested_value"] == "sensor.nordpool_price"
+
+
+async def test_separate_sell_price_source_elcom_and_sfoe_flow(hass: HomeAssistant) -> None:
+    """Dynamic import (ElCom) + separate dynamic sell (SFOE) routes through sell_price_options."""
+    MockConfigEntry(domain="elcom_tariffs", title="ElCom").add_to_hass(hass)
+    MockConfigEntry(domain="solar_reference_price", title="SFOE").add_to_hass(hass)
+    entry = await _setup_entry(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "price_kind": "integration",
+            CONF_PROFILE: "price/elcom",
+            "advanced": {"sell_profile": "price/sfoe"},
+        },
+    )
+    assert result["step_id"] == "price_options"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.elcom_vario"}
+    )
+    assert result["step_id"] == "buy_price"
+    assert result["description_placeholders"]["integration"] == "Swiss Electricity Price (ElCom)"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"buy_mode": "passthrough", "buy_multiplier": 1.0, "buy_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "sell_price_options"
+    assert result["description_placeholders"]["profile"] == "Swiss Solar Reference Price (SFOE)"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.solar_reference_price_feedin_price_1"}
+    )
+    assert result["step_id"] == "sell_price"
+    assert result["description_placeholders"]["integration"] == "Swiss Solar Reference Price (SFOE)"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "price_forecast"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"forecast_provider": "none"}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_PRICE] == {
+        CONF_PROFILE: "price/elcom",
+        CONF_PROFILE_OPTIONS: {"entity": "sensor.elcom_vario"},
+    }
+    assert entry.options["sell_price"] == {
+        CONF_PROFILE: "price/sfoe",
+        CONF_PROFILE_OPTIONS: {"entity": "sensor.solar_reference_price_feedin_price_1"},
+    }
+
+    # Switching back to "Same as import" clears sell_price cleanly.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "price_kind": "integration",
+            CONF_PROFILE: "price/elcom",
+            "advanced": {"sell_profile": "same"},
+        },
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.elcom_vario"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"buy_mode": "passthrough", "buy_multiplier": 1.0, "buy_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "sell_price"
+    assert result["description_placeholders"]["integration"] == "Swiss Electricity Price (ElCom)"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"forecast_provider": "none"}
+    )
+    assert result["type"] == "create_entry"
+    assert "sell_price" not in entry.options
+
+
+async def test_fixed_import_with_dynamic_sell_price_skips_fixed_sell_and_buy_tariff(
+    hass: HomeAssistant,
+) -> None:
+    """Fixed import + dynamic sell hides fixed sell_price, skips buy_price and price_forecast."""
+    MockConfigEntry(domain="solar_reference_price", title="SFOE").add_to_hass(hass)
+    entry = await _setup_entry(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"price_kind": "fixed", "advanced": {"sell_profile": "price/sfoe"}},
+    )
+    assert result["step_id"] == "price_options"
+    assert result["last_step"] is False
+    assert "sell_price" not in {str(k) for k in result["data_schema"].schema}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"peak_cost": 0.3, "offpeak_cost": 0.2}
+    )
+    assert result["step_id"] == "sell_price_options"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.solar_reference_price_feedin_price_1"}
+    )
+    assert result["step_id"] == "sell_price"
+    assert result["last_step"] is True
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_PRICE][CONF_PROFILE] == "price/fixed"
+    assert entry.options["sell_price"] == {
+        CONF_PROFILE: "price/sfoe",
+        CONF_PROFILE_OPTIONS: {"entity": "sensor.solar_reference_price_feedin_price_1"},
+    }
 
 
 async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) -> None:

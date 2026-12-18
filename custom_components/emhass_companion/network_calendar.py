@@ -698,8 +698,8 @@ class NetworkCalendar:
         return None
 
     def apply_bands(
-        self, buy: Series, sell: Series, holidays: HolidayCache
-    ) -> tuple[Series, Series]:
+        self, buy: Series | None, sell: Series | None, holidays: HolidayCache
+    ) -> tuple[Series | None, Series | None]:
         """Apply the first matching band's adder/multiplier to every point.
 
         Same ``Series`` in, same ``Series`` out, exactly like ``Tariff.compose``
@@ -709,10 +709,10 @@ class NetworkCalendar:
         forgot the fallback gets silently-correct behaviour for the hours they
         did cover, not a broken run for the ones they didn't.
         """
-        if not self.bands or not buy:
+        if not self.bands or (not buy and not sell):
             return buy, sell
         return (
-            self._apply_side(buy, holidays, side="buy"),
+            self._apply_side(buy, holidays, side="buy") if buy else buy,
             self._apply_side(sell, holidays, side="sell") if sell else sell,
         )
 

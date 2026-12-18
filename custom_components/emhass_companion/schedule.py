@@ -80,6 +80,7 @@ class Scheduler:
         self.coordinator = coordinator
         self._unsubscribes: list[Callable[[], None]] = []
         self._price_horizon: datetime | None = None
+        self._sell_price_horizon: datetime | None = None
         self._last_dayahead: datetime | None = None
         # Overridable per instance so a test can shrink this to nothing rather
         # than sleeping through minutes of real backoff.
@@ -146,36 +147,43 @@ class Scheduler:
 
     @callback
     def _check_price_horizon(self) -> None:
-        """Fire a day-ahead run when the price series gains a new day.
+        """Fire a day-ahead run when either price series gains a new day.
 
-        Reads ``price_source_end`` -- how far the price *source* reached --
-        rather than ``data.buy_price.end``. The published series is trimmed to
-        the optimisation horizon, so for any source that publishes further
-        ahead than the horizon its end simply sits at the horizon and creeps
-        forward one MPC interval at a time, never the six hours this looks
-        for. That is not an exotic setup: it is every install whose horizon is
-        shorter than a day, and every 48h-publishing market even at the
-        default 24h horizon.
+        Reads ``price_source_end`` (and ``sell_price_source_end`` when an
+        independent sell source is configured) -- how far each price *source*
+        reached -- rather than the horizon-trimmed ``data.buy_price.end``.
         """
         data = self.coordinator.data
-        if not data or data.price_source_end is None:
+        if not data:
             return
 
-        horizon = data.price_source_end
-        previous, self._price_horizon = self._price_horizon, horizon
-        if previous is None:
-            # First observation only establishes the baseline; the initial
-            # day-ahead run is triggered explicitly at setup.
+        extended: list[tuple[str, datetime]] = []
+        if isinstance(data.price_source_end, datetime):
+            horizon = data.price_source_end
+            previous, self._price_horizon = self._price_horizon, horizon
+            if previous is not None and horizon - previous >= PRICE_EXTENSION_THRESHOLD:
+                extended.append(("price", horizon))
+
+        sell_extended_to: datetime | None = None
+        if isinstance(data.sell_price_source_end, datetime):
+            sell_horizon = data.sell_price_source_end
+            prev_sell = self._sell_price_horizon
+            if prev_sell is not None and sell_horizon - prev_sell >= PRICE_EXTENSION_THRESHOLD:
+                sell_extended_to = sell_horizon
+                extended.append(("sell price", sell_horizon))
+            else:
+                self._sell_price_horizon = sell_horizon
+
+        if not extended or self._recently_ran_dayahead():
             return
 
-        if horizon - previous < PRICE_EXTENSION_THRESHOLD:
-            return
-        if self._recently_ran_dayahead():
-            return
+        if sell_extended_to is not None:
+            self._sell_price_horizon = sell_extended_to
 
+        label, horizon = extended[0]
         self.hass.async_create_task(
             self._async_run_dayahead(
-                f"price horizon extended to {dt_util.as_local(horizon):%Y-%m-%d %H:%M}"
+                f"{label} horizon extended to {dt_util.as_local(horizon):%Y-%m-%d %H:%M}"
             )
         )
 
@@ -235,8 +243,13 @@ class Scheduler:
                 len(self._retry_delays) + 1,
             )
 
-        if self.coordinator.data and self.coordinator.data.buy_price:
-            self._price_horizon = self.coordinator.data.buy_price.end
+        if self.coordinator.data:
+            if self.coordinator.data.price_source_end is not None:
+                self._price_horizon = self.coordinator.data.price_source_end
+            elif self.coordinator.data.buy_price:
+                self._price_horizon = self.coordinator.data.buy_price.end
+            if self.coordinator.data.sell_price_source_end is not None:
+                self._sell_price_horizon = self.coordinator.data.sell_price_source_end
 
     async def _async_wait_until_started(self) -> None:
         """Wait for Home Assistant's own startup sequence to finish.

@@ -36,6 +36,18 @@
         },
         "data_description": {
           "profile": "Wordt alleen gebruikt als je een integratie kiest."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Geavanceerd",
+            "description": "Gebruik een aparte integratie voor verkoopprijzen.",
+            "data": {
+              "sell_profile": "Bron voor verkoopprijs"
+            },
+            "data_description": {
+              "sell_profile": "Laat op Gelijk aan inkoop staan, tenzij je verkoopprijzen van een aparte integratie komen."
+            }
+          }
         }
       },
       "price_options": {
@@ -58,6 +70,32 @@
           "peak_start": "Dag begint om",
           "peak_end": "Dag eindigt om",
           "sell_price": "Verkoopprijs",
+          "attribute": "Attribuutnaam",
+          "second_attribute": "Tweede attribuut",
+          "time_field": "Tijdstempelveld",
+          "value_field": "Prijsveld",
+          "scale": "Schaalfactor",
+          "home": "Woningnaam"
+        },
+        "data_description": {
+          "area": "De biedzone die wordt uitgelezen, bijvoorbeeld SE3 of NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Geavanceerde instellingen",
+            "description": "Details over het inlezen en vaste optienamen. De standaardwaarden passen bij de meeste opstellingen."
+          }
+        },
+        "data": {
+          "config_entry": "Integratie-item",
+          "area": "Prijsgebied",
+          "channel_type": "Kanaal",
+          "price_field": "Prijsveld",
+          "entity": "Prijssensor",
           "attribute": "Attribuutnaam",
           "second_attribute": "Tweede attribuut",
           "time_field": "Tijdstempelveld",
@@ -751,6 +789,18 @@
         },
         "data_description": {
           "profile": "Wordt alleen gebruikt als je een integratie kiest."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Geavanceerd",
+            "description": "Gebruik een aparte integratie voor verkoopprijzen.",
+            "data": {
+              "sell_profile": "Bron voor verkoopprijs"
+            },
+            "data_description": {
+              "sell_profile": "Laat op Gelijk aan inkoop staan, tenzij je verkoopprijzen van een aparte integratie komen."
+            }
+          }
         }
       },
       "price_options": {
@@ -773,6 +823,32 @@
           "peak_start": "Dag begint om",
           "peak_end": "Dag eindigt om",
           "sell_price": "Verkoopprijs",
+          "attribute": "Attribuutnaam",
+          "second_attribute": "Tweede attribuut",
+          "time_field": "Tijdstempelveld",
+          "value_field": "Prijsveld",
+          "scale": "Schaalfactor",
+          "home": "Woningnaam"
+        },
+        "data_description": {
+          "area": "De biedzone die wordt uitgelezen, bijvoorbeeld SE3 of NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Geavanceerde instellingen",
+            "description": "Details over het inlezen en vaste optienamen. De standaardwaarden passen bij de meeste opstellingen."
+          }
+        },
+        "data": {
+          "config_entry": "Integratie-item",
+          "area": "Prijsgebied",
+          "channel_type": "Kanaal",
+          "price_field": "Prijsveld",
+          "entity": "Prijssensor",
           "attribute": "Attribuutnaam",
           "second_attribute": "Tweede attribuut",
           "time_field": "Tijdstempelveld",

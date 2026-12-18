@@ -457,6 +457,25 @@ async def test_elcom_profile_resolves(hass: HomeAssistant) -> None:
     assert series.values[-1] == pytest.approx(0.25 + 0.001 * 95)
 
 
+async def test_sfoe_profile_resolves_with_negative_prices_and_empty_tomorrow(
+    hass: HomeAssistant,
+) -> None:
+    data = _fixture("sfoe.json")
+    hass.states.async_set("sensor.solar_reference_price_feedin_price_1", "0.19886", data)
+
+    series = await async_resolve_series(
+        hass,
+        _builtin("price/sfoe"),
+        {"entity": "sensor.solar_reference_price_feedin_price_1"},
+    )
+
+    assert len(series) == 5
+    assert series.values[0] == pytest.approx(0.19886)
+    assert series.values[2] == pytest.approx(-0.0154)
+    assert series.values[3] == pytest.approx(-0.0215)
+    assert series.values[-1] == pytest.approx(0.24105)
+
+
 async def test_tibber_profile_digs_the_named_home(hass: HomeAssistant) -> None:
     data = _fixture("tibber.json")
 

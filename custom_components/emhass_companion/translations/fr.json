@@ -36,6 +36,18 @@
         },
         "data_description": {
           "profile": "Utilisé uniquement si vous choisissez une intégration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancé",
+            "description": "Utiliser une intégration distincte pour les prix de vente.",
+            "data": {
+              "sell_profile": "Source du prix de vente"
+            },
+            "data_description": {
+              "sell_profile": "Laissez sur Identique à l'importation, sauf si vos prix de vente proviennent d'une intégration distincte."
+            }
+          }
         }
       },
       "price_options": {
@@ -58,6 +70,32 @@
           "peak_start": "Début du jour",
           "peak_end": "Fin du jour",
           "sell_price": "Prix de vente",
+          "attribute": "Nom de l'attribut",
+          "second_attribute": "Second attribut",
+          "time_field": "Champ d'horodatage",
+          "value_field": "Champ du prix",
+          "scale": "Facteur d'échelle",
+          "home": "Nom du domicile"
+        },
+        "data_description": {
+          "area": "La zone d'enchères à lire, par exemple SE3 ou NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Paramètres avancés",
+            "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations."
+          }
+        },
+        "data": {
+          "config_entry": "Entrée d'intégration",
+          "area": "Zone de prix",
+          "channel_type": "Canal",
+          "price_field": "Champ du prix",
+          "entity": "Capteur de prix",
           "attribute": "Nom de l'attribut",
           "second_attribute": "Second attribut",
           "time_field": "Champ d'horodatage",
@@ -751,6 +789,18 @@
         },
         "data_description": {
           "profile": "Utilisé uniquement si vous choisissez une intégration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancé",
+            "description": "Utiliser une intégration distincte pour les prix de vente.",
+            "data": {
+              "sell_profile": "Source du prix de vente"
+            },
+            "data_description": {
+              "sell_profile": "Laissez sur Identique à l'importation, sauf si vos prix de vente proviennent d'une intégration distincte."
+            }
+          }
         }
       },
       "price_options": {
@@ -773,6 +823,32 @@
           "peak_start": "Début du jour",
           "peak_end": "Fin du jour",
           "sell_price": "Prix de vente",
+          "attribute": "Nom de l'attribut",
+          "second_attribute": "Second attribut",
+          "time_field": "Champ d'horodatage",
+          "value_field": "Champ du prix",
+          "scale": "Facteur d'échelle",
+          "home": "Nom du domicile"
+        },
+        "data_description": {
+          "area": "La zone d'enchères à lire, par exemple SE3 ou NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Paramètres avancés",
+            "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations."
+          }
+        },
+        "data": {
+          "config_entry": "Entrée d'intégration",
+          "area": "Zone de prix",
+          "channel_type": "Canal",
+          "price_field": "Champ du prix",
+          "entity": "Capteur de prix",
           "attribute": "Nom de l'attribut",
           "second_attribute": "Second attribut",
           "time_field": "Champ d'horodatage",
