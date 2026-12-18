@@ -315,7 +315,11 @@ def resolve_load_window(
             # starts out here becomes binding on its own as later runs advance
             # the horizon towards it.
             end_index = 0
-        elif not opens_beyond_horizon and end_is_deadline and end_index - start_index < operating_steps:
+        elif (
+            not opens_beyond_horizon
+            and end_is_deadline
+            and end_index - start_index < operating_steps
+        ):
             # The deadline can no longer be met -- either it has passed, or the
             # run no longer fits in what is left of it, which is the ordinary
             # outcome of an anchored deadline as the clock advances towards it.
@@ -337,7 +341,11 @@ def resolve_load_window(
                 if closes_index is not None and closes_index <= 0:
                     closed = True
                     end_index = 0
-                elif closes_index is not None and closes_index < horizon_steps and soonest > closes_index:
+                elif (
+                    closes_index is not None
+                    and closes_index < horizon_steps
+                    and soonest > closes_index
+                ):
                     # A strict window closes before the run can finish: never
                     # stretch past latest_end; fall through to too_narrow so
                     # the caller skips this occurrence cleanly.
