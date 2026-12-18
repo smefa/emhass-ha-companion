@@ -104,6 +104,13 @@ timed request is judged more important than a standing preference — a
 request that silently does nothing for hours is worse than one that breaks
 a preference audibly.
 
+If the time window is a hard limit instead (for example, a dishwasher that
+must never run overnight), enable **Never run outside the time window** in
+the load's reconfigure dialog (or under **Advanced settings** when adding
+it). Requests made inside the window still honour **Run within**, while a
+request whose deadline falls before the window opens waits for the window
+to open and starts as early as feasible from there.
+
 Progress toward a deadline is tracked per request, not reset at midnight —
 so a dishwasher loaded at 23:00 keeps its progress and its deadline across
 the day boundary instead of being told it needs to start over.

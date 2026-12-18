@@ -783,6 +783,7 @@ class DeferrableLoad:
     minimum_power_w: float = 0.0
     earliest_start: time | None = None
     latest_end: time | None = None
+    strict_time_window: bool = False
     deadline_at: datetime | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None

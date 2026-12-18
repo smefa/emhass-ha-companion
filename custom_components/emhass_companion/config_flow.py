@@ -143,6 +143,7 @@ from .const import (
     CONF_PV_ENERGY_ENTITY,
     CONF_PV_ENTITY,
     CONF_RECURRENCE,
+    CONF_SELL_PRICE,
     CONF_SEMI_CONTINUOUS,
     CONF_SENSE,
     CONF_SETBACK_TEMPERATURE,
@@ -156,6 +157,7 @@ from .const import (
     CONF_SPECIFIC_HEATING_DEMAND,
     CONF_STANDBY_LOSS,
     CONF_STARTUP_PENALTY,
+    CONF_STRICT_TIME_WINDOW,
     CONF_SUPPLY_TEMPERATURE,
     CONF_SURPLUS_HEADROOM,
     CONF_SURPLUS_PRIORITY,
@@ -765,6 +767,8 @@ PRICE_KIND_FIELD: Final = "price_kind"
 PRICE_KIND_FIXED: Final = "fixed"
 PRICE_KIND_INTEGRATION: Final = "integration"
 PRICE_FIXED_PROFILE: Final = "price/fixed"
+SELL_PROFILE_FIELD: Final = "sell_profile"
+SELL_PROFILE_SAME: Final = "same"
 PRICE_INTEGRATION_ORDER: Final = (
     "price/tibber",
     "price/nordpool_core",
@@ -773,6 +777,7 @@ PRICE_INTEGRATION_ORDER: Final = (
     "price/amberelectric",
     "price/amber_express",
     "price/elcom",
+    "price/sfoe",
     "price/generic_attribute",
 )
 """The order the integrations are listed in; the fixed price is its own choice."""
@@ -941,6 +946,8 @@ class _PriceFlowMixin:
     def _init_price_draft(self) -> None:
         self._price_key: str = ""
         self._price_profile_options: dict[str, Any] = {}
+        self._sell_price_key: str = ""
+        self._sell_price_profile_options: dict[str, Any] = {}
         self._price_tariff: dict[str, Any] = {}
         self._price_forecast: dict[str, Any] = {}
 
@@ -965,32 +972,40 @@ class _PriceFlowMixin:
             [profile for profile in choices if profile.key != PRICE_FIXED_PROFILE],
             PRICE_INTEGRATION_ORDER,
         )
+        integration_keys = {profile.key for profile in integrations}
         has_fixed = len(integrations) != len(choices)
 
-        current_key = (self._price_current().get(CONF_PRICE) or {}).get(CONF_PROFILE)
+        current = self._price_current()
+        current_key = (current.get(CONF_PRICE) or {}).get(CONF_PROFILE)
+        current_sell_key = (current.get(CONF_SELL_PRICE) or {}).get(CONF_PROFILE)
         suggested_kind = None
         suggested_key = None
         if current_key == PRICE_FIXED_PROFILE:
             suggested_kind = PRICE_KIND_FIXED
-        elif current_key in {profile.key for profile in integrations}:
+        elif current_key in integration_keys:
             suggested_kind, suggested_key = PRICE_KIND_INTEGRATION, current_key
+        suggested_sell_key = (
+            current_sell_key if current_sell_key in integration_keys else SELL_PROFILE_SAME
+        )
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            suggested_kind = user_input.get(PRICE_KIND_FIELD)
-            suggested_key = user_input.get(CONF_PROFILE)
+            flat = _flatten_sections(user_input)
+            suggested_kind = flat.get(PRICE_KIND_FIELD)
+            suggested_key = flat.get(CONF_PROFILE)
+            raw_sell = flat.get(SELL_PROFILE_FIELD)
+            sell_key = raw_sell if raw_sell in integration_keys else ""
+            suggested_sell_key = sell_key or SELL_PROFILE_SAME
             if suggested_kind == PRICE_KIND_FIXED and has_fixed:
-                return await self._async_price_source_chosen(PRICE_FIXED_PROFILE)
-            if suggested_kind == PRICE_KIND_INTEGRATION and suggested_key in {
-                profile.key for profile in integrations
-            }:
-                return await self._async_price_source_chosen(suggested_key)
+                return await self._async_price_source_chosen(PRICE_FIXED_PROFILE, sell_key)
+            if suggested_kind == PRICE_KIND_INTEGRATION and suggested_key in integration_keys:
+                return await self._async_price_source_chosen(suggested_key, sell_key)
             errors["base"] = "price_profile_required"
 
         kinds = ([PRICE_KIND_FIXED] if has_fixed else []) + (
             [PRICE_KIND_INTEGRATION] if integrations else []
         )
-        schema: dict[Any, Any] = {
+        basic: dict[Any, Any] = {
             vol.Required(
                 PRICE_KIND_FIELD,
                 description={"suggested_value": suggested_kind},
@@ -1002,20 +1017,39 @@ class _PriceFlowMixin:
                 )
             )
         }
+        advanced: dict[Any, Any] = {}
         if integrations:
-            schema[vol.Optional(CONF_PROFILE, description={"suggested_value": suggested_key})] = (
+            integration_options = [
+                selector.SelectOptionDict(value=profile.key, label=_profile_label(profile))
+                for profile in integrations
+            ]
+            basic[vol.Optional(CONF_PROFILE, description={"suggested_value": suggested_key})] = (
                 selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         mode=selector.SelectSelectorMode.DROPDOWN,
-                        options=[
-                            selector.SelectOptionDict(
-                                value=profile.key, label=_profile_label(profile)
-                            )
-                            for profile in integrations
-                        ],
+                        options=integration_options,
                     )
                 )
             )
+            advanced[
+                vol.Optional(
+                    SELL_PROFILE_FIELD,
+                    default=SELL_PROFILE_SAME,
+                    description={"suggested_value": suggested_sell_key},
+                )
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    options=[
+                        selector.SelectOptionDict(
+                            value=SELL_PROFILE_SAME,
+                            label="Same as import",
+                        ),
+                        *integration_options,
+                    ],
+                )
+            )
+        schema = _with_advanced(basic, advanced, collapsed=suggested_sell_key == SELL_PROFILE_SAME)
         uninstalled = _rank_profiles(
             unavailable_profiles(self.hass, profiles, PROFILE_KIND_PRICE),
             PRICE_INTEGRATION_ORDER,
@@ -1036,10 +1070,16 @@ class _PriceFlowMixin:
             },
         )
 
-    async def _async_price_source_chosen(self, key: str) -> ConfigFlowResult:
+    async def _async_price_source_chosen(self, key: str, sell_key: str) -> ConfigFlowResult:
         if key != self._price_key:
-            self._init_price_draft()
             self._price_key = key
+            self._price_profile_options = {}
+            self._price_tariff.pop("buy", None)
+            self._price_forecast = {}
+        if sell_key != self._sell_price_key:
+            self._sell_price_key = sell_key
+            self._sell_price_profile_options = {}
+            self._price_tariff.pop("sell", None)
         return await self.async_step_price_options()
 
     async def async_step_price_options(
@@ -1047,12 +1087,18 @@ class _PriceFlowMixin:
     ) -> ConfigFlowResult:
         profile = self._price_profile_map()[self._price_key]
         fixed = self._price_key == PRICE_FIXED_PROFILE
+        has_sell_profile = bool(self._sell_price_key)
 
         if user_input is not None or not profile.options:
             self._price_profile_options = (
                 _flatten_sections(user_input) if user_input is not None else {}
             )
             if fixed:
+                if has_sell_profile:
+                    self._price_profile_options.setdefault("sell_price", 0)
+                    self._price_tariff["buy"] = dict(IDENTITY_TARIFF["buy"])
+                    self._price_forecast = {}
+                    return await self.async_step_sell_price_options()
                 self._price_tariff = {side: dict(rule) for side, rule in IDENTITY_TARIFF.items()}
                 self._price_forecast = {}
                 return await self._async_price_finish()
@@ -1064,11 +1110,12 @@ class _PriceFlowMixin:
             if stored_price.get(CONF_PROFILE) == self._price_key
             else {}
         )
+        skip = {"sell_price"} if fixed and has_sell_profile else frozenset()
         return self.async_show_form(
-            last_step=fixed and self._PRICE_FLOW_ENDS,
+            last_step=fixed and not has_sell_profile and self._PRICE_FLOW_ENDS,
             step_id="price_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass)),
+                vol.Schema(profile.selector_schema(hass=self.hass, skip=skip)),
                 _nest_suggested(stored_profile_options, profile.advanced_keys),
             ),
             description_placeholders={
@@ -1076,6 +1123,38 @@ class _PriceFlowMixin:
                 "notes": _profile_notes(profile),
                 "heading": "Your fixed price" if fixed else f"Connect to {profile.name}",
                 "lead": "**What do you pay per kWh?**\n\n" if fixed else "",
+            },
+        )
+
+    async def async_step_sell_price_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        profile = self._price_profile_map()[self._sell_price_key]
+
+        if user_input is not None or not profile.options:
+            self._sell_price_profile_options = (
+                _flatten_sections(user_input) if user_input is not None else {}
+            )
+            return await self.async_step_sell_price()
+
+        stored_sell = self._price_current().get(CONF_SELL_PRICE) or {}
+        stored_profile_options = (
+            stored_sell.get(CONF_PROFILE_OPTIONS) or {}
+            if stored_sell.get(CONF_PROFILE) == self._sell_price_key
+            else {}
+        )
+        return self.async_show_form(
+            last_step=False,
+            step_id="sell_price_options",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(profile.selector_schema(hass=self.hass)),
+                _nest_suggested(stored_profile_options, profile.advanced_keys),
+            ),
+            description_placeholders={
+                "profile": profile.name,
+                "notes": _profile_notes(profile),
+                "heading": f"Connect to {profile.name}",
+                "lead": "",
             },
         )
 
@@ -1104,20 +1183,30 @@ class _PriceFlowMixin:
             if not errors:
                 self._price_tariff.update(_collect_tariff(flat, (side,)))
                 if side == "buy":
+                    if self._sell_price_key:
+                        return await self.async_step_sell_price_options()
                     return await self.async_step_sell_price()
+                if self._price_key == PRICE_FIXED_PROFILE:
+                    return await self._async_price_finish()
                 return await self.async_step_price_forecast()
             defaults = {
                 key: flat[f"{side}_{key}"]
                 for key in (CONF_MODE, CONF_MULTIPLIER, CONF_ADDER, CONF_TEMPLATE)
                 if f"{side}_{key}" in flat
             }
+        integration_key = (
+            self._sell_price_key if side == "sell" and self._sell_price_key else self._price_key
+        )
+        ends_here = (
+            side == "sell" and self._price_key == PRICE_FIXED_PROFILE and self._PRICE_FLOW_ENDS
+        )
         return self.async_show_form(
-            last_step=False,
+            last_step=ends_here,
             step_id=f"{side}_price",
             data_schema=vol.Schema(tariff_side_schema(side, defaults, advanced_open=bool(errors))),
             errors=errors,
             description_placeholders={
-                "integration": self._price_profile_map()[self._price_key].name,
+                "integration": self._price_profile_map()[integration_key].name,
                 "docs_url": SETUP_DOCS_URL,
             },
         )
@@ -1291,6 +1380,13 @@ class EmhassCompanionConfigFlow(_PriceFlowMixin, ConfigFlow, domain=DOMAIN):
             CONF_PROFILE: self._price_key,
             CONF_PROFILE_OPTIONS: self._price_profile_options,
         }
+        if self._sell_price_key:
+            self._options[CONF_SELL_PRICE] = {
+                CONF_PROFILE: self._sell_price_key,
+                CONF_PROFILE_OPTIONS: self._sell_price_profile_options,
+            }
+        else:
+            self._options.pop(CONF_SELL_PRICE, None)
         self._options["tariff"] = self._price_tariff
         self._options[CONF_PRICE_FORECAST] = self._price_forecast
         return await self.async_step_pv()
@@ -1538,6 +1634,10 @@ class EmhassCompanionConfigFlow(_PriceFlowMixin, ConfigFlow, domain=DOMAIN):
         detected = await _async_detect_time_step(
             self.hass, self._profiles, self._options.get(CONF_PRICE) or {}
         )
+        if detected is None and self._options.get(CONF_SELL_PRICE):
+            detected = await _async_detect_time_step(
+                self.hass, self._profiles, self._options.get(CONF_SELL_PRICE) or {}
+            )
         defaults = {CONF_TIME_STEP: detected} if detected else {}
         return self.async_show_form(
             last_step=not bool(async_taken_standard_ids(self.hass)),
@@ -1763,6 +1863,7 @@ DEFERRABLE_ADVANCED_KEYS: Final = frozenset(
         CONF_MAX_STARTUPS,
         CONF_MINIMUM_ON_TIME,
         CONF_MINIMUM_OFF_TIME,
+        CONF_STRICT_TIME_WINDOW,
         CONF_ENERGY_NEEDED,
         CONF_SURPLUS_HEADROOM,
         CONF_SURPLUS_PRIORITY,
@@ -1974,6 +2075,13 @@ def deferrable_schema(
             ),
         }
     )
+    if not initial or recurrence != RECURRENCE_SURPLUS:
+        schema[
+            vol.Optional(
+                CONF_STRICT_TIME_WINDOW,
+                default=defaults.get(CONF_STRICT_TIME_WINDOW, False),
+            )
+        ] = selector.BooleanSelector()
     return _split_advanced(schema, DEFERRABLE_ADVANCED_KEYS) if initial else schema
 
 
@@ -5234,6 +5342,13 @@ class EmhassCompanionOptionsFlow(
             CONF_PROFILE: self._price_key,
             CONF_PROFILE_OPTIONS: self._price_profile_options,
         }
+        if self._sell_price_key:
+            options[CONF_SELL_PRICE] = {
+                CONF_PROFILE: self._sell_price_key,
+                CONF_PROFILE_OPTIONS: self._sell_price_profile_options,
+            }
+        else:
+            options.pop(CONF_SELL_PRICE, None)
         options["tariff"] = self._price_tariff
         options[CONF_PRICE_FORECAST] = self._price_forecast
         return self.async_create_entry(data=options)

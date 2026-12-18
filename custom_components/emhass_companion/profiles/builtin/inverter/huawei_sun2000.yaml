@@ -58,8 +58,9 @@ notes: >-
   "Charge from grid" switch below blank, this profile never touches it and a
   forced charge will only ever use PV surplus — EMHASS will plan a cheap-hours
   grid charge that silently does not happen. Fill it in to have forced charges
-  assert it. It is left on afterwards, since it is your setting, not this
-  integration's; the inverter's own "Grid charge cutoff SOC" still bounds it.
+  turn it on; every other mode and handing control back turn it off again, so
+  the battery never charges from the grid outside a planned charge. The
+  inverter's own "Grid charge cutoff SOC" still bounds it.
 
   **There is no true idle.** The hardware has no hold-the-battery state, so
   this profile deliberately defines no `idle` action and the executor falls
@@ -109,7 +110,7 @@ options:
 
   grid_charge_switch:
     name: Charge from grid switch
-    description: Optional. When set, a forced charge turns it on first so cheap-hours grid charging actually happens. Left blank, this profile never touches it and forced charges use PV surplus only.
+    description: Optional. When set, a forced charge turns it on first so cheap-hours grid charging actually happens, and every other mode, including restore, turns it off. Left blank, this profile never touches it and forced charges use PV surplus only.
     required: false
     suggest:
       - switch.storage_charge_from_grid_function
@@ -136,7 +137,9 @@ limits:
 actions:
   force_charge:
     # Assert the grid-charge permission first, so the charge that follows can
-    # actually draw from the grid. Skipped entirely when left unset.
+    # actually draw from the grid. force_discharge and self_consume (which
+    # also stands in for idle and restore) turn it off again. Every step on
+    # this switch is skipped when the option is left unset.
     - service: switch.turn_on
       target: { entity_id: "{{ options.grid_charge_switch }}" }
     - service: huawei_solar.forcible_charge
@@ -151,6 +154,8 @@ actions:
       data:
         power: "{{ power }}"
         duration: "{{ duration_min }}"
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
 
   # No `idle`: the hardware has no hold state. The executor falls back to
   # self_consume and says so, rather than this profile inventing one out of a
@@ -163,6 +168,8 @@ actions:
     # rewritten to Maximise Self Consumption.
     - service: huawei_solar.stop_forcible_charge
       target: { device_id: "{{ options.battery_device }}" }
+    - service: switch.turn_off
+      target: { entity_id: "{{ options.grid_charge_switch }}" }
 
   curtail:
     - service: huawei_solar.set_maximum_feed_grid_power

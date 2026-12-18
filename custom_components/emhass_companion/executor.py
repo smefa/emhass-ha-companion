@@ -403,6 +403,7 @@ class Executor:
                     ceiling_w=ceiling_w,
                     soc=self.coordinator.soc_percent,
                     soc_target=self.coordinator.config.battery.soc_target * 100,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
                 )
             except ProfileError as err:
                 decision.error = str(err)
@@ -420,6 +421,7 @@ class Executor:
                         curtail_w=round(decision.curtail_w),
                         soc=self.coordinator.soc_percent,
                         soc_target=self.coordinator.config.battery.soc_target * 100,
+                        no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
                     )
                 except ProfileError as err:
                     decision.error = f"{decision.error}; {err}" if decision.error else str(err)
@@ -561,6 +563,7 @@ class Executor:
                 curtail_w=0,
                 soc=self.coordinator.soc_percent,
                 soc_target=self.coordinator.config.battery.soc_target * 100,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
             )
             if steps_are_noop(steps):
                 # Unset target: nothing was undone, and asking again every
@@ -607,6 +610,7 @@ class Executor:
                 power_w=0,
                 soc=self.coordinator.soc_percent,
                 soc_target=self.coordinator.config.battery.soc_target * 100,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
             )
             if steps_are_noop(steps):
                 (_LOGGER.debug if profile.control.get("restore_may_be_empty") else _LOGGER.warning)(
@@ -1126,6 +1130,7 @@ class Executor:
             power_w=round(decision.power_w),
             soc=self.coordinator.soc_percent,
             soc_target=self.coordinator.config.battery.soc_target * 100,
+            no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
         )
         await async_execute_steps(self.hass, steps)
         self._prepared = True
@@ -1475,6 +1480,7 @@ class Executor:
                     ceiling_w=ceiling_w,
                     soc=target.soc,
                     soc_target=target.soc_target,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
                 )
             except ProfileError as err:
                 command.error = str(err)
@@ -1691,6 +1697,7 @@ class Executor:
                         power_w=round(command.power_w),
                         soc=item.target.soc,
                         soc_target=item.target.soc_target,
+                        no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
                     )
                     await async_execute_steps(self.hass, prepare)
                     self._fleet_prepared.add(axis)
@@ -1777,6 +1784,7 @@ class Executor:
                     power_w=0,
                     soc=owned.target.soc,
                     soc_target=owned.target.soc_target,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
                 )
                 if steps_are_noop(steps):
                     (
@@ -1845,6 +1853,7 @@ class Executor:
                 ceiling_w=ceiling_w,
                 soc=target.soc,
                 soc_target=target.soc_target,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
             )
         except ProfileError:
             # Not our call: the real render reports it, as an error.

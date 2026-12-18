@@ -187,7 +187,7 @@ Leave **I have a battery** off and everything else on this step is ignored —
 the optimiser plans around PV, load and price alone.
 
 The main view has capacity, charge and discharge power, the charge levels, the
-SOC and power sensors, and *Block export to grid*. Everything else on this page
+SOC and power sensors, and *Block battery export to grid*. Everything else on this page
 is under *Advanced settings*: the charge taper, the two battery efficiencies,
 cycle and comfort costs, stress cost, target charge level, End SOC, *Block
 charging from grid*, the self-consumption threshold and the dynamic limits.

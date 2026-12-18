@@ -1,0 +1,34 @@
+name: Swiss Solar Reference Price (SFOE)
+kind: price
+version: 1
+description: Swiss quarter-hourly PV feed-in spot prices from the SFOE integration.
+notes: >-
+  Uses the CHF/kWh feed-in series directly, including negative prices and any
+  guarantee-of-origin surcharge configured in SFOE. The retrospective quarterly
+  minimum-remuneration supplement is not included. Select "Yes, I get that
+  price" when configuring sell prices.
+
+detect:
+  integration: solar_reference_price
+
+options:
+  entity:
+    name: SFOE feed-in price sensor
+    description: The sensor exposing raw_today and raw_tomorrow.
+    selector:
+      entity:
+        integration: solar_reference_price
+        domain: sensor
+
+source:
+  type: attributes
+  entity: "{{ options.entity }}"
+  attributes:
+    - raw_today
+    - raw_tomorrow
+
+series:
+  time: start
+  value: value
+
+unit: currency_per_kwh
