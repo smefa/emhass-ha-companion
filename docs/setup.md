@@ -415,12 +415,27 @@ fill them with a two-week hourly forecast for your bidding zone instead.
 Configure it on the last page of **Buy and sell prices** (also in the options
 flow):
 
-- **Forecast source** — *None* (the default) or *eupowerprices.com*.
-- **API key** — your key. Stored in the config entry.
-- **Area** — your bidding zone as the source names it, for example
-  `SE3` or `DE`.
+1. Choose **Forecast source**:
+   - *None* (the default) — skip price forecasting.
+   - *eupowerprices.com (Europe)* — requires an **API key** and bidding-zone
+     **Area** (for example `SE3` or `DE`).
+   - *Energy Price Forecast EU (integration)* — available when the
+     [Energy Price Forecast EU](https://github.com/BackupBaTTerY/energypriceforecast-home-assistant)
+     HACS integration (`energypriceforecast`) is installed. Pick its
+     `*_price_forecast_series` sensor when filling a raw spot source (like
+     Nord Pool), or `*_current_retail_price` only when matching a retail price
+     source.
+2. On the next page, enter the provider's settings.
 
-All three must be set; leaving any blank turns the forecast off.
+Energy Price Forecast EU can also be chosen directly as your **primary price
+source** if your bidding zone receives published exchange prices or you have
+linked an *Own price source* (Nord Pool or ENTSO-e) inside Energy Price
+Forecast EU. When used as the primary price source, forecast hours beyond the
+published day-ahead prices are included automatically and the separate
+**Look further ahead** step is skipped. If your bidding zone is forecast-only
+and has no *Own price source* linked, Companion lists Energy Price Forecast EU
+as unavailable as a primary price source and directs you to use it on the
+optional price-forecast step instead.
 
 How the fill works:
 

@@ -40,7 +40,7 @@ from typing import Any, Final
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
-from .models import Point, Series
+from .models import Point, Series, SeriesError, parse_utc
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,6 +129,7 @@ class ForecastProvider:
 
 
 PROVIDER_EUPOWERPRICES: Final = "eupowerprices"
+PROVIDER_ENERGYPRICEFORECAST: Final = "energypriceforecast"
 PROVIDER_NONE: Final = "none"
 
 PROVIDERS: Final[dict[str, ForecastProvider]] = {
@@ -140,6 +141,57 @@ PROVIDERS: Final[dict[str, ForecastProvider]] = {
         parse=parse_eupowerprices,
     ),
 }
+
+ALL_PROVIDERS: Final[tuple[str, ...]] = (*PROVIDERS, PROVIDER_ENERGYPRICEFORECAST)
+
+
+def parse_energypriceforecast(state: Any, now: datetime) -> Series:
+    """Read an Energy Price Forecast EU sensor state into a Series.
+
+    Combines ``raw_forecast`` with ``raw_today`` and ``raw_tomorrow`` (real
+    prices win on any timestamp overlap) so calibration has full overlap with
+    the user's primary price source.
+    """
+    if state is None or getattr(state, "state", None) in ("unavailable", "unknown"):
+        raise PriceForecastError("price forecast sensor is unavailable")
+    attributes = getattr(state, "attributes", None) or {}
+    raw_updated = attributes.get("data_updated")
+    if raw_updated:
+        try:
+            updated = parse_utc(raw_updated)
+        except (SeriesError, ValueError, TypeError) as err:
+            raise PriceForecastError(f"unreadable data_updated timestamp: {err}") from err
+        if now.astimezone(UTC) - updated > STALE_LIMIT:
+            raise PriceForecastError("price forecast sensor data is stale")
+    elif attributes.get("data_status") == "stale":
+        raise PriceForecastError("price forecast sensor data is stale")
+
+    points: list[Point] = []
+    # Forecast first, then published today/tomorrow so real prices win on overlap.
+    for attr in ("raw_forecast", "raw_today", "raw_tomorrow"):
+        rows = attributes.get(attr)
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            raise PriceForecastError(f"attribute '{attr}' is not a list")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise PriceForecastError(f"unreadable forecast row in '{attr}'")
+            try:
+                raw_value = row.get("value")
+                if raw_value is None:
+                    continue
+                when = parse_utc(row["start"])
+                price = float(raw_value)
+                if not math.isfinite(price):
+                    raise ValueError(f"non-finite price {raw_value!r}")
+                points.append(Point(when, price))
+            except (KeyError, TypeError, ValueError, SeriesError) as err:
+                raise PriceForecastError(f"unreadable forecast row: {err}") from err
+
+    if not points:
+        raise PriceForecastError("forecast is empty")
+    return Series(points)
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,10 +280,8 @@ def fill_with_forecast(
     # The hand-over gap is judged by the real source's own cadence: a missing
     # first forecast hour after quarter-hour prices is only 75 minutes.
     join_limit = (spot.step() or step) * 2
-    if extra[0].time - spot.end > join_limit or any(
-        later.time - earlier.time > step * 1.5
-        for earlier, later in itertools.pairwise(forecast)
-        if later.time > spot.start and earlier.time < extra[-1].time
+    if extra[0].time - spot.end > join_limit or _forecast_has_gaps(
+        forecast, spot.start, extra[-1].time, step
     ):
         raise PriceForecastError("forecast has missing hours before the horizon")
     adjusted = Series(extra)
@@ -265,6 +315,46 @@ def fill_with_forecast(
         forecast_from=extra[0].time,
         calibration=calibration,
     )
+
+
+def _forecast_has_gaps(
+    forecast: Series, window_start: datetime, window_end: datetime, step: timedelta
+) -> bool:
+    """Whether ``forecast`` has missing slots in ``(window_start, window_end]``.
+
+    Allows a one-way transition from a sub-hourly cadence (e.g. 15-min day-ahead
+    prices) to hourly forecast slots on hour boundaries, while still rejecting
+    deleted sub-hourly slots that revert back to the sub-hourly cadence.
+    """
+    hour = timedelta(hours=1)
+    switched_to_hourly = False
+    for earlier, later in itertools.pairwise(forecast):
+        if later.time <= window_start:
+            continue
+        if earlier.time >= window_end:
+            # If we just transitioned to hourly on the final checked interval,
+            # peek at the immediately following interval so a 3-slot hole right
+            # at the horizon cannot disguise itself as a cadence switch.
+            if switched_to_hourly and later.time - earlier.time != hour:
+                return True
+            break
+        gap = later.time - earlier.time
+        if switched_to_hourly:
+            if gap != hour:
+                return True
+            continue
+        if gap <= step * 1.5:
+            continue
+        if (
+            step < hour
+            and gap == hour
+            and earlier.time.minute == 0
+            and later.time.minute == 0
+        ):
+            switched_to_hourly = True
+            continue
+        return True
+    return False
 
 
 def _plausible_factor(factor: float | None, mean_real: float, mean_fore: float) -> bool:
@@ -359,22 +449,52 @@ def _correlation(pairs: list[tuple[float, float]]) -> float:
 
 @dataclass(frozen=True, slots=True)
 class PriceForecastConfig:
-    """The chosen provider and the user's key and bidding zone with it."""
+    """The chosen provider and its connection settings."""
 
     provider: str
-    api_key: str
-    area: str
+    api_key: str = ""
+    area: str = ""
+    entity_id: str = ""
+
+    @property
+    def calibration_source(self) -> str:
+        """Stable identifier for calibration history (drops history if changed)."""
+        if self.provider == PROVIDER_ENERGYPRICEFORECAST:
+            return f"{self.provider}:{self.entity_id}"
+        return f"{self.provider}:{self.area}"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> PriceForecastConfig | None:
-        """None unless both fields are set -- blank means the feature is off."""
+        """None unless the chosen provider's required fields are set."""
         data = data or {}
         provider = str(data.get("provider") or PROVIDER_NONE)
+        if provider == PROVIDER_ENERGYPRICEFORECAST:
+            entity_id = str(data.get("entity_id") or "").strip()
+            if not entity_id:
+                return None
+            return cls(provider=provider, entity_id=entity_id)
         api_key = str(data.get("api_key") or "").strip()
         area = str(data.get("area") or "").strip().upper()
         if provider not in PROVIDERS or not api_key or not area:
             return None
-        return cls(provider, api_key, area)
+        return cls(provider=provider, api_key=api_key, area=area)
+
+
+class EntityPriceForecastClient:
+    """Reads a price forecast from a local Home Assistant sensor entity."""
+
+    def __init__(self, hass: Any, config: PriceForecastConfig) -> None:
+        self._hass = hass
+        self._config = config
+
+    @property
+    def config(self) -> PriceForecastConfig:
+        return self._config
+
+    async def async_get(self, now: datetime) -> Series:
+        """Read and parse the configured entity's price forecast attributes."""
+        state = self._hass.states.get(self._config.entity_id)
+        return parse_energypriceforecast(state, now)
 
 
 class PriceForecastClient:

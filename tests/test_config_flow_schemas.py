@@ -42,6 +42,7 @@ from custom_components.emhass_companion.config_flow import (
     deferrable_schema,
     grid_schema,
     inverter_schema,
+    price_forecast_options_schema,
     price_forecast_schema,
     tariff_side_schema,
     thermal_kind_schema,
@@ -1031,6 +1032,11 @@ def _every_form_schema():
     yield "buy price", tariff_side_schema("buy", {})
     yield "sell price", tariff_side_schema("sell", {})
     yield "price forecast", price_forecast_schema()
+    yield "price forecast options (eupowerprices)", price_forecast_options_schema("eupowerprices")
+    yield (
+        "price forecast options (energypriceforecast)",
+        price_forecast_options_schema("energypriceforecast"),
+    )
     yield "thermal", thermal_schema({})
     for recurrence in RECURRENCES:
         yield f"deferrable/{recurrence}", deferrable_schema({}, recurrence=recurrence)

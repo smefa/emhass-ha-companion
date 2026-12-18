@@ -167,3 +167,85 @@ async def test_calibration_pairs_accumulate_persist_and_convert_the_forecast(
     restored._price_calibration_store = coordinator._price_calibration_store
     await restored.async_load_price_calibration()
     assert len(restored.price_calibration) == 70
+
+
+async def test_coordinator_fills_spot_from_energypriceforecast_entity(hass: HomeAssistant):
+    entity_id = "sensor.house_energy_price_forecast_eu_se2_price_forecast_series"
+    raw_forecast = [
+        {"start": (NOW + hour * HOUR).isoformat(), "end": (NOW + (hour + 1) * HOUR).isoformat(), "value": 0.5 + 0.02 * (hour % 24)}
+        for hour in range(72)
+    ]
+    hass.states.async_set(
+        entity_id,
+        "0.5",
+        {
+            "data_status": "fresh",
+            "data_updated": NOW.isoformat(),
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": raw_forecast,
+        },
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            "price_forecast": {
+                "provider": "energypriceforecast",
+                "entity_id": entity_id,
+            }
+        },
+    )
+    entry.add_to_hass(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+
+    spot = Series(Point(NOW + hour * HOUR, 0.5 + 0.02 * (hour % 24)) for hour in range(18))
+    series, source_end, warning = await coordinator._fill_spot_from_forecast(
+        spot, NOW, NOW + 48 * HOUR
+    )
+    assert source_end == spot.end
+    assert series.end >= NOW + 48 * HOUR
+    assert warning is not None and "Estimated prices from" in warning
+
+
+async def test_energypriceforecast_primary_profile_resolves_real_end_and_forecast(
+    hass: HomeAssistant,
+):
+    from custom_components.emhass_companion.profiles import (
+        async_load_profiles,
+        async_resolve_series_with_meta,
+    )
+
+    loaded = await async_load_profiles(hass)
+    profile = loaded.profiles["price/energypriceforecast"]
+    entity_id = "sensor.epf_se3_price_forecast_series"
+    hass.states.async_set(
+        entity_id,
+        "0.8",
+        {
+            "data_status": "fresh",
+            "data_updated": NOW.isoformat(),
+            "raw_today": [
+                {"start": (NOW + hour * HOUR).isoformat(), "value": 0.8 + 0.01 * hour}
+                for hour in range(14)
+            ],
+            "raw_tomorrow": [],
+            "raw_forecast": [
+                # Overlapping hour should lose to raw_today.
+                {"start": (NOW + 13 * HOUR).isoformat(), "value": 9.99},
+                {"start": (NOW + 14 * HOUR).isoformat(), "value": 0.65},
+                {"start": (NOW + 15 * HOUR).isoformat(), "value": 0.70},
+            ],
+        },
+    )
+    resolved = await async_resolve_series_with_meta(hass, profile, {"entity": entity_id})
+    assert resolved.has_forecast is True
+    assert resolved.real_end == NOW + 13 * HOUR
+    assert resolved.series.end == NOW + 15 * HOUR
+    assert resolved.series.value_at(NOW + 13 * HOUR) == pytest.approx(0.93)
+    assert resolved.series.value_at(NOW + 14 * HOUR) == pytest.approx(0.65)
+    assert resolved.data_status == "fresh"
+    assert resolved.data_updated == NOW
+

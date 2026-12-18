@@ -153,14 +153,24 @@
         "title": "Verder vooruitkijken (optioneel)",
         "description": "Prijzen voor morgen worden vaak pas in de middag gepubliceerd. Dit vult de uren aan die nog niet gepubliceerd zijn, zodat de planning 48 uur vooruit kan kijken.\n\nJe kunt dit overslaan. Planningen voor vandaag en morgen werken ook zonder.",
         "data": {
-          "forecast_provider": "Voorspellingsbron",
-          "forecast_area": "Gebied",
-          "forecast_api_key": "API-sleutel"
+          "forecast_provider": "Voorspellingsbron"
         },
         "data_description": {
-          "forecast_provider": "Kies Geen om over te slaan. eupowerprices.com is alleen voor persoonlijk, niet-commercieel gebruik.",
+          "forecast_provider": "Kies Geen om over te slaan. eupowerprices.com is alleen voor persoonlijk, niet-commercieel gebruik."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Prijsvoorspelling configureren",
+        "description": "Vul de instellingen in voor de gekozen prijsvoorspellingsbron.",
+        "data": {
+          "forecast_area": "Gebied",
+          "forecast_api_key": "API-sleutel",
+          "forecast_entity": "Voorspellingssensor"
+        },
+        "data_description": {
           "forecast_area": "Bijvoorbeeld SE3, NO1 of DE.",
-          "forecast_api_key": "Nodig voor de bronnen die er een gebruiken."
+          "forecast_api_key": "Je API-sleutel van de voorspellingsprovider.",
+          "forecast_entity": "Kies de sensor price_forecast_series voor het aanvullen van een kale spotbron, of current_retail_price alleen als deze overeenkomt met een retailprijsbron."
         }
       },
       "pv": {
@@ -535,6 +545,7 @@
       "derating_not_ascending": "Rijen voor laadafbouw moeten strikt oplopende laadniveaus bevatten, elk tussen 1 en 99%, met een laadsnelheid van 1–100% van het maximum.",
       "profile_required": "Kies een bron voor de zonneprognose, of open Geavanceerde instellingen voor de andere keuzes.",
       "price_profile_required": "Kies een integratie uit de lijst, of kies een vaste prijs.",
+      "energypriceforecast_forecast_only": "Deze sensor bevat alleen voorspelde prijzen (geen gepubliceerde beursprijzen). Koppel eerst een eigen prijsbron in Energy Price Forecast EU, of gebruik deze in de optionele prijsvoorspellingsstap.",
       "template_required": "Voer je eigen formule in onder Geavanceerd, of kies iets anders.",
       "phase_entities_incomplete": "De fasebewaking heeft alle drie de fasen nodig, of alleen L1 voor een enkelfasige aansluiting.",
       "phase_margin_too_large": "De zekeringmarge moet kleiner zijn dan de zekeringwaarde.",
@@ -906,14 +917,24 @@
         "title": "Verder vooruitkijken (optioneel)",
         "description": "Prijzen voor morgen worden vaak pas in de middag gepubliceerd. Dit vult de uren aan die nog niet gepubliceerd zijn, zodat de planning 48 uur vooruit kan kijken.\n\nJe kunt dit overslaan. Planningen voor vandaag en morgen werken ook zonder.",
         "data": {
-          "forecast_provider": "Voorspellingsbron",
-          "forecast_area": "Gebied",
-          "forecast_api_key": "API-sleutel"
+          "forecast_provider": "Voorspellingsbron"
         },
         "data_description": {
-          "forecast_provider": "Kies Geen om over te slaan. eupowerprices.com is alleen voor persoonlijk, niet-commercieel gebruik.",
+          "forecast_provider": "Kies Geen om over te slaan. eupowerprices.com is alleen voor persoonlijk, niet-commercieel gebruik."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Prijsvoorspelling configureren",
+        "description": "Vul de instellingen in voor de gekozen prijsvoorspellingsbron.",
+        "data": {
+          "forecast_area": "Gebied",
+          "forecast_api_key": "API-sleutel",
+          "forecast_entity": "Voorspellingssensor"
+        },
+        "data_description": {
           "forecast_area": "Bijvoorbeeld SE3, NO1 of DE.",
-          "forecast_api_key": "Nodig voor de bronnen die er een gebruiken."
+          "forecast_api_key": "Je API-sleutel van de voorspellingsprovider.",
+          "forecast_entity": "Kies de sensor price_forecast_series voor het aanvullen van een kale spotbron, of current_retail_price alleen als deze overeenkomt met een retailprijsbron."
         }
       },
       "inverter": {
@@ -1191,6 +1212,7 @@
       "derating_not_ascending": "Rijen voor laadafbouw moeten strikt oplopende laadniveaus bevatten, elk tussen 1 en 99%, met een laadsnelheid van 1–100% van het maximum.",
       "profile_required": "Kies een bron voor de zonneprognose, of open Geavanceerde instellingen voor de andere keuzes.",
       "price_profile_required": "Kies een integratie uit de lijst, of kies een vaste prijs.",
+      "energypriceforecast_forecast_only": "Deze sensor bevat alleen voorspelde prijzen (geen gepubliceerde beursprijzen). Koppel eerst een eigen prijsbron in Energy Price Forecast EU, of gebruik deze in de optionele prijsvoorspellingsstap.",
       "template_required": "Voer je eigen formule in onder Geavanceerd, of kies iets anders.",
       "phase_entities_incomplete": "De fasebewaking heeft alle drie de fasen nodig, of alleen L1 voor een enkelfasige aansluiting.",
       "phase_margin_too_large": "De zekeringmarge moet kleiner zijn dan de waarde van de zekering.",
@@ -1240,7 +1262,8 @@
     "price_forecast_provider": {
       "options": {
         "none": "Geen",
-        "eupowerprices": "eupowerprices.com (Europa)"
+        "eupowerprices": "eupowerprices.com (Europa)",
+        "energypriceforecast": "Energy Price Forecast EU (integratie)"
       }
     },
     "thermal_model": {

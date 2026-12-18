@@ -139,7 +139,10 @@ from .payload import (
 from .peaks import PeakTracker, days_in_current_period, effective_rate_per_kw
 from .phase_guard import PhaseGuard
 from .price_forecast import (
+    PROVIDER_ENERGYPRICEFORECAST,
+    STALE_LIMIT as PRICE_FORECAST_STALE_LIMIT,
     CalibrationHistory,
+    EntityPriceForecastClient,
     PriceForecastClient,
     PriceForecastError,
     fill_with_forecast,
@@ -147,8 +150,10 @@ from .price_forecast import (
 from .profiles import (
     Profile,
     ProfileError,
+    ResolvedSeries,
     async_load_profiles,
     async_resolve_series,
+    async_resolve_series_with_meta,
     recorder_keep_days,
     resolve_network,
     resolve_settings,
@@ -597,18 +602,20 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         # day" fact, and re-resolving it twice would double the
         # workday.check_date traffic for no benefit.
         self.holiday_cache = HolidayCache()
-        # Only built when the user entered an eupowerprices.com key and zone.
-        self.price_forecast: PriceForecastClient | None = (
-            PriceForecastClient(async_get_clientsession(hass), self.config.price_forecast)
+        # Only built when the user configured a price forecast provider.
+        self.price_forecast: PriceForecastClient | EntityPriceForecastClient | None = (
+            (
+                EntityPriceForecastClient(hass, self.config.price_forecast)
+                if self.config.price_forecast.provider == PROVIDER_ENERGYPRICEFORECAST
+                else PriceForecastClient(async_get_clientsession(hass), self.config.price_forecast)
+            )
             if self.config.price_forecast
             else None
         )
         # A week of (real price, forecast) pairs that converts the forecast into
         # the price entity's currency and unit. Persisted: it takes days to fill.
         self._price_calibration_source = (
-            f"{self.config.price_forecast.provider}:{self.config.price_forecast.area}"
-            if self.config.price_forecast
-            else ""
+            self.config.price_forecast.calibration_source if self.config.price_forecast else ""
         )
         self.price_calibration = CalibrationHistory(self._price_calibration_source)
         self._price_calibration_store: Store[dict[str, Any]] = Store(
@@ -2618,9 +2625,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if fleet_mode
             else []
         )
-        spot, sell_spot, pv, load, *extra_pv = await asyncio.gather(
-            self._series(config.price, PROFILE_KIND_PRICE),
-            self._series(config.sell_price, PROFILE_KIND_PRICE),
+        spot_resolved, sell_resolved, pv, load, *extra_pv = await asyncio.gather(
+            self._series_with_meta(config.price, PROFILE_KIND_PRICE),
+            self._series_with_meta(config.sell_price, PROFILE_KIND_PRICE),
             self._series(config.pv, PROFILE_KIND_PV),
             self._series(config.load, PROFILE_KIND_LOAD),
             *(
@@ -2633,6 +2640,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 for array in extra_arrays
             ),
         )
+        spot = spot_resolved.series
+        sell_spot = sell_resolved.series
         pv_array_series = {
             array.id: series for array, series in zip(extra_arrays, extra_pv, strict=True)
         }
@@ -2652,7 +2661,35 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         sell_price_source_end: datetime | None = None
         # Past the horizon too: the end-SOC lookahead reads the day beyond it.
         fill_until = horizon_end + END_SOC_LOOKAHEAD
-        if spot and self.price_forecast is not None and not spot.covers(fill_until):
+        if spot_resolved.has_forecast and spot:
+            if spot_resolved.real_end is None:
+                price_source_end = spot.start - timedelta(seconds=1)
+                price_warnings.append("No published prices for today; using forecast prices.")
+            else:
+                price_source_end = spot_resolved.real_end
+                real_until = spot_resolved.real_end + (spot.step() or timedelta())
+                if spot_resolved.real_end < now:
+                    price_warnings.append("No published prices for today; using forecast prices.")
+                elif real_until < now + timedelta(hours=24):
+                    forecast_from = next(
+                        (p.time for p in spot if p.time > spot_resolved.real_end),
+                        real_until,
+                    )
+                    price_warnings.append(
+                        f"Estimated prices from {dt_util.as_local(forecast_from):%d %b %H:%M %Z}: "
+                        "price source forecast."
+                    )
+        if spot_resolved.data_status == "stale" or (
+            spot_resolved.data_updated is not None
+            and now - spot_resolved.data_updated > PRICE_FORECAST_STALE_LIMIT
+        ):
+            price_warnings.append("Price source data is stale.")
+        if (
+            spot
+            and not spot_resolved.has_forecast
+            and self.price_forecast is not None
+            and not spot.covers(fill_until)
+        ):
             spot, price_source_end, forecast_warning = await self._fill_spot_from_forecast(
                 spot, now, fill_until
             )
@@ -2665,7 +2702,14 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 buy = native[0]
             if sell_spot:
                 sell = config.tariff.sell.apply(self.hass, sell_spot)
-                sell_price_source_end = sell.end
+                if sell_resolved.has_forecast:
+                    sell_price_source_end = (
+                        sell_resolved.real_end
+                        if sell_resolved.real_end is not None
+                        else sell.start - timedelta(seconds=1)
+                    )
+                else:
+                    sell_price_source_end = sell.end
         elif spot:
             buy, sell = config.tariff.compose(self.hass, spot)
         elif (native := self._native_prices(now, fill_until, step)) is not None:
@@ -3155,6 +3199,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         if profile is None or not profile.produces_series:
             return Series.empty()
         return await async_resolve_series(self.hass, profile, selection.options)
+
+    async def _series_with_meta(self, selection: ProfileSelection, kind: str) -> ResolvedSeries:
+        profile = self._profile(selection, kind)
+        if profile is None or not profile.produces_series:
+            return ResolvedSeries(series=Series.empty())
+        return await async_resolve_series_with_meta(self.hass, profile, selection.options)
 
     def _settings(self, selection: ProfileSelection, kind: str) -> dict[str, Any]:
         """The ``emhass:`` settings one configured profile contributes.

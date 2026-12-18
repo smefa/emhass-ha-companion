@@ -153,14 +153,24 @@
         "title": "Voir plus loin (facultatif)",
         "description": "Les prix du lendemain ne sont souvent publiés que l'après-midi. Cela complète les heures pas encore publiées, afin que le plan puisse regarder 48 heures à l'avance.\n\nVous pouvez l'ignorer. Les plans d'aujourd'hui et de demain fonctionnent sans.",
         "data": {
-          "forecast_provider": "Source de prévision",
-          "forecast_area": "Zone",
-          "forecast_api_key": "Clé d'API"
+          "forecast_provider": "Source de prévision"
         },
         "data_description": {
-          "forecast_provider": "Choisissez Aucune pour ignorer. eupowerprices.com est réservé à un usage personnel et non commercial.",
+          "forecast_provider": "Choisissez Aucune pour ignorer. eupowerprices.com est réservé à un usage personnel et non commercial."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Configurer la prévision des prix",
+        "description": "Saisissez les paramètres de la source de prévision des prix choisie.",
+        "data": {
+          "forecast_area": "Zone",
+          "forecast_api_key": "Clé d'API",
+          "forecast_entity": "Capteur de prévision"
+        },
+        "data_description": {
           "forecast_area": "Par exemple SE3, NO1 ou DE.",
-          "forecast_api_key": "Nécessaire pour les sources qui en utilisent une."
+          "forecast_api_key": "Votre clé d'API du fournisseur de prévisions.",
+          "forecast_entity": "Choisissez le capteur price_forecast_series pour compléter une source spot brute, ou current_retail_price uniquement pour correspondre à une source de prix de détail."
         }
       },
       "pv": {
@@ -535,6 +545,7 @@
       "derating_not_ascending": "Les lignes de réduction de charge doivent indiquer des niveaux de charge strictement croissants, chacun entre 1 et 99 %, avec un taux de charge de 1 à 100 % du maximum.",
       "profile_required": "Choisissez une source de prévision solaire, ou ouvrez les paramètres avancés pour les autres choix.",
       "price_profile_required": "Choisissez une intégration dans la liste, ou choisissez un prix fixe.",
+      "energypriceforecast_forecast_only": "Ce capteur ne contient que des prix prévisionnels (aucun prix de bourse publié). Associez d'abord une source de prix propre dans Energy Price Forecast EU, ou utilisez-le à l'étape facultative de prévision des prix.",
       "template_required": "Saisissez votre propre formule sous Avancé, ou choisissez une autre option.",
       "phase_entities_incomplete": "La protection de phase nécessite les trois phases, ou seulement L1 pour un raccordement monophasé.",
       "phase_margin_too_large": "La marge du fusible doit être inférieure au calibre du fusible.",
@@ -906,14 +917,24 @@
         "title": "Voir plus loin (facultatif)",
         "description": "Les prix du lendemain ne sont souvent publiés que l'après-midi. Cela complète les heures pas encore publiées, afin que le plan puisse regarder 48 heures à l'avance.\n\nVous pouvez l'ignorer. Les plans d'aujourd'hui et de demain fonctionnent sans.",
         "data": {
-          "forecast_provider": "Source de prévision",
-          "forecast_area": "Zone",
-          "forecast_api_key": "Clé d'API"
+          "forecast_provider": "Source de prévision"
         },
         "data_description": {
-          "forecast_provider": "Choisissez Aucune pour ignorer. eupowerprices.com est réservé à un usage personnel et non commercial.",
+          "forecast_provider": "Choisissez Aucune pour ignorer. eupowerprices.com est réservé à un usage personnel et non commercial."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Configurer la prévision des prix",
+        "description": "Saisissez les paramètres de la source de prévision des prix choisie.",
+        "data": {
+          "forecast_area": "Zone",
+          "forecast_api_key": "Clé d'API",
+          "forecast_entity": "Capteur de prévision"
+        },
+        "data_description": {
           "forecast_area": "Par exemple SE3, NO1 ou DE.",
-          "forecast_api_key": "Nécessaire pour les sources qui en utilisent une."
+          "forecast_api_key": "Votre clé d'API du fournisseur de prévisions.",
+          "forecast_entity": "Choisissez le capteur price_forecast_series pour compléter une source spot brute, ou current_retail_price uniquement pour correspondre à une source de prix de détail."
         }
       },
       "inverter": {
@@ -1191,6 +1212,7 @@
       "derating_not_ascending": "Les lignes de réduction de charge doivent indiquer des niveaux de charge strictement croissants, chacun entre 1 et 99 %, avec un taux de charge de 1 à 100 % du maximum.",
       "profile_required": "Choisissez une source de prévision solaire, ou ouvrez les paramètres avancés pour les autres choix.",
       "price_profile_required": "Choisissez une intégration dans la liste, ou choisissez un prix fixe.",
+      "energypriceforecast_forecast_only": "Ce capteur ne contient que des prix prévisionnels (aucun prix de bourse publié). Associez d'abord une source de prix propre dans Energy Price Forecast EU, ou utilisez-le à l'étape facultative de prévision des prix.",
       "template_required": "Saisissez votre propre formule sous Avancé, ou choisissez une autre option.",
       "phase_entities_incomplete": "La protection de phase nécessite les trois phases, ou seulement L1 pour un raccordement monophasé.",
       "phase_margin_too_large": "La marge du fusible doit être inférieure au calibre du fusible.",
@@ -1240,7 +1262,8 @@
     "price_forecast_provider": {
       "options": {
         "none": "Aucune",
-        "eupowerprices": "eupowerprices.com (Europe)"
+        "eupowerprices": "eupowerprices.com (Europe)",
+        "energypriceforecast": "Energy Price Forecast EU (intégration)"
       }
     },
     "thermal_model": {

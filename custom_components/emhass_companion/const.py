@@ -112,12 +112,13 @@ CONF_TEMPERATURE: Final = "temperature"
 CONF_NETWORK: Final = "network"
 
 CONF_TARIFF: Final = "tariff"
-# Optional price forecast (see price_forecast.PROVIDERS) used to fill hours the price source has
-# not published yet. Stored as {provider, api_key, area}; empty means off.
+# Optional price forecast (see price_forecast.py) used to fill hours the price source has
+# not published yet. Stored as {provider, api_key, area} or {provider, entity_id}; empty means off.
 CONF_PRICE_FORECAST: Final = "price_forecast"
 CONF_PROVIDER: Final = "provider"
 CONF_API_KEY: Final = "api_key"
 CONF_AREA: Final = "area"
+CONF_ENTITY_ID: Final = "entity_id"
 CONF_BUY: Final = "buy"
 CONF_SELL: Final = "sell"
 CONF_MODE: Final = "mode"
