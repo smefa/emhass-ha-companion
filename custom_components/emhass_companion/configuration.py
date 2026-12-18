@@ -32,6 +32,7 @@ from .const import (
     CONF_PROFILE_OPTIONS,
     CONF_PV,
     CONF_PV_ENTITY,
+    CONF_SELL_PRICE,
     CONF_SOC_ENTITY,
     CONF_SOLVER,
     CONF_TEMPERATURE,
@@ -103,6 +104,9 @@ class EmhassConfig:
         default_factory=lambda: time.fromisoformat(DEFAULT_DAYAHEAD_FALLBACK_TIME)
     )
     price: ProfileSelection = field(default_factory=ProfileSelection)
+    # Optional independent dynamic price source for sell/export prices.
+    # Empty means sell prices are composed from `price` via `tariff.sell`.
+    sell_price: ProfileSelection = field(default_factory=ProfileSelection)
     pv: ProfileSelection = field(default_factory=ProfileSelection)
     load: ProfileSelection = field(default_factory=ProfileSelection)
     inverter: ProfileSelection = field(default_factory=ProfileSelection)
@@ -166,6 +170,7 @@ class EmhassConfig:
             horizon_hours=int(options.get(CONF_HORIZON_HOURS, DEFAULT_HORIZON_HOURS)),
             dayahead_fallback_time=fallback_time,
             price=ProfileSelection.from_dict(options.get(CONF_PRICE)),
+            sell_price=ProfileSelection.from_dict(options.get(CONF_SELL_PRICE)),
             pv=ProfileSelection.from_dict(options.get(CONF_PV)),
             load=load,
             inverter=ProfileSelection.from_dict(options.get(CONF_INVERTER)),

@@ -508,6 +508,10 @@ def action_variables(
             if action in (ACTION_CURTAIL, ACTION_UNCURTAIL)
             else 0
         ),
+        # Companion's "Block battery export to grid" setting, sent to EMHASS as
+        # set_nodischarge_to_grid. A profile can use it to make a discharge
+        # follow the house load instead of forcing a fixed power out.
+        "no_discharge_to_grid": False,
         **extra,
     }
 

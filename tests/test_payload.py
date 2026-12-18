@@ -2314,6 +2314,161 @@ def test_a_standing_window_too_narrow_is_reported_not_overridden():
     assert any("needs 4 steps; only 2 remain before 23:00" in w for w in window.warnings)
 
 
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_holds_overnight_request_until_window_opens():
+    """With strict_time_window, a 20:13 request (run_within=2h) stays pending
+    overnight and schedules as early as feasible from 08:00."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 22, 13),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=DAY_STEPS,
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert not window.too_narrow
+    assert not window.closed
+    assert not window.opens_beyond_horizon
+    assert (window.start_index, window.end_index) == (24, 26)  # 08:00-09:00
+    assert any("from 08:00 instead" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_still_honours_run_within_inside_window():
+    """Inside 08:00-19:00, a 13:00 request with run_within=2h finishes by 15:00."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 15, 0),
+        grid_start=_local(2026, 7, 28, 13, 0),
+        step=HALF_HOUR,
+        horizon_steps=DAY_STEPS,
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert (window.start_index, window.end_index) == (0, 4)  # 13:00-15:00
+    assert window.warnings == []
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_parks_when_horizon_too_short_after_opening():
+    """If the strict window opens near the end of the horizon with too few steps
+    left for the cycle, park cleanly rather than sending an infeasible window."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 22, 0),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=25,  # ends at 08:30: only 1 step after 08:00 for a 2-step run
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert window.too_narrow
+    assert any("remain in the 25-step horizon" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_parks_when_horizon_too_short_with_unexpired_deadline():
+    """Even when the deadline itself lies beyond the horizon, an opening with
+    fewer remaining horizon steps than the cycle must park cleanly."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 29, 10, 0),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=25,  # ends at 08:30: only 1 step after 08:00 for a 2-step run
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert window.too_narrow
+    assert any("remain in the 25-step horizon" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_uses_unconstrained_end_when_exact_fit_at_horizon():
+    """When start_index + operating_steps == horizon_steps, end_index=0 gives
+    EMHASS the remaining steps through the end of the horizon."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 22, 0),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=26,  # ends at 09:00: exactly 2 steps after 08:00
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert not window.too_narrow
+    assert (window.start_index, window.end_index) == (24, 0)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_never_extends_past_latest_end():
+    """A missed deadline inside a strict window that is narrower than the run
+    must skip the occurrence instead of stretching past latest_end."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(8, 30),
+        deadline=_local(2026, 7, 28, 22, 0),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=DAY_STEPS,
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert window.too_narrow
+    assert window.end_index == 25  # capped at 08:30, never stretched to 09:00
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_opens_beyond_horizon_parks_without_deadline_warning():
+    """When the strict window opens beyond the horizon, do not also emit a
+    misleading 'deadline already passed' warning."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 22, 0),
+        grid_start=_local(2026, 7, 28, 20, 0),
+        step=HALF_HOUR,
+        horizon_steps=16,  # ends at 04:00, before 08:00
+        operating_steps=2,
+        strict_time_window=True,
+    )
+    assert window.opens_beyond_horizon
+    assert not any("already passed" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_strict_time_window_reaches_the_payload():
+    now = _local(2026, 7, 28, 20, 0)
+    loads = [
+        DeferrableLoad(
+            subentry_id="dishwasher",
+            name="Dishwasher",
+            nominal_power_w=2000,
+            operating_hours=1,
+            earliest_start=time(8, 0),
+            latest_end=time(19, 0),
+            strict_time_window=True,
+            deadline_at=_local(2026, 7, 28, 22, 0),
+        ),
+    ]
+    payload = build_payload(_inputs(now=now, loads=loads)).payload
+    assert payload["start_timesteps_of_each_deferrable_load"] == [24]
+    assert payload["end_timesteps_of_each_deferrable_load"] == [26]
+
+
 # --- thermal loads -----------------------------------------------------------
 
 

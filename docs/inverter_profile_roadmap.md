@@ -378,6 +378,11 @@ because somebody restarted Home Assistant at the wrong moment.
   permissioned. When the plan schedules charging while PV cannot cover it, the
   executor asserts the gate — and if the profile cannot, it raises a **repair
   issue** rather than letting EMHASS plan something the hardware will refuse.
+- Until then, the built-in Deye, Growatt TL3-XH, Huawei and native Fronius
+  profiles manage the permission inline: `force_charge` turns it on and every other
+  mode turns it off. The central gate should replace all four in one change,
+  so profiles never have two conventions to choose between. (Growatt SPA
+  only turns its AC-charge select on for a forced charge, never off.)
 
 ### Honest degradation
 
@@ -499,7 +504,7 @@ per profile:
 | Growatt | Whether Battery First at a zero charge rate is a true idle; which of the two export-limit registers this family honours |
 | Sigenergy | Nothing load-bearing: the profile avoids the one undocumented fact (the signed setpoint's sign) rather than guessing it. Whether the per-inverter setpoint needs the plant-level enable is unconfirmed, but this profile uses the plant-level entities throughout |
 | Ferroamp | Nothing load-bearing. Confirmed on a live install: a Portal Update reported as successful reaches the EnergyHub, and the `henricm/ha-ferroamp` sensors read battery power positive = discharging and grid power positive = importing, both matching EMHASS. The profile itself has not run yet; the mapping comes from that install's working scripts |
-| Fronius GEN24 | Shipped as experimental `fronius_gen24_native` (core integration, no read-back). Hardware confirmation of every mode transition and the fallback timeout is still outstanding |
+| Fronius GEN24 | Shipped as experimental `fronius_gen24_native` (core integration, no read-back). Hardware confirmation of every mode transition, the fallback timeout and the capped discharge used when *Block battery export to grid* is on is still outstanding |
 
 The earlier conclusion here — that shipping an unvalidated profile is worse
 than shipping none — has been replaced by the `untested:` marking described at

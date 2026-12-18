@@ -1,13 +1,17 @@
 name: Scripts (works with any inverter)
 kind: inverter
 version: 1
+revision: 2
 description: >-
   Calls a script of yours for each battery action. Use this for any inverter
   that needs more than a single service call, or that has no built-in profile
   yet.
 notes: >-
   Each script receives a `power_w` variable holding the watts requested, plus
-  `soc` and `soc_target` as percentages. Leave a script unset only if your
+  `soc` and `soc_target` as percentages. The discharge script also receives
+  `no_discharge_to_grid`, true when "Block battery export to grid" is on in the
+  battery settings: cap the discharge at the house load then, rather than
+  forcing it. Leave a script unset only if your
   inverter genuinely has no such mode -- the executor falls back to
   self-consumption whenever a plan goes stale, so that one in particular is
   worth providing.
@@ -73,6 +77,7 @@ actions:
           power_w: "{{ power_w }}"
           soc: "{{ soc }}"
           soc_target: "{{ soc_target }}"
+          no_discharge_to_grid: "{{ no_discharge_to_grid }}"
   idle:
     - service: script.turn_on
       target: {entity_id: "{{ options.idle_script }}"}

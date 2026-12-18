@@ -1239,7 +1239,17 @@ def build_prices_callable(coordinator: Any) -> Callable[[datetime], Prices | Non
         if buy is None:
             return None
         sell = data.sell_price.value_at(now) if data.sell_price else None
-        return Prices(buy=float(buy), sell=float(sell or 0.0))
+        sell_configured = bool(getattr(getattr(coordinator, "config", None), "sell_price", None))
+        if sell is None and (data.sell_price or sell_configured):
+            return None
+        sell_end = getattr(data, "sell_price_source_end", None)
+        if isinstance(sell_end, datetime) and data.sell_price:
+            step = data.sell_price.step() or timedelta(
+                minutes=getattr(getattr(coordinator, "config", None), "time_step_minutes", 60)
+            )
+            if now >= sell_end + step:
+                return None
+        return Prices(buy=float(buy), sell=float(sell if sell is not None else 0.0))
 
     return _prices
 

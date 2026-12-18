@@ -25,6 +25,7 @@ from custom_components.emhass_companion.profiles.engine import (
     convert_power,
     render,
     render_action,
+    without_skipped_steps,
 )
 from custom_components.emhass_companion.profiles.schema import ProfileError, validate_document
 
@@ -454,6 +455,25 @@ async def test_elcom_profile_resolves(hass: HomeAssistant) -> None:
     assert len(series) == 192
     assert series.values[0] == pytest.approx(0.25)
     assert series.values[-1] == pytest.approx(0.25 + 0.001 * 95)
+
+
+async def test_sfoe_profile_resolves_with_negative_prices_and_empty_tomorrow(
+    hass: HomeAssistant,
+) -> None:
+    data = _fixture("sfoe.json")
+    hass.states.async_set("sensor.solar_reference_price_feedin_price_1", "0.19886", data)
+
+    series = await async_resolve_series(
+        hass,
+        _builtin("price/sfoe"),
+        {"entity": "sensor.solar_reference_price_feedin_price_1"},
+    )
+
+    assert len(series) == 5
+    assert series.values[0] == pytest.approx(0.19886)
+    assert series.values[2] == pytest.approx(-0.0154)
+    assert series.values[3] == pytest.approx(-0.0215)
+    assert series.values[-1] == pytest.approx(0.24105)
 
 
 async def test_tibber_profile_digs_the_named_home(hass: HomeAssistant) -> None:
@@ -966,6 +986,112 @@ def test_huawei_asks_for_a_duration_it_will_outlive(
     assert len(forced) == 1
     assert forced[0]["data"]["power"] == 2000
     assert forced[0]["data"]["duration"] == profile.control["duration_min"]
+
+
+_GRID_CHARGE_PROFILES = {
+    "inverter/fronius_gen24_native": {
+        "charge_limit_number": "number.charge",
+        "charge_limit_switch": "switch.charge",
+        "discharge_limit_number": "number.discharge",
+        "discharge_limit_switch": "switch.discharge",
+    },
+    "inverter/huawei_sun2000": {"battery_device": "dev1"},
+}
+
+
+@pytest.mark.parametrize("key", list(_GRID_CHARGE_PROFILES))
+@pytest.mark.parametrize(
+    "action", ["force_charge", "force_discharge", "idle", "self_consume", "restore"]
+)
+def test_grid_charging_is_only_on_for_a_forced_charge(
+    hass: HomeAssistant, key: str, action: str
+) -> None:
+    """On before a forced charge draws from the grid, off after anything else."""
+    profile = _builtin(key)
+    # Huawei has no idle or restore; the executor falls back to self_consume.
+    rendered = action if profile.defines(action) else "self_consume"
+    options = {
+        **_options(profile),
+        **_GRID_CHARGE_PROFILES[key],
+        "grid_charge_switch": "switch.grid_charge",
+    }
+    steps = render_action(hass, profile, options, rendered, power_w=-2000)
+    grid = [
+        (index, step["service"])
+        for index, step in enumerate(steps)
+        if step.get("target", {}).get("entity_id") == "switch.grid_charge"
+    ]
+    if action == "force_charge":
+        assert grid == [(0, "switch.turn_on")]
+    else:
+        assert grid == [(len(steps) - 1, "switch.turn_off")]
+
+
+@pytest.mark.parametrize("key", list(_GRID_CHARGE_PROFILES))
+@pytest.mark.parametrize("action", ["force_charge", "self_consume"])
+def test_unset_grid_charge_switch_is_never_touched(
+    hass: HomeAssistant, key: str, action: str
+) -> None:
+    profile = _builtin(key)
+    options = {**_options(profile), **_GRID_CHARGE_PROFILES[key]}
+    unset = without_skipped_steps(render_action(hass, profile, options, action, power_w=-2000))
+    options["grid_charge_switch"] = "switch.grid_charge"
+    set_ = without_skipped_steps(render_action(hass, profile, options, action, power_w=-2000))
+    assert len(unset) == len(set_) - 1
+    assert [
+        s for s in set_ if s.get("target", {}).get("entity_id") != "switch.grid_charge"
+    ] == unset
+
+
+def _fronius_limit_writes(steps: list[dict]) -> list[tuple[str, object]]:
+    return [
+        (step["target"]["entity_id"], step["data"]["value"])
+        for step in without_skipped_steps(steps)
+        if step["service"] == "number.set_value"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("variables", "expected"),
+    [
+        # Default (block export off): a forced minimum discharge.
+        ({}, [("number.discharge", 100), ("number.charge", -40)]),
+        # Block export on: a cap that only covers the house.
+        (
+            {"no_discharge_to_grid": True},
+            [("number.discharge", 100), ("number.charge", 0), ("number.discharge", 40)],
+        ),
+    ],
+)
+def test_fronius_discharge_is_capped_when_grid_export_is_blocked(
+    hass: HomeAssistant, variables: dict, expected: list
+) -> None:
+    profile = _builtin("inverter/fronius_gen24_native")
+    options = {
+        **_options(profile),
+        **_GRID_CHARGE_PROFILES["inverter/fronius_gen24_native"],
+        "rated_power_w": 5000,
+    }
+    steps = render_action(hass, profile, options, "force_discharge", power_w=2000, **variables)
+    writes = _fronius_limit_writes(steps)
+    assert writes == expected
+    # The inverter refuses charge + discharge below zero at any point.
+    limits = {"number.charge": 100, "number.discharge": 100}
+    for entity_id, value in writes:
+        limits[entity_id] = value
+        assert sum(limits.values()) >= 0
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_discharge_script_is_told_whether_grid_export_is_blocked(
+    hass: HomeAssistant, blocked: bool
+) -> None:
+    profile = _builtin("inverter/generic_script")
+    options = {"force_discharge_script": "script.discharge"}
+    steps = render_action(
+        hass, profile, options, "force_discharge", power_w=2000, no_discharge_to_grid=blocked
+    )
+    assert steps[0]["data"]["variables"]["no_discharge_to_grid"] is blocked
 
 
 def test_deye_converts_the_plan_into_a_current_limit(hass: HomeAssistant) -> None:

@@ -36,6 +36,18 @@
         },
         "data_description": {
           "profile": "Används bara när du väljer en integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Använd en separat integration för säljpriser.",
+            "data": {
+              "sell_profile": "Källa för säljpris"
+            },
+            "data_description": {
+              "sell_profile": "Lämna som Samma som inköp om inte dina säljpriser kommer från en separat integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -58,6 +70,32 @@
           "peak_start": "Dagen börjar kl.",
           "peak_end": "Dagen slutar kl.",
           "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Avancerade inställningar",
+            "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
+          }
+        },
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
           "attribute": "Attributnamn",
           "second_attribute": "Andra attribut",
           "time_field": "Tidsstämpelfält",
@@ -199,7 +237,7 @@
           "capacity_wh": "Användbar kapacitet",
           "charge_power_max_w": "Maximal laddeffekt",
           "discharge_power_max_w": "Maximal urladdningseffekt",
-          "no_discharge_to_grid": "Blockera export till elnätet",
+          "no_discharge_to_grid": "Blockera batteriexport till elnätet",
           "soc_min": "Lägsta laddningsnivå",
           "soc_max": "Högsta laddningsnivå",
           "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -207,7 +245,7 @@
           "battery_power_invert": "Sensorn är positiv vid laddning"
         },
         "data_description": {
-          "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+          "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
           "soc_min": "Optimeringen planerar aldrig batteriet under denna nivå.",
           "soc_entity": "Läses vid varje körning så att planen utgår från verkligheten.",
           "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
@@ -581,6 +619,18 @@
         },
         "data_description": {
           "profile": "Används bara när du väljer en integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Avancerat",
+            "description": "Använd en separat integration för säljpriser.",
+            "data": {
+              "sell_profile": "Källa för säljpris"
+            },
+            "data_description": {
+              "sell_profile": "Lämna som Samma som inköp om inte dina säljpriser kommer från en separat integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -603,6 +653,32 @@
           "peak_start": "Dagen börjar kl.",
           "peak_end": "Dagen slutar kl.",
           "sell_price": "Säljpris",
+          "attribute": "Attributnamn",
+          "second_attribute": "Andra attribut",
+          "time_field": "Tidsstämpelfält",
+          "value_field": "Prisfält",
+          "scale": "Skalfaktor",
+          "home": "Hemmets namn"
+        },
+        "data_description": {
+          "area": "Budzonen som ska läsas, till exempel SE3 eller NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Avancerade inställningar",
+            "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
+          }
+        },
+        "data": {
+          "config_entry": "Integrationspost",
+          "area": "Prisområde",
+          "channel_type": "Kanal",
+          "price_field": "Prisfält",
+          "entity": "Prissensor",
           "attribute": "Attributnamn",
           "second_attribute": "Andra attribut",
           "time_field": "Tidsstämpelfält",
@@ -708,7 +784,7 @@
           "capacity_wh": "Användbar kapacitet",
           "charge_power_max_w": "Maximal laddeffekt",
           "discharge_power_max_w": "Maximal urladdningseffekt",
-          "no_discharge_to_grid": "Blockera export till elnätet",
+          "no_discharge_to_grid": "Blockera batteriexport till elnätet",
           "soc_min": "Lägsta laddningsnivå",
           "soc_max": "Högsta laddningsnivå",
           "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -716,7 +792,7 @@
           "battery_power_invert": "Sensorn är positiv vid laddning"
         },
         "data_description": {
-          "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+          "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
           "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
           "battery_power_invert": "Lämna av om sensorn är positiv vid urladdning, vilket är planens egen konvention. Fel håll gör att ett batteri som laddas visas som att det laddas ur."
         },
@@ -1817,14 +1893,16 @@
             "control_entity": "Styrenhet",
             "nominal_power_w": "Effekt när den är igång",
             "availability_schedule": "Tillåtna tider (schema)",
-            "power_control_entity": "Effektstyrning (valfri)"
+            "power_control_entity": "Effektstyrning (valfri)",
+            "strict_time_window": "Kör aldrig utanför tidsfönstret"
           },
           "data_description": {
             "power_sensor": "Valfritt. Det säkraste sättet att låta optimeringen veta om lasten faktiskt kör -- fångar ett pass som avslutades tidigt, ett som aldrig blev av trots att det var planerat, eller ett som startades vid en annan tidpunkt än schemalagt. En effektsensor ger mest detalj (valfri enhet -- W, kW, MW, ... -- räknas automatiskt om till watt); en enkel av/på-binary_sensor fungerar också, och läses på samma sätt som en styrenhets tillstånd. Utan någon av dem och utan styrenhet antar optimeringen i stället att lasten följde sin egen senaste plan, vilket inte kan se något av detta.",
             "control_entity": "Valfritt. Om den anges slår integrationen på och av denna för att följa planen, när du aktiverat styrning -- och dess tillstånd används dessutom som körsignal när det inte finns någon effektsensor. Lämna tom för att behålla styrningen i dina egna automationer. Utan vare sig denna eller en effektsensor litar optimeringen i stället på sin egen tidigare plan -- och antar att lasten körde när den var schemalagd. Det är bara så tillförlitligt som din egen efterlevnad, så en riktig sensor eller styrenhet är värd att lägga till när det går.",
             "nominal_power_w": "Ungefär vad lasten drar när den är igång. En effekt per optimeringssteg ({time_step} min), separerade med kommatecken. Det sista värdet upprepas för att fylla drifttiden. Ett värde ger konstant effekt.",
             "availability_schedule": "Välj en Schema-hjälpare med veckans tillåtna tider. Lägg valfritt till max_power_w: 3000 i ett tidsblocks extra data. Tomt fält använder befintligt tidsfönster. Kräver EMHASS 0.18.9 eller senare.",
-            "power_control_entity": "Valfri number-entitet i W eller kW för en reglerbar laddare. Effekten sätts innan lasten slås på. Stäng av Kör endast med full effekt för reglering. Använd också en styrenhet för start/stopp och en riktig effektsensor."
+            "power_control_entity": "Valfri number-entitet i W eller kW för en reglerbar laddare. Effekten sätts innan lasten slås på. Stäng av Kör endast med full effekt för reglering. Använd också en styrenhet för start/stopp och en riktig effektsensor.",
+            "strict_time_window": "Av (standard): om en Kör inom-tidsgräns löper ut innan tidsfönstret öppnar kör lasten så snart som möjligt. På: tidsfönstret är en hård gräns -- en begäran utanför fönstret väntar tills det öppnar och startar så tidigt som möjligt, även om tidsgränsen då passeras."
           },
           "description": "Effekt kan ändras här. Drifttid, tidsfönster och lastmodell är kontroller på lastens egen sida."
         },
@@ -1863,6 +1941,7 @@
                 "max_startups": "Högsta antal starter per plan",
                 "minimum_on_time_minutes": "Minsta tid på",
                 "minimum_off_time_minutes": "Minsta tid av",
+                "strict_time_window": "Kör aldrig utanför tidsfönstret",
                 "energy_needed_kwh": "Energi som behövs",
                 "surplus_headroom_w": "Marginal för solöverskott",
                 "surplus_priority": "Prioritet för solöverskott"
@@ -1874,6 +1953,7 @@
                 "single_constant": "På om det vore ett problem att avbryta den, som ett tvättprogram.",
                 "minimum_on_time_minutes": "När lasten slås på måste den vara på minst så här länge. Skyddar kompressordrivna laster (värmepumpar, frysar) mot korta cykler. Noll betyder ingen minimigräns.",
                 "minimum_off_time_minutes": "När lasten stängs av måste den vara av minst så här länge. Noll betyder ingen minimigräns.",
+                "strict_time_window": "Av (standard): om en Kör inom-tidsgräns löper ut innan tidsfönstret öppnar kör lasten så snart som möjligt. På: tidsfönstret är en hård gräns -- en begäran utanför fönstret väntar tills det öppnar och startar så tidigt som möjligt, även om tidsgränsen då passeras.",
                 "energy_needed_kwh": "Valfri total: lasten slutar be om mer när den fått så här mycket. Lämna på noll för att låta den köra på det solöverskott som finns tills du stänger av dess Begärd-brytare.",
                 "surplus_headroom_w": "Hur mycket solöverskott det måste finnas utöver lastens egen förbrukning innan ett tidssteg räknas. En marginal mot att solprognosen slår fel -- utan den importerar ett tidssteg som räknats vid exakt lastens effekt så snart ett moln kommer.",
                 "surplus_priority": "Betyder bara något med fler än en last på solöverskott. Lägsta numret gör anspråk på det delade överskottet först; lika värden avgörs av namn. Lämna på noll om du inte har flera och vill att en ska köras före en annan.",
@@ -2410,7 +2490,7 @@
             "capacity_wh": "Användbar kapacitet",
             "charge_power_max_w": "Maximal laddeffekt",
             "discharge_power_max_w": "Maximal urladdningseffekt",
-            "no_discharge_to_grid": "Blockera export till elnätet",
+            "no_discharge_to_grid": "Blockera batteriexport till elnätet",
             "soc_min": "Lägsta laddningsnivå",
             "soc_max": "Högsta laddningsnivå",
             "soc_entity": "Sensor för batteriets laddningsnivå",
@@ -2418,7 +2498,7 @@
             "battery_power_invert": "Sensorn är positiv vid laddning"
           },
           "data_description": {
-            "no_discharge_to_grid": "På hindrar batteriet från att ladda ur mot export -- det förser fortfarande huset med el, men säljer aldrig. EMHASS eget standardvärde är på, vilket tyst utesluter arbitrage även när en plan annars skulle tjäna på en prisspik, så detta levereras avstängt. Solöverskott exporteras ändå normalt oavsett detta -- det gäller bara batteriet.",
+            "no_discharge_to_grid": "På: batteriet försörjer bara huset och säljer aldrig till elnätet. Solöverskott kan fortfarande exporteras och nätladdning fungerar som vanligt. Växelriktarprofiler som stöder det (t.ex. Fronius) begränsar urladdningen därefter.",
             "battery_power_entity": "Vad batteriet gör just nu, så att korten kan rita det mot planen. Ingenting i optimeringen läser den.",
             "battery_power_invert": "Lämna av om sensorn är positiv vid urladdning, vilket är planens egen konvention. Fel håll gör att ett batteri som laddas visas som att det laddas ur."
           },

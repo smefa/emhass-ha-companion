@@ -36,6 +36,18 @@
         },
         "data_description": {
           "profile": "Only used when you choose an integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Use a separate integration for sell prices.",
+            "data": {
+              "sell_profile": "Sell price source"
+            },
+            "data_description": {
+              "sell_profile": "Leave as Same as import unless your sell prices come from a separate integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -58,6 +70,32 @@
           "peak_start": "Day starts at",
           "peak_end": "Day ends at",
           "sell_price": "Sell price",
+          "attribute": "Attribute name",
+          "second_attribute": "Second attribute",
+          "time_field": "Timestamp field",
+          "value_field": "Price field",
+          "scale": "Scale factor",
+          "home": "Home name"
+        },
+        "data_description": {
+          "area": "The bidding zone to read, for example SE3 or NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Advanced settings",
+            "description": "Parsing details and fixed option names. The defaults suit most setups."
+          }
+        },
+        "data": {
+          "config_entry": "Integration entry",
+          "area": "Price area",
+          "channel_type": "Channel",
+          "price_field": "Price field",
+          "entity": "Price sensor",
           "attribute": "Attribute name",
           "second_attribute": "Second attribute",
           "time_field": "Timestamp field",
@@ -199,7 +237,7 @@
           "capacity_wh": "Usable capacity",
           "charge_power_max_w": "Maximum charge power",
           "discharge_power_max_w": "Maximum discharge power",
-          "no_discharge_to_grid": "Block export to grid",
+          "no_discharge_to_grid": "Block battery export to grid",
           "soc_min": "Minimum charge level",
           "soc_max": "Maximum charge level",
           "soc_entity": "Battery SOC sensor",
@@ -207,7 +245,7 @@
           "battery_power_invert": "That sensor is positive when charging"
         },
         "data_description": {
-          "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+          "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
           "soc_min": "The optimiser will not plan the battery below this level.",
           "soc_entity": "Read at the start of every run so the plan starts from reality.",
           "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
@@ -610,7 +648,7 @@
           "capacity_wh": "Usable capacity",
           "charge_power_max_w": "Maximum charge power",
           "discharge_power_max_w": "Maximum discharge power",
-          "no_discharge_to_grid": "Block export to grid",
+          "no_discharge_to_grid": "Block battery export to grid",
           "soc_min": "Minimum charge level",
           "soc_max": "Maximum charge level",
           "soc_entity": "Battery SOC sensor",
@@ -618,7 +656,7 @@
           "battery_power_invert": "That sensor is positive when charging"
         },
         "data_description": {
-          "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+          "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
           "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
           "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
         },
@@ -751,6 +789,18 @@
         },
         "data_description": {
           "profile": "Only used when you choose an integration."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Use a separate integration for sell prices.",
+            "data": {
+              "sell_profile": "Sell price source"
+            },
+            "data_description": {
+              "sell_profile": "Leave as Same as import unless your sell prices come from a separate integration."
+            }
+          }
         }
       },
       "price_options": {
@@ -773,6 +823,32 @@
           "peak_start": "Day starts at",
           "peak_end": "Day ends at",
           "sell_price": "Sell price",
+          "attribute": "Attribute name",
+          "second_attribute": "Second attribute",
+          "time_field": "Timestamp field",
+          "value_field": "Price field",
+          "scale": "Scale factor",
+          "home": "Home name"
+        },
+        "data_description": {
+          "area": "The bidding zone to read, for example SE3 or NO1."
+        }
+      },
+      "sell_price_options": {
+        "title": "{heading}",
+        "description": "{lead}{notes}",
+        "sections": {
+          "advanced": {
+            "name": "Advanced settings",
+            "description": "Parsing details and fixed option names. The defaults suit most setups."
+          }
+        },
+        "data": {
+          "config_entry": "Integration entry",
+          "area": "Price area",
+          "channel_type": "Channel",
+          "price_field": "Price field",
+          "entity": "Price sensor",
           "attribute": "Attribute name",
           "second_attribute": "Second attribute",
           "time_field": "Timestamp field",
@@ -1817,14 +1893,16 @@
             "control_entity": "Control entity",
             "nominal_power_w": "Power when running",
             "availability_schedule": "Allowed times schedule",
-            "power_control_entity": "Power control (optional)"
+            "power_control_entity": "Power control (optional)",
+            "strict_time_window": "Never run outside the time window"
           },
           "data_description": {
             "power_sensor": "Optional. The most reliable way to tell the optimiser whether this load is actually running -- catching a run that finished early, one that never happened despite being planned, or one started at a different time than scheduled. A power sensor gives the most detail (any unit -- W, kW, MW, ... -- is converted to watts automatically); a plain on/off binary_sensor works too, read the same way a control entity's state is. Without either and no control entity, the optimiser instead assumes the load followed its own last plan, which cannot see any of that.",
             "control_entity": "Optional. If set, the integration switches this on and off to follow the plan, once you enable control -- and its state doubles as the running signal when there is no power sensor. Leave empty to keep control in your own automations. With neither this nor a power sensor set, the optimiser instead trusts its own previous plan -- assuming the load ran whenever it was scheduled to. That is only as accurate as your own follow-through, so a real sensor or control entity is worth adding when you can.",
             "nominal_power_w": "Roughly what this load draws while it is on. One value per optimisation step ({time_step} min), separated by commas. The last value repeats to fill Operating hours. A single value gives constant power.",
             "availability_schedule": "Select a Schedule helper for weekly allowed times. Optionally add max_power_w: 3000 to a block’s Additional data. Leave empty to use the existing time window. Requires EMHASS 0.18.9 or newer.",
-            "power_control_entity": "Optional number entity in W or kW for an adjustable charger. Power is set before switching on. Turn off Runs at full power only to allow modulation. Also use a control entity for start/stop and a real power sensor."
+            "power_control_entity": "Optional number entity in W or kW for an adjustable charger. Power is set before switching on. Turn off Runs at full power only to allow modulation. Also use a control entity for start/stop and a real power sensor.",
+            "strict_time_window": "Off (default): if a Run within deadline expires before the time window opens, the load runs as soon as possible. On: the time window is a hard limit -- a request made outside it waits until the window opens and starts as early as feasible, even if that misses the deadline."
           },
           "description": "Change Power here. Runtime, the time window and the load model are controls on the load’s own page."
         },
@@ -1863,6 +1941,7 @@
                 "max_startups": "Most starts per plan",
                 "minimum_on_time_minutes": "Minimum time on",
                 "minimum_off_time_minutes": "Minimum time off",
+                "strict_time_window": "Never run outside the time window",
                 "energy_needed_kwh": "Energy needed",
                 "surplus_headroom_w": "Spare solar headroom",
                 "surplus_priority": "Surplus priority"
@@ -1874,6 +1953,7 @@
                 "single_constant": "On if interrupting it would be a problem, such as a wash cycle.",
                 "minimum_on_time_minutes": "Once switched on, the load must stay on at least this long. Protects compressor-driven loads (heat pumps, freezers) from short-cycling. Zero means no minimum.",
                 "minimum_off_time_minutes": "Once switched off, the load must stay off at least this long. Zero means no minimum.",
+                "strict_time_window": "Off (default): if a Run within deadline expires before the time window opens, the load runs as soon as possible. On: the time window is a hard limit -- a request made outside it waits until the window opens and starts as early as feasible, even if that misses the deadline.",
                 "energy_needed_kwh": "Optional total: the load stops asking once it has had this much. Leave at zero to let it run on whatever solar is spare until you turn its Requested switch off.",
                 "surplus_headroom_w": "How much spare solar there must be beyond this load's own draw before a timestep counts. A margin against the solar forecast coming in light -- without it, a timestep counted at exactly this load's power imports as soon as a cloud arrives.",
                 "surplus_priority": "Only matters with more than one load on spare solar. The lowest number claims the shared surplus first; ties are broken by name. Leave at zero unless you have several and want one served before another.",
@@ -2410,7 +2490,7 @@
             "capacity_wh": "Usable capacity",
             "charge_power_max_w": "Maximum charge power",
             "discharge_power_max_w": "Maximum discharge power",
-            "no_discharge_to_grid": "Block export to grid",
+            "no_discharge_to_grid": "Block battery export to grid",
             "soc_min": "Minimum charge level",
             "soc_max": "Maximum charge level",
             "soc_entity": "Battery SOC sensor",
@@ -2418,7 +2498,7 @@
             "battery_power_invert": "That sensor is positive when charging"
           },
           "data_description": {
-            "no_discharge_to_grid": "On blocks the battery from exporting and using arbitrage - house power is unaffected.",
+            "no_discharge_to_grid": "On: the battery only covers the house, never sells to the grid. PV surplus can still be exported and grid charging still works. Supported inverter profiles (e.g. Fronius) cap the discharge to match.",
             "battery_power_entity": "What the battery is doing right now, for the dashboard cards to draw against the plan. Nothing in the optimisation reads it.",
             "battery_power_invert": "Leave off if the sensor is positive while discharging, which is the plan's own convention. Getting it the wrong way round labels a charging battery as discharging."
           },
