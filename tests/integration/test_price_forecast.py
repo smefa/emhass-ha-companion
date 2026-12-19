@@ -249,3 +249,389 @@ async def test_energypriceforecast_primary_profile_resolves_real_end_and_forecas
     assert resolved.data_status == "fresh"
     assert resolved.data_updated == NOW
 
+
+def _quarter_hour_slots(start: datetime, count: int, value_fn) -> list[dict[str, object]]:
+    return [
+        {
+            "start": (start + timedelta(minutes=15 * i)).isoformat(),
+            "end": (start + timedelta(minutes=15 * (i + 1))).isoformat(),
+            "value": value_fn(i),
+        }
+        for i in range(count)
+    ]
+
+
+async def test_primary_energypriceforecast_extends_independent_sell_source(
+    hass: HomeAssistant,
+):
+    """Energy Price Forecast EU as import also fills an independent sell source (SFOE)."""
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_PRICE,
+        CONF_PROFILE,
+        CONF_PROFILE_OPTIONS,
+        CONF_SELL_PRICE,
+        CONF_TIME_STEP,
+    )
+    from custom_components.emhass_companion.profiles import async_load_profiles
+
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    today_start = now - timedelta(hours=6)
+
+    # SFOE has 24 h of 15-min slots (18 h remaining from now -> < 24 h, so warning fires).
+    sfoe_today = _quarter_hour_slots(
+        today_start, 96, lambda i: 0.08 + 0.01 * ((i // 4) % 12)
+    )
+    # Energy Price Forecast EU has 24 h published + 48 h forecast (hourly).
+    epf_today = [
+        {"start": (today_start + h * HOUR).isoformat(), "value": 0.16 + 0.02 * (h % 12)}
+        for h in range(24)
+    ]
+    epf_forecast = [
+        {"start": (today_start + (24 + h) * HOUR).isoformat(), "value": 0.20 + 0.02 * (h % 12)}
+        for h in range(48)
+    ]
+    hass.states.async_set(
+        "sensor.epf_ch_price_forecast_series",
+        "0.20",
+        {
+            "data_status": "fresh",
+            "data_updated": now.isoformat(),
+            "raw_today": epf_today,
+            "raw_tomorrow": [],
+            "raw_forecast": epf_forecast,
+        },
+    )
+    hass.states.async_set(
+        "sensor.sfoe_feedin",
+        "0.10",
+        {"raw_today": sfoe_today, "raw_tomorrow": []},
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            CONF_TIME_STEP: 15,
+            "horizon_hours": 24,
+            "tariff": {
+                "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+                "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+            },
+            CONF_PRICE: {
+                CONF_PROFILE: "price/energypriceforecast",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.epf_ch_price_forecast_series"},
+            },
+            CONF_SELL_PRICE: {
+                CONF_PROFILE: "price/sfoe",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.sfoe_feedin"},
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    loaded = await async_load_profiles(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    coordinator.profiles = loaded.profiles
+
+    inputs, built = await coordinator._build(ACTION_MPC)
+
+    real_sfoe_end = today_start + timedelta(minutes=15 * 95)
+    assert inputs.sell_price is not None
+    assert inputs.sell_price.end > real_sfoe_end
+    assert inputs.sell_price_source_end == real_sfoe_end
+    assert built.projected_periods.get("prod_price_forecast", 0) == 0
+    assert len(coordinator.sell_price_calibration) == 24
+    assert len(coordinator.price_calibration) == 0
+    assert any("Estimated sell prices from" in warning for warning in built.warnings)
+
+
+async def test_optional_forecast_extends_both_buy_and_independent_sell_with_separate_calibration(
+    hass: HomeAssistant,
+):
+    """ElCom + SFOE + Energy Price Forecast EU calibrates buy and sell separately."""
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_PRICE,
+        CONF_PROFILE,
+        CONF_PROFILE_OPTIONS,
+        CONF_SELL_PRICE,
+        CONF_TIME_STEP,
+    )
+    from custom_components.emhass_companion.profiles import async_load_profiles
+
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    today_start = now - timedelta(hours=6)
+
+    # ElCom (~0.30 CHF/kWh) and SFOE (~0.10 CHF/kWh) both stop after 24 h.
+    elcom_today = _quarter_hour_slots(
+        today_start, 96, lambda i: 0.24 + 0.015 * ((i // 4) % 12)
+    )
+    sfoe_today = _quarter_hour_slots(
+        today_start, 96, lambda i: 0.08 + 0.005 * ((i // 4) % 12)
+    )
+    epf_forecast = [
+        {"start": (today_start + h * HOUR).isoformat(), "value": 0.16 + 0.01 * (h % 12)}
+        for h in range(72)
+    ]
+    hass.states.async_set("sensor.elcom_vario", "0.30", {"raw_today": elcom_today, "raw_tomorrow": []})
+    hass.states.async_set("sensor.sfoe_feedin", "0.10", {"raw_today": sfoe_today, "raw_tomorrow": []})
+    hass.states.async_set(
+        "sensor.epf_ch_price_forecast_series",
+        "0.20",
+        {
+            "data_status": "fresh",
+            "data_updated": now.isoformat(),
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": epf_forecast,
+        },
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            CONF_TIME_STEP: 15,
+            "horizon_hours": 24,
+            "tariff": {
+                "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+                "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+            },
+            CONF_PRICE: {
+                CONF_PROFILE: "price/elcom",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.elcom_vario"},
+            },
+            CONF_SELL_PRICE: {
+                CONF_PROFILE: "price/sfoe",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.sfoe_feedin"},
+            },
+            "price_forecast": {
+                "provider": "energypriceforecast",
+                "entity_id": "sensor.epf_ch_price_forecast_series",
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    loaded = await async_load_profiles(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    coordinator.profiles = loaded.profiles
+
+    inputs, built = await coordinator._build(ACTION_MPC)
+
+    real_end = today_start + timedelta(minutes=15 * 95)
+    assert inputs.buy_price is not None and inputs.buy_price.end > real_end
+    assert inputs.sell_price is not None and inputs.sell_price.end > real_end
+    assert inputs.price_source_end == real_end
+    assert inputs.sell_price_source_end == real_end
+    # Separate calibration histories keep buy (~1.5x forecast) and sell (~0.5x forecast) distinct.
+    assert len(coordinator.price_calibration) == 24
+    assert len(coordinator.sell_price_calibration) == 24
+    future_t = today_start + 30 * HOUR
+    assert inputs.buy_price.value_at(future_t) == pytest.approx(
+        3.0 * inputs.sell_price.value_at(future_t), rel=0.05
+    )
+    assert any("Estimated prices from" in w for w in built.warnings)
+    assert any("Estimated sell prices from" in w for w in built.warnings)
+
+    # Persisted sell calibration restores cleanly across reloads.
+    await coordinator._sell_price_calibration_store.async_save(
+        coordinator.sell_price_calibration.to_json()
+    )
+    restored = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    restored._sell_price_calibration_store = coordinator._sell_price_calibration_store
+    await restored.async_load_price_calibration()
+    assert len(restored.sell_price_calibration) == 24
+
+
+async def test_stale_primary_forecast_does_not_extend_independent_sell_source(
+    hass: HomeAssistant,
+):
+    """A stale forecast-bearing import source must not be used to fill sell_spot."""
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_PRICE,
+        CONF_PROFILE,
+        CONF_PROFILE_OPTIONS,
+        CONF_SELL_PRICE,
+        CONF_TIME_STEP,
+    )
+    from custom_components.emhass_companion.profiles import async_load_profiles
+
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    today_start = now - timedelta(hours=6)
+    sfoe_today = _quarter_hour_slots(today_start, 96, lambda i: 0.10 + 0.005 * ((i // 4) % 12))
+    epf_today = [
+        {"start": (today_start + h * HOUR).isoformat(), "value": 0.20 + 0.01 * (h % 12)}
+        for h in range(24)
+    ]
+    epf_forecast = [
+        {"start": (today_start + (24 + h) * HOUR).isoformat(), "value": 0.22 + 0.01 * (h % 12)}
+        for h in range(48)
+    ]
+    hass.states.async_set(
+        "sensor.epf_ch_price_forecast_series",
+        "0.20",
+        {
+            "data_status": "stale",
+            "raw_today": epf_today,
+            "raw_tomorrow": [],
+            "raw_forecast": epf_forecast,
+        },
+    )
+    hass.states.async_set(
+        "sensor.sfoe_feedin",
+        "0.10",
+        {"raw_today": sfoe_today, "raw_tomorrow": []},
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            CONF_TIME_STEP: 15,
+            "horizon_hours": 24,
+            "tariff": {
+                "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+                "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+            },
+            CONF_PRICE: {
+                CONF_PROFILE: "price/energypriceforecast",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.epf_ch_price_forecast_series"},
+            },
+            CONF_SELL_PRICE: {
+                CONF_PROFILE: "price/sfoe",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.sfoe_feedin"},
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    loaded = await async_load_profiles(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    coordinator.profiles = loaded.profiles
+
+    inputs, built = await coordinator._build(ACTION_MPC)
+
+    real_sfoe_end = today_start + timedelta(minutes=15 * 95)
+    assert inputs.sell_price is not None
+    assert inputs.sell_price.end == real_sfoe_end
+    assert inputs.sell_price_source_end == real_sfoe_end
+    assert len(coordinator.sell_price_calibration) == 0
+    assert "Price source data is stale." in built.warnings
+
+
+async def test_hourly_sell_source_extended_by_quarter_hourly_forecast_preserves_final_hour(
+    hass: HomeAssistant,
+):
+    """A 15-min forecast must not overwrite the last 45 min of an hourly export slot."""
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_PRICE,
+        CONF_PROFILE,
+        CONF_PROFILE_OPTIONS,
+        CONF_SELL_PRICE,
+        CONF_TIME_STEP,
+    )
+    from custom_components.emhass_companion.coordinator import EmhassData
+    from custom_components.emhass_companion.metering import build_prices_callable
+    from custom_components.emhass_companion.profiles import async_load_profiles
+
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    today_start = now - timedelta(hours=6)
+
+    # Hourly export source (24 hourly slots; final slot starts at today_start + 23h and covers
+    # until today_start + 24h).
+    hourly_sell = [
+        {"start": (today_start + h * HOUR).isoformat(), "value": 0.10 + 0.005 * (h % 12)}
+        for h in range(24)
+    ]
+    final_hour_start = today_start + 23 * HOUR
+    final_hour_end = today_start + 24 * HOUR
+    final_hour_value = 0.10 + 0.005 * (23 % 12)
+
+    # Quarter-hourly Energy Price Forecast EU primary source (24h published + 48h forecast at 15-min
+    # cadence so the blended sell series has a 15-min modal step).
+    epf_today = _quarter_hour_slots(
+        today_start, 96, lambda i: 0.20 + 0.01 * ((i // 4) % 12) + 0.002 * (i % 4)
+    )
+    epf_forecast = _quarter_hour_slots(
+        final_hour_end, 192, lambda i: 0.25 + 0.01 * ((i // 4) % 12)
+    )
+    hass.states.async_set(
+        "sensor.epf_ch_price_forecast_series",
+        "0.20",
+        {
+            "data_status": "fresh",
+            "data_updated": now.isoformat(),
+            "raw_today": epf_today,
+            "raw_tomorrow": [],
+            "raw_forecast": epf_forecast,
+        },
+    )
+    hass.states.async_set(
+        "sensor.sfoe_hourly",
+        "0.10",
+        {"raw_today": hourly_sell, "raw_tomorrow": []},
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={
+            CONF_TIME_STEP: 15,
+            "horizon_hours": 24,
+            "tariff": {
+                "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+                "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+            },
+            CONF_PRICE: {
+                CONF_PROFILE: "price/energypriceforecast",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.epf_ch_price_forecast_series"},
+            },
+            CONF_SELL_PRICE: {
+                CONF_PROFILE: "price/sfoe",
+                CONF_PROFILE_OPTIONS: {"entity": "sensor.sfoe_hourly"},
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    loaded = await async_load_profiles(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    coordinator.profiles = loaded.profiles
+
+    inputs, _ = await coordinator._build(ACTION_MPC)
+
+    assert inputs.sell_price is not None
+    assert inputs.sell_price_source_end == final_hour_start
+    assert inputs.sell_price_valid_until == final_hour_end
+    # Final published hourly slot stays intact across all 60 minutes (no 23:15/23:30/23:45 overwrite).
+    for minutes in (0, 15, 30, 45):
+        assert inputs.sell_price.value_at(
+            final_hour_start + timedelta(minutes=minutes)
+        ) == pytest.approx(final_hour_value)
+    assert any(p.time == final_hour_end for p in inputs.sell_price)
+    assert not any(final_hour_start < p.time < final_hour_end for p in inputs.sell_price)
+
+    # Metering uses the exclusive cutoff from the unblended hourly sell source, not the 15-min
+    # blended step.
+    coordinator.data = EmhassData(
+        buy_price=inputs.buy_price,
+        sell_price=inputs.sell_price,
+        sell_price_source_end=inputs.sell_price_source_end,
+        sell_price_valid_until=inputs.sell_price_valid_until,
+    )
+    prices_fn = build_prices_callable(coordinator)
+    priced = prices_fn(final_hour_start + timedelta(minutes=45))
+    assert priced is not None
+    assert priced.sell == pytest.approx(final_hour_value)
+    assert prices_fn(final_hour_end) is None
+
+
+

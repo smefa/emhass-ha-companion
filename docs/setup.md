@@ -432,7 +432,11 @@ source** if your bidding zone receives published exchange prices or you have
 linked an *Own price source* (Nord Pool or ENTSO-e) inside Energy Price
 Forecast EU. When used as the primary price source, forecast hours beyond the
 published day-ahead prices are included automatically and the separate
-**Look further ahead** step is skipped. If your bidding zone is forecast-only
+**Look further ahead** step is skipped. If you also configure an independent
+export price source without its own forecast (such as SFOE), Companion extends
+that export series using the available forecast (from the optional forecast
+provider or from the forecast-bearing import source) with a separate
+calibration history. If your bidding zone is forecast-only
 and has no *Own price source* linked, Companion lists Energy Price Forecast EU
 as unavailable as a primary price source and directs you to use it on the
 optional price-forecast step instead.
