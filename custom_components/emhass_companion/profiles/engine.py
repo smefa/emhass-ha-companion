@@ -211,7 +211,9 @@ def _read_attributes_with_forecast(
             missing.append(entity_id)
             continue
         found += 1
-        if data_status is None and isinstance(raw_status := state.attributes.get("data_status"), str):
+        if data_status is None and isinstance(
+            raw_status := state.attributes.get("data_status"), str
+        ):
             data_status = raw_status
         if data_updated is None and (raw_updated := state.attributes.get("data_updated")):
             try:

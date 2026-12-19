@@ -1163,8 +1163,7 @@ class SavingsTracker:
                     self.ledger.stored_start_kwh = stored
                 else:
                     buffered_net = (
-                        self._pending_energy.battery_charge
-                        - self._pending_energy.battery_discharge
+                        self._pending_energy.battery_charge - self._pending_energy.battery_discharge
                     )
                     self.ledger.stored_start_kwh = max(stored - buffered_net, 0.0)
 

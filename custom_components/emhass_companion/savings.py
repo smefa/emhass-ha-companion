@@ -220,9 +220,7 @@ def _fleet_internal_transfer_kwh(by_battery: Mapping[str, tuple[float, float]]) 
     if len(by_battery) < 2:
         return 0.0
     net_charging = sum(max(charge - discharge, 0.0) for charge, discharge in by_battery.values())
-    net_discharging = sum(
-        max(discharge - charge, 0.0) for charge, discharge in by_battery.values()
-    )
+    net_discharging = sum(max(discharge - charge, 0.0) for charge, discharge in by_battery.values())
     return min(net_charging, net_discharging)
 
 

@@ -498,7 +498,11 @@ async def test_energypriceforecast_forecast_only_is_listed_as_unusable_price_sou
     hass.states.async_set(
         "sensor.epf_se2_price_forecast_series",
         "0.73",
-        {"raw_today": [], "raw_tomorrow": [], "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}]},
+        {
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}],
+        },
     )
 
     entry = await _setup_entry(hass)
@@ -591,7 +595,11 @@ async def test_energypriceforecast_with_real_prices_validates_sensor_and_skips_f
     hass.states.async_set(
         only_ent.entity_id,
         "0.73",
-        {"raw_today": [], "raw_tomorrow": [], "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}]},
+        {
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}],
+        },
     )
 
     entry = await _setup_entry(

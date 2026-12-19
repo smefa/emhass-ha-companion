@@ -140,12 +140,14 @@ from .peaks import PeakTracker, days_in_current_period, effective_rate_per_kw
 from .phase_guard import PhaseGuard
 from .price_forecast import (
     PROVIDER_ENERGYPRICEFORECAST,
-    STALE_LIMIT as PRICE_FORECAST_STALE_LIMIT,
     CalibrationHistory,
     EntityPriceForecastClient,
     PriceForecastClient,
     PriceForecastError,
     fill_with_forecast,
+)
+from .price_forecast import (
+    STALE_LIMIT as PRICE_FORECAST_STALE_LIMIT,
 )
 from .profiles import (
     Profile,

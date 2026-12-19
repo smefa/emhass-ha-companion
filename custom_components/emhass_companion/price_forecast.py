@@ -350,12 +350,7 @@ def _forecast_has_gaps(
             continue
         if gap <= step * 1.5:
             continue
-        if (
-            step < hour
-            and gap == hour
-            and earlier.time.minute == 0
-            and later.time.minute == 0
-        ):
+        if step < hour and gap == hour and earlier.time.minute == 0 and later.time.minute == 0:
             switched_to_hourly = True
             continue
         return True

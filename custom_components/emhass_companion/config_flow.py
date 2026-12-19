@@ -42,7 +42,6 @@ from .const import (
     CONF_API_KEY,
     CONF_API_TOKEN,
     CONF_AREA,
-    CONF_ENTITY_ID,
     CONF_AVAILABILITY_SCHEDULE,
     CONF_BASE_TEMPERATURE,
     CONF_BATTERY_CHARGE_ENERGY_ENTITY,
@@ -78,6 +77,7 @@ from .const import (
     CONF_EMHASS_STANDARD_NAMES,
     CONF_END_SOC_MODE,
     CONF_ENERGY_NEEDED,
+    CONF_ENTITY_ID,
     CONF_FLEET_BATTERY,
     CONF_FLEET_CONTROL,
     CONF_FLEET_ENABLED,
@@ -838,9 +838,7 @@ _ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS: Final = frozenset(
 )
 
 
-def _is_energypriceforecast_price_entity(
-    hass: HomeAssistant, reg_entry: er.RegistryEntry
-) -> bool:
+def _is_energypriceforecast_price_entity(hass: HomeAssistant, reg_entry: er.RegistryEntry) -> bool:
     """Whether an Energy Price Forecast EU registry entry is a spot or retail price sensor."""
     if reg_entry.translation_key is not None:
         return reg_entry.translation_key in _ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS
@@ -850,14 +848,11 @@ def _is_energypriceforecast_price_entity(
     if state is None:
         return False
     if not any(
-        isinstance(state.attributes.get(attr), list)
-        for attr in _ENERGYPRICEFORECAST_SERIES_ATTRS
+        isinstance(state.attributes.get(attr), list) for attr in _ENERGYPRICEFORECAST_SERIES_ATTRS
     ):
         return False
     unit = str(state.attributes.get("unit_of_measurement") or "").lower()
-    if "co2" in unit or "co2" in reg_entry.entity_id.lower():
-        return False
-    return True
+    return "co2" not in unit and "co2" not in reg_entry.entity_id.lower()
 
 
 def _energypriceforecast_series_entities(hass: HomeAssistant | None) -> list[str]:
@@ -948,10 +943,7 @@ def price_forecast_schema(
     forecast = forecast or {}
     current_provider = str(forecast.get(CONF_PROVIDER) or PROVIDER_NONE)
     options = [PROVIDER_NONE, *PROVIDERS]
-    if (
-        _energypriceforecast_installed(hass)
-        or current_provider == PROVIDER_ENERGYPRICEFORECAST
-    ):
+    if _energypriceforecast_installed(hass) or current_provider == PROVIDER_ENERGYPRICEFORECAST:
         options.append(PROVIDER_ENERGYPRICEFORECAST)
     if current_provider not in options:
         current_provider = PROVIDER_NONE
@@ -1185,9 +1177,7 @@ class _PriceFlowMixin:
             epf_blocked = next(
                 p for p in integrations if p.key == PRICE_ENERGYPRICEFORECAST_PROFILE
             )
-            integrations = [
-                p for p in integrations if p.key != PRICE_ENERGYPRICEFORECAST_PROFILE
-            ]
+            integrations = [p for p in integrations if p.key != PRICE_ENERGYPRICEFORECAST_PROFILE]
             integration_keys = {profile.key for profile in integrations}
 
         suggested_kind = None
@@ -1328,7 +1318,9 @@ class _PriceFlowMixin:
                         self._price_tariff["buy"] = dict(IDENTITY_TARIFF["buy"])
                         self._price_forecast = {}
                         return await self.async_step_sell_price_options()
-                    self._price_tariff = {side: dict(rule) for side, rule in IDENTITY_TARIFF.items()}
+                    self._price_tariff = {
+                        side: dict(rule) for side, rule in IDENTITY_TARIFF.items()
+                    }
                     self._price_forecast = {}
                     return await self._async_price_finish()
                 return await self.async_step_buy_price()
@@ -1456,9 +1448,7 @@ class _PriceFlowMixin:
         integration_key = (
             self._sell_price_key if side == "sell" and self._sell_price_key else self._price_key
         )
-        ends_here = (
-            side == "sell" and self._skips_price_forecast() and self._PRICE_FLOW_ENDS
-        )
+        ends_here = side == "sell" and self._skips_price_forecast() and self._PRICE_FLOW_ENDS
         return self.async_show_form(
             last_step=ends_here,
             step_id=f"{side}_price",

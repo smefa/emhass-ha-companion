@@ -126,9 +126,7 @@ def test_forecast_callable_forwards_live_carry_price():
         soc_percent=40,
     )
 
-    forecast = build_forecast_callable(coordinator, carry_price=lambda: 2.0)(
-        T0, timedelta(hours=2)
-    )
+    forecast = build_forecast_callable(coordinator, carry_price=lambda: 2.0)(T0, timedelta(hours=2))
 
     assert forecast is not None
     assert forecast.storage_carry == pytest.approx(-7.0)

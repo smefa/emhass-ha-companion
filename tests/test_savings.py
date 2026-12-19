@@ -759,9 +759,7 @@ def test_mixed_pv_and_grid_charging_splits_unexported_surplus_from_import():
     # Simultaneous import and export: only unexported PV surplus (5 - 3 - 1.5 = 0.5)
     # counts as PV charging; the other 1.5 kWh is grid-sourced.
     ledger.record(
-        IntervalEnergy(
-            pv=5.0, house_load=3.0, exported=1.5, imported=1.5, battery_charge=2.0
-        ),
+        IntervalEnergy(pv=5.0, house_load=3.0, exported=1.5, imported=1.5, battery_charge=2.0),
         PRICES,
     )
     expected_cost = (3.0 + 1.5) * BUY + (1.0 + 0.5) * SELL
@@ -993,13 +991,39 @@ def test_summarize_history_rolls_up_7d_month_and_all_time_with_live_today():
 
     history = [
         # Outside 7d and outside Nov, included in all_time.
-        DailySummary("2026-10-20", actual_cost=10.0, total_savings=5.0, solar_savings=3.0, battery_savings=2.0),
+        DailySummary(
+            "2026-10-20",
+            actual_cost=10.0,
+            total_savings=5.0,
+            solar_savings=3.0,
+            battery_savings=2.0,
+        ),
         # Inside 7d (Oct 28..Nov 3), outside Nov.
-        DailySummary("2026-10-30", actual_cost=8.0, total_savings=4.0, solar_savings=4.0, battery_savings=0.0, storage_carry=6.0),
+        DailySummary(
+            "2026-10-30",
+            actual_cost=8.0,
+            total_savings=4.0,
+            solar_savings=4.0,
+            battery_savings=0.0,
+            storage_carry=6.0,
+        ),
         # Inside 7d AND inside Nov (carry telescopes with Oct 30).
-        DailySummary("2026-11-01", actual_cost=6.0, total_savings=9.0, solar_savings=3.0, battery_savings=6.0, storage_carry=-6.0),
+        DailySummary(
+            "2026-11-01",
+            actual_cost=6.0,
+            total_savings=9.0,
+            solar_savings=3.0,
+            battery_savings=6.0,
+            storage_carry=-6.0,
+        ),
         # Duplicate for today must be ignored so live today is never double-counted.
-        DailySummary("2026-11-03", actual_cost=999.0, total_savings=999.0, solar_savings=999.0, battery_savings=0.0),
+        DailySummary(
+            "2026-11-03",
+            actual_cost=999.0,
+            total_savings=999.0,
+            solar_savings=999.0,
+            battery_savings=0.0,
+        ),
     ]
     today = Ledger(day="2026-11-03", battery_enabled=False)
     today.record(IntervalEnergy(imported=1.0, pv=2.0), Prices(buy=2.0, sell=0.5))
