@@ -123,7 +123,7 @@
               "buy_template": "Min egen formel"
             },
             "data_description": {
-              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "buy_template": "Exempel: `'{{ spot * 1.25 + 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -144,7 +144,7 @@
               "sell_template": "Min egen formel"
             },
             "data_description": {
-              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "sell_template": "Exempel: `'{{ spot - 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -717,7 +717,7 @@
               "buy_template": "Min egen formel"
             },
             "data_description": {
-              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "buy_template": "Exempel: `'{{ spot * 1.25 + 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -738,7 +738,7 @@
               "sell_template": "Min egen formel"
             },
             "data_description": {
-              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "sell_template": "Exempel: `'{{ spot - 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
