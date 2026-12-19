@@ -19,6 +19,8 @@
   "editor.history": "Historik",
   "editor.history_hours": "Timmar av historik",
   "editor.history_hours_help": "Hur långt tillbaka diagrammet sträcker sig före nu. 0 startar det vid nu.",
+  "editor.horizon_hours": "Timmar framåt",
+  "editor.horizon_hours_help": "Hur långt fram diagrammet sträcker sig. 0 ritar hela planen.",
   "editor.solar_entity": "Uppmätt soleffekt",
   "editor.solar_entity_help": "Om tom ritas det förflutna från den prognos som planen använde.",
   "editor.house_entity": "Uppmätt husförbrukning",

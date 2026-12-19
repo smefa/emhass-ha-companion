@@ -19,6 +19,8 @@
   "editor.history": "History",
   "editor.history_hours": "Hours of history",
   "editor.history_hours_help": "How far back the chart reaches before now. 0 starts it at now.",
+  "editor.horizon_hours": "Hours ahead",
+  "editor.horizon_hours_help": "How far ahead the chart reaches. 0 draws the whole plan.",
   "editor.solar_entity": "Measured solar power",
   "editor.solar_entity_help": "Left empty, the past is drawn from the forecast the plan used.",
   "editor.house_entity": "Measured house consumption",

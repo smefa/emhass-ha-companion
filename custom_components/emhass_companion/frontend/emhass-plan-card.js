@@ -9,7 +9,6 @@
 import {
   COLORS,
   CardEditor,
-  DEFAULT_HISTORY_HOURS,
   DEFAULT_PLAN_HISTORY_HOURS,
   cleanSections,
   clipSeries,
@@ -22,6 +21,7 @@ import {
   measuredBy,
   mergeHistory,
   readHistory,
+  recordedRuns,
   sectionGrid,
   series,
   showsSection,
@@ -161,7 +161,7 @@ class EmhassPlanCard extends HTMLElement {
   /** How far back the window reaches, in milliseconds. */
   _historyMs() {
     const hours = Number(this._config.history_hours);
-    return (Number.isFinite(hours) && hours >= 0 ? hours : DEFAULT_HISTORY_HOURS) * 3600000;
+    return (Number.isFinite(hours) && hours >= 0 ? hours : DEFAULT_PLAN_HISTORY_HOURS) * 3600000;
   }
 
   /**
@@ -170,11 +170,12 @@ class EmhassPlanCard extends HTMLElement {
    * Without this the card had nothing at all to the left of now -- an MPC run
    * begins at the timestep it was made in, so every line simply started at the
    * present and the whole left-hand side was blank rail. The recorder has the
-   * answer for all seven series in one call.
+   * answer for all series and deferrable loads in one call.
    */
-  _history(hass, hub, now) {
+  _history(hass, hub, loads, now) {
     const wanted = {};
     const invert = [];
+    const binary = [];
     // This card's own option wins where it is set -- pointing one card at a
     // different meter is a deliberate choice -- and the Companion's configured
     // sensor is the default under it.
@@ -191,7 +192,14 @@ class EmhassPlanCard extends HTMLElement {
       }
       wanted[name] = chosen || hub[key];
     }
-    return readHistory(this, hass, wanted, invert, this._historyMs(), now);
+    for (const entry of loads) {
+      if (entry.entities && entry.entities.running) {
+        const key = `load:${entry.id}`;
+        wanted[key] = entry.entities.running;
+        binary.push(key);
+      }
+    }
+    return readHistory(this, hass, wanted, invert, this._historyMs(), now, binary);
   }
 
   _render() {
@@ -232,7 +240,8 @@ class EmhassPlanCard extends HTMLElement {
     const hub = findHub(hass);
     const status = stateOf(hass, hub["sensor.optimization_status"]);
     const now = Date.now();
-    const past = this._history(hass, hub, now);
+    const loadEntries = showsSection(this._config, "show_loads") ? findLoads(hass) : [];
+    const past = this._history(hass, hub, loadEntries, now);
 
     // History in front of the plan on every lane, so the chart reads left to
     // right as one story: what happened, then what is going to.
@@ -268,12 +277,11 @@ class EmhassPlanCard extends HTMLElement {
       return;
     }
 
-    const loads = showsSection(this._config, "show_loads")
-      ? findLoads(hass).map((entry) => ({
-          name: entry.name,
-          points: series(stateOf(hass, entry.entities.scheduled_power), "schedule"),
-        }))
-      : [];
+    const loads = loadEntries.map((entry) => ({
+      name: entry.name,
+      points: series(stateOf(hass, entry.entities.scheduled_power), "schedule"),
+      history: past[`load:${entry.id}`] || [],
+    }));
 
     // Measured once the body is empty, so it is the room the chart has. Not
     // narrower than a phone in portrait: below that the labels collide anyway.
@@ -371,8 +379,14 @@ class EmhassPlanCard extends HTMLElement {
     // A price sample is the start of its interval. The window has to include
     // that interval, or the last hour is a point with no width.
     let t1 = Math.max(timeExtent(lists)[1], data.now);
-    for (const points of [data.buy, data.sell]) t1 = Math.max(t1, this._seriesEnd(points));
+    for (const points of [data.grid, data.battery, data.buy, data.sell]) {
+      t1 = Math.max(t1, this._seriesEnd(points));
+    }
     for (const load of data.loads) t1 = Math.max(t1, this._seriesEnd(load.points));
+    const ahead = Number(this._config.horizon_hours);
+    if (Number.isFinite(ahead) && ahead > 0) {
+      t1 = Math.min(t1, data.now + ahead * 3600000);
+    }
     const t0 = Math.min(data.now - this._historyMs(), t1 - 60000);
     const x = (t) => padL + ((t - t0) / (t1 - t0 || 1)) * (width - padL - padR);
     // Trimmed to the window rather than left to run off the edge, so a series
@@ -414,8 +428,8 @@ class EmhassPlanCard extends HTMLElement {
       // read as shapes. Grid and battery are set points held for the interval,
       // so they are drawn as steps, like the price lines.
       this._area(root, pv, x, y, COLORS.pv, y(0));
-      this._line(root, grid, x, y, COLORS.gridIn, 1.5, null, true);
-      this._line(root, battery, x, y, COLORS.battery, 1.5, null, true);
+      this._line(root, grid, x, y, COLORS.gridIn, 1.5, null, true, t1);
+      this._line(root, battery, x, y, COLORS.battery, 1.5, null, true, t1);
       this._line(root, houseLoad, x, y, COLORS.load, 2);
       top += powerH + gap;
     }
@@ -441,8 +455,8 @@ class EmhassPlanCard extends HTMLElement {
         this._axis(root, padL, width - padR, top, priceH, [cLo, cHi], (v) => v.toFixed(2));
         // Held flat for the interval. A price does not ramp between hours, and
         // a slope here is a tariff the house was never charged.
-        this._line(root, sell, x, yP, COLORS.sell, 1.5, null, true);
-        this._line(root, buy, x, yP, COLORS.buy, 1.5, null, true);
+        this._line(root, sell, x, yP, COLORS.sell, 1.5, null, true, t1);
+        this._line(root, buy, x, yP, COLORS.buy, 1.5, null, true, t1);
       }
 
       const soc = clip(data.soc);
@@ -471,9 +485,27 @@ class EmhassPlanCard extends HTMLElement {
       let rowY = top;
       data.loads.forEach((entry) => {
         this._panel(root, ctx, rowY, loadH);
+        // Recorded runs sit in the shaded past half; planned blocks start at
+        // now so the divider cleanly separates what happened from what is planned.
+        this._recordedBlocks(
+          root,
+          recordedRuns(entry.history, t0, Math.min(data.now, t1)),
+          x,
+          rowY + 3,
+          loadH - 6,
+        );
         // The blocks fill the box, and the name is laid over them with a halo
         // in the box's own colour so it stays readable where a run is under it.
-        this._blocks(root, clip(entry.points), x, rowY + 3, loadH - 6);
+        this._blocks(
+          root,
+          entry.points,
+          x,
+          rowY + 3,
+          loadH - 6,
+          Math.max(t0, data.now),
+          t1,
+          this._interval(entry.points),
+        );
         svg("text", {
           x: padL + 8, y: rowY + loadH / 2 + 4, fill: "var(--primary-text-color, #212121)",
           "font-size": 11, stroke: ctx.fill,
@@ -636,22 +668,23 @@ class EmhassPlanCard extends HTMLElement {
   }
 
   /** Held flat until the next sample, then a vertical step. One interval wide at the end. */
-  _stepPath(points, x, y) {
+  _stepPath(points, x, y, maxT) {
     const hold = this._interval(points);
     let d = "";
     for (let i = 0; i < points.length; i++) {
       const left = points[i].t;
-      const right = i + 1 < points.length ? points[i + 1].t : left + hold;
+      const rawRight = i + 1 < points.length ? points[i + 1].t : left + hold;
+      const right = Number.isFinite(maxT) ? Math.min(rawRight, maxT) : rawRight;
       const yy = y(points[i].v);
       d += `${i ? "L" : "M"}${x(left)},${yy}L${x(right)},${yy}`;
     }
     return d;
   }
 
-  _line(root, points, x, y, color, width, dash, stepped) {
+  _line(root, points, x, y, color, width, dash, stepped, maxT) {
     if (stepped ? !points.length : points.length < 2) return;
     svg("path", {
-      d: stepped ? this._stepPath(points, x, y) : this._curvePath(points, x, y),
+      d: stepped ? this._stepPath(points, x, y, maxT) : this._curvePath(points, x, y),
       fill: "none", stroke: color, "stroke-width": width,
       "stroke-dasharray": dash || null,
       "stroke-linejoin": stepped ? "miter" : "round",
@@ -669,16 +702,27 @@ class EmhassPlanCard extends HTMLElement {
     this._line(root, points, x, y, color, 1.5);
   }
 
-  _blocks(root, points, x, top, height) {
-    // A block spans from a point to the next one, so the last point needs a
-    // width taken from the preceding interval rather than being dropped.
+  _recordedBlocks(root, runs, x, top, height) {
+    for (const run of runs) {
+      svg("rect", {
+        x: x(run.start), y: top,
+        width: Math.max(x(run.end) - x(run.start), 1), height,
+        fill: COLORS.gridOut, "fill-opacity": 0.8, rx: 2,
+      }, root);
+    }
+  }
+
+  _blocks(root, points, x, top, height, minT, maxT, hold) {
+    // Compute each slot's true [start, end] before clipping to [minT, maxT], so
+    // an expired trailing slot cannot be shifted onto `now` as a phantom run.
     for (let i = 0; i < points.length; i++) {
       if (points[i].v <= 0) continue;
-      const start = points[i].t;
-      const end =
-        i + 1 < points.length
-          ? points[i + 1].t
-          : start + (i > 0 ? points[i].t - points[i - 1].t : 1800000);
+      const rawStart = points[i].t;
+      const step = Number.isFinite(hold) ? hold : i > 0 ? points[i].t - points[i - 1].t : 1800000;
+      const rawEnd = i + 1 < points.length ? points[i + 1].t : rawStart + step;
+      const start = Number.isFinite(minT) ? Math.max(rawStart, minT) : rawStart;
+      const end = Number.isFinite(maxT) ? Math.min(rawEnd, maxT) : rawEnd;
+      if (end <= start) continue;
       svg("rect", {
         x: x(start), y: top,
         width: Math.max(x(end) - x(start), 1), height,
@@ -706,8 +750,19 @@ function planSchema(hass) {
     icon: "mdi:history",
     schema: [
       {
-        name: "history_hours",
-        selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+        name: "",
+        type: "grid",
+        column_min_width: "200px",
+        schema: [
+          {
+            name: "history_hours",
+            selector: { number: { min: 0, max: 24, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+          },
+          {
+            name: "horizon_hours",
+            selector: { number: { min: 0, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } },
+          },
+        ],
       },
       {
         name: "",
@@ -731,6 +786,7 @@ class EmhassPlanCardEditor extends CardEditor {
     return {
       title: t(hass, "plan.editor.title"),
       history_hours: t(hass, "plan.editor.history_hours"),
+      horizon_hours: t(hass, "plan.editor.horizon_hours"),
       solar_entity: t(hass, "plan.editor.solar_entity"),
       house_entity: t(hass, "plan.editor.house_entity"),
       grid_entity: t(hass, "plan.editor.grid_entity"),
@@ -748,6 +804,7 @@ class EmhassPlanCardEditor extends CardEditor {
     const hass = this._hass;
     return {
       history_hours: t(hass, "plan.editor.history_hours_help"),
+      horizon_hours: t(hass, "plan.editor.horizon_hours_help"),
       solar_entity: t(hass, "plan.editor.solar_entity_help"),
       house_entity: t(hass, "plan.editor.house_entity_help"),
       grid_entity: t(hass, "plan.editor.grid_entity_help"),
@@ -772,6 +829,8 @@ class EmhassPlanCardEditor extends CardEditor {
     }
     const hours = Number(this._config.history_hours);
     data.history_hours = Number.isFinite(hours) ? hours : DEFAULT_PLAN_HISTORY_HOURS;
+    const ahead = Number(this._config.horizon_hours);
+    data.horizon_hours = Number.isFinite(ahead) ? ahead : 0;
     data.invert_battery = this._config.invert_battery === true;
     // Left out rather than set empty: an entity selector reads "" as a
     // selection that does not exist and clears itself on the next keystroke.
@@ -795,6 +854,7 @@ class EmhassPlanCardEditor extends CardEditor {
     ) {
       delete config.history_hours;
     }
+    if (!Number(config.horizon_hours)) delete config.horizon_hours;
     return config;
   }
 }

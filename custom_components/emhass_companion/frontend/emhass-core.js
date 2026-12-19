@@ -289,20 +289,62 @@ function clipSeries(points, from, to) {
  * states -- `unavailable` while an inverter reboots -- are dropped rather than
  * read as zero, which would draw a dead inverter as a battery at rest.
  */
-function recordedSeries(result, entityId, invert) {
+function recordedSeries(result, entityId, invert, binary) {
   const rows = result && entityId ? result[entityId] : null;
   if (!Array.isArray(rows)) return [];
   const points = [];
   for (const row of rows) {
-    const value = Number(row.s !== undefined ? row.s : row.state);
+    const raw = row.s !== undefined ? row.s : row.state;
     // `lu` on a compressed row, `lc` when only the changed-at survived, and
     // the spelled-out key if the response was not compressed at all.
     let seconds = row.lu !== undefined ? row.lu : row.lc;
     if (seconds === undefined) seconds = row.last_updated;
-    if (!Number.isFinite(value) || !Number.isFinite(Number(seconds))) continue;
-    points.push({ t: Number(seconds) * 1000, v: invert ? -value : value });
+    if (!Number.isFinite(Number(seconds))) continue;
+    let value;
+    if (binary) {
+      // Any non-"on" state (including unavailable/unknown) closes an active run
+      // so a recorder outage never bridges an old "on" across hours of gaps.
+      value = raw === "on" ? 1 : 0;
+    } else {
+      value = Number(raw);
+      if (!Number.isFinite(value)) continue;
+      if (invert) value = -value;
+    }
+    points.push({ t: Number(seconds) * 1000, v: value });
   }
   return points.sort((a, b) => a.t - b.t);
+}
+
+/**
+ * On-intervals from a recorded binary series, clipped to `[from, to]`.
+ *
+ * Recorder history only emits points on state changes, so an `on` state stays
+ * in force until the next recorded point -- or up to `to` when it is still on
+ * at the end of the window. Consecutive `on` points merge into one interval.
+ */
+function recordedRuns(points, from, to) {
+  if (!Array.isArray(points) || !points.length || !(to > from)) return [];
+  const runs = [];
+  let open = null;
+  for (let i = 0; i < points.length; i++) {
+    const start = points[i].t;
+    if (start >= to) break;
+    const end = i + 1 < points.length ? Math.min(points[i + 1].t, to) : to;
+    if (end <= from) continue;
+    const clippedStart = Math.max(start, from);
+    if (points[i].v > 0) {
+      if (open && clippedStart <= open.end) open.end = Math.max(open.end, end);
+      else {
+        if (open) runs.push(open);
+        open = { start: clippedStart, end };
+      }
+    } else if (open) {
+      runs.push(open);
+      open = null;
+    }
+  }
+  if (open) runs.push(open);
+  return runs;
 }
 
 /**
@@ -371,8 +413,9 @@ const SMOOTHED_HISTORY = ["pv", "load", "grid", "battery"];
  * is positive while charging. Ids are deduplicated, since two names pointed at
  * one sensor is a configuration a user can and does write.
  */
-function readHistory(card, hass, wanted, invert, span, now) {
+function readHistory(card, hass, wanted, invert, span, now, binary) {
   const names = Object.keys(wanted);
+  const binaryList = Array.isArray(binary) ? binary : [];
   const empty = {};
   for (const name of names) empty[name] = [];
   if (!span || typeof hass.callWS !== "function") return card._historyPoints || empty;
@@ -401,8 +444,17 @@ function readHistory(card, hass, wanted, invert, span, now) {
       .then((result) => {
         const points = {};
         for (const name of names) {
-          const raw = recordedSeries(result, wanted[name], invert.indexOf(name) !== -1);
-          points[name] = SMOOTHED_HISTORY.indexOf(name) !== -1 ? smoothSeries(raw, 15 * 60000, now) : raw;
+          const isBinary = binaryList.indexOf(name) !== -1;
+          const raw = recordedSeries(
+            result,
+            wanted[name],
+            !isBinary && invert.indexOf(name) !== -1,
+            isBinary,
+          );
+          points[name] =
+            !isBinary && SMOOTHED_HISTORY.indexOf(name) !== -1
+              ? smoothSeries(raw, 15 * 60000, now)
+              : raw;
         }
         card._historyPoints = points;
         card.refresh();
@@ -1412,6 +1464,7 @@ export {
   pastBand,
   pressButton,
   readHistory,
+  recordedRuns,
   sectionGrid,
   series,
   showsSection,
