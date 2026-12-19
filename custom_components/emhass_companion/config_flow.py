@@ -832,6 +832,89 @@ def _energypriceforecast_entity_has_real_prices(hass: HomeAssistant, entity_id: 
     return False
 
 
+_ENERGYPRICEFORECAST_SERIES_ATTRS: Final = ("raw_forecast", "raw_today", "raw_tomorrow")
+_ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS: Final = frozenset(
+    {"price_series", "retail_current_price"}
+)
+
+
+def _is_energypriceforecast_price_entity(
+    hass: HomeAssistant, reg_entry: er.RegistryEntry
+) -> bool:
+    """Whether an Energy Price Forecast EU registry entry is a spot or retail price sensor."""
+    if reg_entry.translation_key is not None:
+        return reg_entry.translation_key in _ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS
+    # Fallback when translation_key is absent (e.g. older versions or test fixtures):
+    # require a raw_* list attribute and exclude CO2/carbon intensity sensors.
+    state = hass.states.get(reg_entry.entity_id)
+    if state is None:
+        return False
+    if not any(
+        isinstance(state.attributes.get(attr), list)
+        for attr in _ENERGYPRICEFORECAST_SERIES_ATTRS
+    ):
+        return False
+    unit = str(state.attributes.get("unit_of_measurement") or "").lower()
+    if "co2" in unit or "co2" in reg_entry.entity_id.lower():
+        return False
+    return True
+
+
+def _energypriceforecast_series_entities(hass: HomeAssistant | None) -> list[str]:
+    """Return Energy Price Forecast EU spot/retail price sensor entity_ids."""
+    if hass is None:
+        return []
+    entries = hass.config_entries.async_entries(ENERGYPRICEFORECAST_DOMAIN)
+    entry_ids = {entry.entry_id for entry in entries}
+    registry = er.async_get(hass)
+    matched: list[str] = []
+    for reg_entry in registry.entities.values():
+        if reg_entry.domain != "sensor":
+            continue
+        if reg_entry.platform != ENERGYPRICEFORECAST_DOMAIN and (
+            reg_entry.config_entry_id not in entry_ids
+        ):
+            continue
+        if _is_energypriceforecast_price_entity(hass, reg_entry):
+            matched.append(reg_entry.entity_id)
+    return sorted(matched)
+
+
+def _energypriceforecast_entity_selector(
+    hass: HomeAssistant | None, current_entity: str | None = None
+) -> selector.EntitySelector:
+    """Entity selector scoped to Energy Price Forecast EU price-series sensors."""
+    entities = _energypriceforecast_series_entities(hass)
+    if entities:
+        if current_entity and current_entity not in entities:
+            entities = sorted([*entities, current_entity])
+        return selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                integration=ENERGYPRICEFORECAST_DOMAIN,
+                include_entities=entities,
+            )
+        )
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            domain="sensor",
+            integration=ENERGYPRICEFORECAST_DOMAIN,
+        )
+    )
+
+
+def _filter_energypriceforecast_schema(
+    schema: dict[Any, Any], hass: HomeAssistant | None, current_entity: str | None = None
+) -> dict[Any, Any]:
+    """Narrow the 'entity' selector on the Energy Price Forecast EU profile options form."""
+    filtered = dict(schema)
+    for key in list(filtered):
+        if getattr(key, "schema", key) == "entity":
+            filtered[key] = _energypriceforecast_entity_selector(hass, current_entity)
+            break
+    return filtered
+
+
 def _energypriceforecast_has_real_prices(hass: HomeAssistant) -> bool:
     """Whether any Energy Price Forecast EU entry provides published prices."""
     entries = hass.config_entries.async_entries(ENERGYPRICEFORECAST_DOMAIN)
@@ -846,6 +929,8 @@ def _energypriceforecast_has_real_prices(hass: HomeAssistant) -> bool:
         if reg_entry.platform != ENERGYPRICEFORECAST_DOMAIN and (
             reg_entry.config_entry_id not in entry_ids
         ):
+            continue
+        if not _is_energypriceforecast_price_entity(hass, reg_entry):
             continue
         state = hass.states.get(reg_entry.entity_id)
         if state is None:
@@ -882,7 +967,10 @@ def price_forecast_schema(
 
 
 def price_forecast_options_schema(
-    provider: str, forecast: dict[str, Any] | None = None
+    provider: str,
+    forecast: dict[str, Any] | None = None,
+    *,
+    hass: HomeAssistant | None = None,
 ) -> dict[Any, Any]:
     """Step 2 of the optional price-forecast flow: provider-specific settings."""
     forecast = forecast or {}
@@ -895,11 +983,8 @@ def price_forecast_options_schema(
             else vol.Required(FORECAST_ENTITY_FIELD)
         )
         return {
-            key: selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain="sensor",
-                    integration=ENERGYPRICEFORECAST_DOMAIN,
-                )
+            key: _energypriceforecast_entity_selector(
+                hass, str(default_entity) if default_entity else None
             ),
         }
     return {
@@ -1259,11 +1344,17 @@ class _PriceFlowMixin:
             )
         )
         skip = {"sell_price"} if fixed and has_sell_profile else frozenset()
+        schema = profile.selector_schema(hass=self.hass, skip=skip)
+        if self._price_key == PRICE_ENERGYPRICEFORECAST_PROFILE:
+            current_entity = stored_profile_options.get("entity")
+            schema = _filter_energypriceforecast_schema(
+                schema, self.hass, str(current_entity) if current_entity else None
+            )
         return self.async_show_form(
             last_step=fixed and not has_sell_profile and self._PRICE_FLOW_ENDS,
             step_id="price_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass, skip=skip)),
+                vol.Schema(schema),
                 _nest_suggested(stored_profile_options, profile.advanced_keys),
             ),
             errors=errors,
@@ -1303,11 +1394,17 @@ class _PriceFlowMixin:
                 else {}
             )
         )
+        schema = profile.selector_schema(hass=self.hass)
+        if self._sell_price_key == PRICE_ENERGYPRICEFORECAST_PROFILE:
+            current_entity = stored_profile_options.get("entity")
+            schema = _filter_energypriceforecast_schema(
+                schema, self.hass, str(current_entity) if current_entity else None
+            )
         return self.async_show_form(
             last_step=False,
             step_id="sell_price_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass)),
+                vol.Schema(schema),
                 _nest_suggested(stored_profile_options, profile.advanced_keys),
             ),
             errors=errors,
@@ -1402,7 +1499,9 @@ class _PriceFlowMixin:
         return self.async_show_form(
             last_step=self._PRICE_FLOW_ENDS,
             step_id="price_forecast_options",
-            data_schema=vol.Schema(price_forecast_options_schema(provider, forecast)),
+            data_schema=vol.Schema(
+                price_forecast_options_schema(provider, forecast, hass=self.hass)
+            ),
         )
 
 
