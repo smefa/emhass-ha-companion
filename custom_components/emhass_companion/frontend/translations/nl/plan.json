@@ -19,6 +19,8 @@
   "editor.history": "Historie",
   "editor.history_hours": "Uren historie",
   "editor.history_hours_help": "Hoever de grafiek teruggaat vóór nu. Bij 0 begint ze bij nu.",
+  "editor.horizon_hours": "Uren vooruit",
+  "editor.horizon_hours_help": "Hoe ver de grafiek vooruit reikt. Bij 0 wordt de hele planning getekend.",
   "editor.solar_entity": "Gemeten zonnevermogen",
   "editor.solar_entity_help": "Als dit leeg blijft, wordt het verleden getekend uit de voorspelling die de planning gebruikte.",
   "editor.house_entity": "Gemeten woningverbruik",

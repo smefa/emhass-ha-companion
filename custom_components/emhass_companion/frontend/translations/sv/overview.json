@@ -88,6 +88,8 @@
   "editor.title": "Rubrik",
   "editor.history_hours": "Timmar av historik",
   "editor.history_hours_helper": "Hur långt bakåt fönstret når. 0 låter kortet börja vid nu.",
+  "editor.horizon_hours": "Timmar framåt",
+  "editor.horizon_hours_helper": "Hur långt framåt fönstret når. 0 visar hela planen.",
   "editor.solar_entity": "Uppmätt solenergi",
   "editor.solar_entity_helper": "Om tomt ritas det förflutna utifrån den prognos planen använde.",
   "editor.battery_entity": "Uppmätt batterieffekt",

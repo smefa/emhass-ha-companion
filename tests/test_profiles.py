@@ -649,3 +649,29 @@ def test_steps_with_an_unset_target_are_left_out_of_what_is_proposed():
     untargeted = {"service": "notify.notify", "data": {}}
 
     assert without_skipped_steps([unset, set_, untargeted]) == [set_, untargeted]
+
+
+def test_forecast_attributes_requires_attributes_source():
+    doc = {
+        "name": "Bad forecast attrs",
+        "kind": "price",
+        "version": 1,
+        "source": {
+            "type": "service",
+            "service": "nordpool.get_prices_for_date",
+            "forecast_attributes": ["raw_forecast"],
+        },
+        "series": {"time": "start", "value": "value"},
+    }
+    with pytest.raises(ProfileError, match="forecast_attributes"):
+        validate_document(doc)
+
+
+def test_energypriceforecast_builtin_profile_declares_includes_forecast():
+    raw = load_yaml(str(BUILTIN_ROOT / "price" / "energypriceforecast.yaml"))
+    profile = _profile(validate_document(raw))
+    assert profile.includes_forecast is True
+
+    nordpool_raw = load_yaml(str(BUILTIN_ROOT / "price" / "nordpool_custom.yaml"))
+    nordpool = _profile(validate_document(nordpool_raw))
+    assert nordpool.includes_forecast is False

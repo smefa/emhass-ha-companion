@@ -49,7 +49,11 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
@@ -69,7 +73,16 @@ from .const import (
 )
 from .energy_counter import advance_counter
 from .fleet import PRIMARY_BATTERY_ID
-from .savings import Forecast, IntervalEnergy, Ledger, Prices, forecast_costs
+from .savings import (
+    DailySummary,
+    Forecast,
+    IntervalEnergy,
+    Ledger,
+    Prices,
+    forecast_costs,
+    merge_interval_energy,
+    summarize_history,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,6 +116,34 @@ Over it, there is no honest price to use (the gap likely spans an hour
 boundary, possibly several), so the energy is counted into ``unpriced_kwh``
 and left uncosted rather than priced at whatever the tariff happens to say now.
 """
+
+_MAX_POWER_KW = 60.0
+"""Upper sanity bound for a single residential meter reading, in kW.
+
+Catches inverter/Modbus reconnect glitches (such as 65535 W sentinels or
+wrong-unit spikes) before they can poison a day's ledger.
+"""
+
+_MIN_ENERGY_STEP_KWH = 15.0
+"""Minimum single-step energy delta allowed even over very short intervals.
+
+Quantised or burst-reporting energy counters can legitimately jump several kWh
+between closely spaced events, while a true glitch (100+ kWh in seconds) is
+rejected without advancing the baseline.
+"""
+
+_ALIGN_WINDOW = timedelta(seconds=60)
+"""Window over which asynchronous energy-counter deltas are coalesced.
+
+When a site has a battery and at least one cumulative energy counter, PV and
+battery-charge counters often report seconds apart on independent polls.
+Coalescing deltas within the same price period before calling ``Ledger.record``
+keeps PV-surplus charging aligned with PV production instead of falling back to
+the grid buy price.
+"""
+
+_MAX_HISTORY_DAYS = 1095
+"""Maximum number of frozen daily rollups retained in ``.storage`` (~3 years)."""
 
 
 SETTLE_MINUTES = tuple(range(0, 60, 5))
@@ -188,6 +229,8 @@ class Meter:
         self.invert = invert
         self._last_value: float | None = None
         self._last_time: datetime | None = None
+        self._last_change_time: datetime | None = None
+        self._rejected_spike: tuple[float, datetime | None] | None = None
 
     @property
     def last_time(self) -> datetime | None:
@@ -209,7 +252,26 @@ class Meter:
             # branch also refuses to advance ``_last_time``, without pretending
             # it all happened in one instant.
             return 0.0
-        self._last_value, moved = advance_counter(self._last_value, reading)
+        obs_time = state.last_updated if state is not None else None
+        if self._rejected_spike == (reading, obs_time):
+            return 0.0
+        new_baseline, moved = advance_counter(self._last_value, reading)
+        if moved > 0 and self._last_change_time is not None:
+            hours = max((now - self._last_change_time).total_seconds() / 3600, 0.0)
+            max_kwh = max(_MIN_ENERGY_STEP_KWH, _MAX_POWER_KW * hours)
+            if moved > max_kwh:
+                self._rejected_spike = (reading, obs_time)
+                _LOGGER.warning(
+                    "Ignoring implausible energy jump of %.3f kWh on %s (limit %.3f kWh)",
+                    moved,
+                    self.entity_id,
+                    max_kwh,
+                )
+                return 0.0
+        self._rejected_spike = None
+        if self._last_value is None or moved > 0:
+            self._last_change_time = now
+        self._last_value = new_baseline
         self._last_time = now
         return moved
 
@@ -226,12 +288,22 @@ class Meter:
             return
         self._last_value = historical._last_value
         self._last_time = now
+        self._last_change_time = now
+        self._rejected_spike = None
         self._take_energy_from(state, now)
 
     # -- power sensors --------------------------------------------------------
 
     def _take_power_from(self, state: State | None, now: datetime) -> float:
         reading = _power_kw(state)
+        if reading is not None and abs(reading) > _MAX_POWER_KW:
+            _LOGGER.warning(
+                "Ignoring implausible power reading of %.3f kW on %s (limit %.1f kW)",
+                reading,
+                self.entity_id,
+                _MAX_POWER_KW,
+            )
+            reading = None
         previous, since = self._last_value, self._last_time
         self._last_value = reading
         self._last_time = now
@@ -313,6 +385,7 @@ class Meter:
         meter = cls(entity_id, kind=kind, invert=invert)
         meter._last_value = last_value
         meter._last_time = last_time
+        meter._last_change_time = last_time
         return meter
 
     def pending_gap(self, data: dict[str, Any] | None, *, now: datetime) -> datetime | None:
@@ -371,9 +444,13 @@ class Meter:
                         retained = stored
             self._last_value = retained
             self._last_time = now if retained is not None else None
+            self._last_change_time = now if retained is not None else None
+            self._rejected_spike = None
             return missed
         self._last_value = data.get("last_value")
         self._last_time = when
+        self._last_change_time = when
+        self._rejected_spike = None
         return 0.0
 
 
@@ -588,6 +665,30 @@ def build_meters(
     return spec
 
 
+def should_align_counters(meters: MeterSpec, *, battery_enabled: bool) -> bool:
+    """Whether asynchronous energy-counter deltas should be coalesced over
+    ``_ALIGN_WINDOW`` before pricing and PV-vs-grid battery attribution."""
+    has_any_battery_meter = (
+        meters.has_battery
+        or meters.battery_charge is not None
+        or meters.battery_discharge is not None
+    )
+    return (
+        battery_enabled
+        and has_any_battery_meter
+        and any(
+            meter is not None and meter.kind == "energy"
+            for meter in (
+                meters.pv,
+                meters.battery_charge,
+                meters.battery_discharge,
+                meters.grid_import,
+                meters.grid_export,
+            )
+        )
+    )
+
+
 def read_meters(
     meters: MeterSpec, now: datetime, state_of: Callable[[str], State | None]
 ) -> IntervalEnergy:
@@ -739,6 +840,12 @@ class SavingsTracker:
         # The prices in force at the previous settle: the start of the span
         # the next settle records.
         self._span_prices: Prices | None = None
+        self._align_counters = should_align_counters(meters, battery_enabled=battery_enabled)
+        self._pending_energy: IntervalEnergy | None = None
+        self._pending_prices: Prices | None = None
+        self._pending_since: datetime | None = None
+        self._align_unsub: CALLBACK_TYPE | None = None
+        self._history: dict[str, DailySummary] = {}
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -750,23 +857,37 @@ class SavingsTracker:
             self._seed_storage(now)
             return
 
-        ledger = Ledger.from_dict(stored.get("ledger"))
+        self._history = {}
+        raw_history = stored.get("history")
+        if isinstance(raw_history, list):
+            for item in raw_history:
+                if (summary := DailySummary.from_dict(item)) is not None:
+                    self._history[summary.day] = summary
+            self._prune_history()
+
+        raw_ledger = stored.get("ledger")
+        ledger = Ledger.from_dict(raw_ledger)
         if stored.get("storage_scope_migration_pending") or self._storage_scope_changed_in(
             stored.get("storage_scope")
         ):
             ledger.stored_start_kwh = None
             ledger.stored_now_kwh = None
             self._storage_scope_changed = True
-        if ledger.day != _local_day(now):
-            # Home Assistant was down over midnight. The old day is closed as
-            # it stood -- it is already in Home Assistant's own statistics --
-            # and today starts clean rather than inheriting yesterday's totals.
-            # The battery's cost account is the one thing that does carry over:
-            # it describes energy that is still physically in the battery, and
-            # dropping it would make the first discharge after any overnight
-            # restart look free.
+        today = _local_day(now)
+        if ledger.day != today:
+            # Home Assistant was down over midnight. Preserve yesterday's saved
+            # battery_enabled flag (falling back to current settings only for
+            # legacy ledgers that predate it), reconcile against the closing
+            # ledger's last saved SOC when its storage scope is unchanged, and
+            # freeze the closed day before starting today clean.
+            if not isinstance(raw_ledger, Mapping) or "battery_enabled" not in raw_ledger:
+                ledger.battery_enabled = self._battery_enabled
+            if ledger.battery_enabled and ledger.stored_now_kwh is not None:
+                ledger.reconcile_storage(ledger.stored_now_kwh)
+            if ledger.day and ledger.day < today:
+                self._record_closed_day(ledger)
             ledger = Ledger(
-                day=_local_day(now),
+                day=today,
                 battery_book_kwh=ledger.battery_book_kwh,
                 battery_book_value=ledger.battery_book_value,
                 battery_book_value_start=ledger.battery_book_value,
@@ -903,13 +1024,16 @@ class SavingsTracker:
         )
         # One immediate settle so a restart's baselines are taken now rather
         # than whenever the first meter next happens to move.
-        self._settle(dt_util.utcnow())
+        self._settle(dt_util.utcnow(), flush=True)
 
     @callback
     def async_stop(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        if self._align_unsub is not None:
+            self._align_unsub()
+            self._align_unsub = None
 
     async def async_shutdown(self) -> None:
         """Flush the ledger before the entry goes away."""
@@ -917,7 +1041,7 @@ class SavingsTracker:
         if self._gap_replay_unsub is not None:
             self._gap_replay_unsub()
             self._gap_replay_unsub = None
-        self._settle(dt_util.utcnow())
+        self._settle(dt_util.utcnow(), flush=True)
         await self._store.async_save(self._data_to_save())
 
     @callback
@@ -985,17 +1109,36 @@ class SavingsTracker:
 
     @callback
     def _async_midnight(self, now: datetime) -> None:
-        self._settle(now)
-        self._publish(force=True)
+        if not self._settle(now, flush=True):
+            self._publish(force=True)
 
     @callback
     def _async_tick(self, _now: datetime) -> None:
         # The live clock, not the scheduled instant handed in: a meter tick
         # settled a moment after the boundary must not be followed by a take
-        # stamped before it.
+        # stamped before it. Do not force-flush an open alignment bucket on a
+        # flat-tariff 5-minute tick; price changes and midnight already flush.
         self._settle(dt_util.utcnow())
 
-    def _settle(self, now: datetime) -> None:
+    @callback
+    def _async_flush_pending(self, _now: datetime) -> None:
+        self._align_unsub = None
+        self._settle(dt_util.utcnow(), flush=True)
+
+    def _flush_pending(self) -> None:
+        """Record any coalesced energy deltas into the ledger and clear the buffer."""
+        if self._align_unsub is not None:
+            self._align_unsub()
+            self._align_unsub = None
+        if self._pending_energy is None:
+            return
+        pending, prices = self._pending_energy, self._pending_prices
+        self._pending_energy = None
+        self._pending_prices = None
+        self._pending_since = None
+        self.ledger.record(pending, prices)
+
+    def _settle(self, now: datetime, *, flush: bool = False) -> bool:
         """Fold everything that moved since the last settle into the ledger.
 
         The energy taken here flowed *since the previous settle*, so it is
@@ -1016,7 +1159,13 @@ class SavingsTracker:
         ):
             self.ledger.stored_now_kwh = stored
             if self.ledger.stored_start_kwh is None:
-                self.ledger.stored_start_kwh = stored
+                if self._pending_energy is None:
+                    self.ledger.stored_start_kwh = stored
+                else:
+                    buffered_net = (
+                        self._pending_energy.battery_charge - self._pending_energy.battery_discharge
+                    )
+                    self.ledger.stored_start_kwh = max(stored - buffered_net, 0.0)
 
         # Looked up when the span opened, not now: by now the coordinator may
         # have replaced the price series with one that starts at this very
@@ -1025,19 +1174,55 @@ class SavingsTracker:
         # to the price in force now -- the short-gap rule _RESTORE_MAX_GAP
         # describes.
         prices = self._span_prices if self._span_prices is not None else self._prices(now)
-        self.ledger.record(self._read_energy(now), prices)
-        self._span_prices = self._prices(now)
+        next_prices = self._prices(now)
+        energy = self._read_energy(now)
 
-        self._roll_over(now)
+        if self._align_counters:
+            if self._pending_energy is not None and prices != self._pending_prices:
+                self._flush_pending()
+            if energy:
+                if self._pending_energy is None:
+                    self._pending_energy = energy
+                    self._pending_prices = prices
+                    self._pending_since = now
+                else:
+                    self._pending_energy = merge_interval_energy(self._pending_energy, energy)
+            should_flush = (
+                flush
+                or _local_day(now) != self.ledger.day
+                or (
+                    self._pending_energy is not None
+                    and (
+                        next_prices != self._pending_prices
+                        or (
+                            self._pending_since is not None
+                            and now - self._pending_since >= _ALIGN_WINDOW
+                        )
+                    )
+                )
+            )
+            if should_flush:
+                self._flush_pending()
+            elif self._pending_energy is not None and self._align_unsub is None:
+                self._align_unsub = async_call_later(
+                    self.hass, _ALIGN_WINDOW.total_seconds(), self._async_flush_pending
+                )
+        else:
+            self.ledger.record(energy, prices)
+
+        self._span_prices = next_prices
+
+        rolled_over = self._roll_over(now)
 
         self._store.async_delay_save(self._data_to_save, _SAVE_DELAY)
-        self._publish()
+        self._publish(force=rolled_over)
+        return rolled_over
 
     def _read_energy(self, now: datetime) -> IntervalEnergy:
         """Take every meter once, in the shape :mod:`savings` settles."""
         return read_meters(self.meters, now, self.hass.states.get)
 
-    def _roll_over(self, now: datetime) -> None:
+    def _roll_over(self, now: datetime) -> bool:
         """Start a fresh ledger when the local date has moved on.
 
         Checked on every settle rather than trusting the midnight timer alone:
@@ -1047,14 +1232,9 @@ class SavingsTracker:
         """
         today = _local_day(now)
         if self.ledger.day == today:
-            return
+            return False
+        self._flush_pending()
         stored = self._stored_kwh()
-        _LOGGER.debug(
-            "Closing savings ledger for %s: %.2f saved on %.2f actual cost",
-            self.ledger.day,
-            self.ledger.total_savings,
-            self.ledger.actual_cost,
-        )
         # Yesterday's closing charge is today's opening one -- the battery does
         # not empty at midnight. The cost account crosses the boundary intact
         # too, reconciled first against what the SOC sensor says is actually in
@@ -1062,6 +1242,16 @@ class SavingsTracker:
         # midnight adds up, since today's discharge is debited at what
         # yesterday paid for it.
         self.ledger.reconcile_storage(stored)
+        self._record_closed_day(self.ledger)
+        _LOGGER.debug(
+            "Closing savings ledger for %s: %.2f saved on %.2f actual cost",
+            self.ledger.day,
+            self.ledger.total_savings,
+            self.ledger.actual_cost,
+        )
+        # Publish the reconciled closing day before replacing the ledger so
+        # Home Assistant history records the closing adjustment.
+        self._publish(force=True)
         self.ledger = Ledger(
             day=today,
             battery_enabled=self._battery_enabled,
@@ -1071,6 +1261,7 @@ class SavingsTracker:
             battery_book_value=self.ledger.battery_book_value,
             battery_book_value_start=self.ledger.battery_book_value,
         )
+        return True
 
     def _stored_kwh(self) -> float | None:
         """Energy sitting in the configured batteries, from SOC and capacity."""
@@ -1112,6 +1303,34 @@ class SavingsTracker:
             sum(sum(own) for own in self.ledger.battery_kwh.values()),
         )
 
+    # -- history --------------------------------------------------------------
+
+    def _record_closed_day(self, ledger: Ledger) -> None:
+        """Freeze one completed day into the daily rollup history."""
+        if not ledger.day or ledger.day in self._history:
+            return
+        summary = DailySummary.from_ledger(ledger)
+        if DailySummary.from_dict(summary.as_dict()) is None:
+            return
+        self._history[summary.day] = summary
+        self._prune_history()
+
+    def _prune_history(self) -> None:
+        if len(self._history) <= _MAX_HISTORY_DAYS:
+            return
+        for day in sorted(self._history)[: len(self._history) - _MAX_HISTORY_DAYS]:
+            del self._history[day]
+
+    @property
+    def history(self) -> list[DailySummary]:
+        """Frozen completed daily summaries in chronological order."""
+        return [self._history[day] for day in sorted(self._history)]
+
+    @property
+    def period_totals(self) -> dict[str, dict[str, Any]]:
+        """Frozen completed days plus today, rolled up into 7d / month / all-time."""
+        return summarize_history(self.history, self.ledger)
+
     # -- forecast -------------------------------------------------------------
 
     def forecast(self, window: timedelta = timedelta(hours=24)) -> Forecast | None:
@@ -1141,11 +1360,15 @@ class SavingsTracker:
 
     @callback
     def _data_to_save(self) -> dict[str, Any]:
+        # Keep persisted meters and persisted ledger consistent if a delayed
+        # store write fires while an alignment bucket is open.
+        self._flush_pending()
         return {
             "ledger": self.ledger.as_dict(),
             "meters": {name: meter.as_dict() for name, meter in self._named_meters()},
             "storage_scope": [list(battery) for battery in self._storage_batteries],
             "storage_scope_migration_pending": self._storage_scope_changed,
+            "history": [entry.as_dict() for entry in self.history],
         }
 
 
@@ -1186,6 +1409,7 @@ def build_forecast_callable(
     coordinator: Any,
     *,
     storage_batteries: Sequence[tuple[str | None, float | None]] | None = None,
+    carry_price: Callable[[], float | None] | None = None,
 ) -> Callable[[datetime, timedelta], Forecast | None]:
     """Bind :func:`savings.forecast_costs` to a coordinator's current data.
 
@@ -1217,6 +1441,7 @@ def build_forecast_callable(
             stored_now_kwh=stored,
             capacity_kwh=capacity_kwh,
             battery_enabled=battery_enabled,
+            carry_price_now=carry_price() if carry_price is not None else None,
         )
 
     return _forecast
@@ -1242,13 +1467,18 @@ def build_prices_callable(coordinator: Any) -> Callable[[datetime], Prices | Non
         sell_configured = bool(getattr(getattr(coordinator, "config", None), "sell_price", None))
         if sell is None and (data.sell_price or sell_configured):
             return None
-        sell_end = getattr(data, "sell_price_source_end", None)
-        if isinstance(sell_end, datetime) and data.sell_price:
-            step = data.sell_price.step() or timedelta(
-                minutes=getattr(getattr(coordinator, "config", None), "time_step_minutes", 60)
-            )
-            if now >= sell_end + step:
+        sell_valid_until = getattr(data, "sell_price_valid_until", None)
+        if isinstance(sell_valid_until, datetime):
+            if now >= sell_valid_until:
                 return None
+        else:
+            sell_end = getattr(data, "sell_price_source_end", None)
+            if isinstance(sell_end, datetime) and data.sell_price:
+                step = data.sell_price.step() or timedelta(
+                    minutes=getattr(getattr(coordinator, "config", None), "time_step_minutes", 60)
+                )
+                if now >= sell_end + step:
+                    return None
         return Prices(buy=float(buy), sell=float(sell if sell is not None else 0.0))
 
     return _prices

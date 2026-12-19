@@ -31,6 +31,7 @@ from custom_components.emhass_companion.const import (
     CONF_PROFILE,
     CONF_PROFILE_OPTIONS,
     CONF_PV,
+    CONF_TARIFF,
     DOMAIN,
     NET_HOUSE_LOAD_KEY,
 )
@@ -177,11 +178,16 @@ async def test_integration_price_goes_through_buy_sell_and_forecast_pages(
         },
     )
     assert result["step_id"] == "price_forecast"
+    assert result["last_step"] is False
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"forecast_provider": "eupowerprices"},
+    )
+    assert result["step_id"] == "price_forecast_options"
     assert result["last_step"] is True
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
-            "forecast_provider": "eupowerprices",
             "forecast_api_key": "key",
             "forecast_area": "se3",
         },
@@ -408,6 +414,345 @@ async def test_fixed_import_with_dynamic_sell_price_skips_fixed_sell_and_buy_tar
         CONF_PROFILE: "price/sfoe",
         CONF_PROFILE_OPTIONS: {"entity": "sensor.solar_reference_price_feedin_price_1"},
     }
+
+
+async def test_clearing_saved_sell_template_switches_to_passthrough(
+    hass: HomeAssistant,
+) -> None:
+    """Clearing a previously saved sell formula (e.g. `{{ 0.06 }}`) lets the user
+    switch to passthrough (`Yes, I get that price`) without re-injecting the old formula."""
+    MockConfigEntry(domain="elcom_tariffs", title="ElCom").add_to_hass(hass)
+    MockConfigEntry(domain="solar_reference_price", title="SFOE").add_to_hass(hass)
+    entry = await _setup_entry(
+        hass,
+        options={
+            CONF_TARIFF: {
+                "buy": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0},
+                "sell": {
+                    "mode": "template",
+                    "multiplier": 1.0,
+                    "adder": 0.0,
+                    "template": "{{ 0.06 }}",
+                },
+            }
+        },
+    )
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "price_kind": "integration",
+            CONF_PROFILE: "price/elcom",
+            "advanced": {"sell_profile": "price/sfoe"},
+        },
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.elcom_total_price"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"buy_mode": "passthrough", "buy_multiplier": 1.0, "buy_adder": 0.0, "advanced": {}},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.solar_reference_price_feedin_price_1"}
+    )
+    assert result["step_id"] == "sell_price"
+    # User clears the formula editor (frontend omits sell_template) and picks passthrough.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "price_forecast"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"forecast_provider": "none"}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_TARIFF]["sell"] == {
+        "mode": "passthrough",
+        "multiplier": 1.0,
+        "adder": 0.0,
+    }
+
+
+async def test_energypriceforecast_forecast_only_is_listed_as_unusable_price_source(
+    hass: HomeAssistant,
+) -> None:
+    """Installed forecast-only energypriceforecast is shown as unusable on the price page,
+    while still available as an optional price-forecast provider."""
+    from homeassistant.helpers import entity_registry as er
+
+    epf_entry = MockConfigEntry(domain="energypriceforecast", title="EPF SE2")
+    epf_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se2_series",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se2_price_forecast_series",
+    )
+    hass.states.async_set(
+        "sensor.epf_se2_price_forecast_series",
+        "0.73",
+        {
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}],
+        },
+    )
+
+    entry = await _setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    assert result["step_id"] == "tariff"
+    profile_selector = next(
+        val for key, val in result["data_schema"].schema.items() if str(key) == "profile"
+    )
+    option_values = [opt["value"] for opt in profile_selector.config["options"]]
+    assert "price/energypriceforecast" not in option_values
+    notice = result["description_placeholders"]["uninstalled_profiles"]
+    assert "Energy Price Forecast EU" in notice
+    assert "cannot be used as a price source" in notice
+
+    # Still usable on the optional price-forecast step.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"price_kind": "integration", "profile": "price/generic_attribute", "advanced": {}},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "sensor.prices", "attribute": "raw_today", "advanced": {}}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"buy_mode": "passthrough", "buy_multiplier": 1.0, "buy_adder": 0.0, "advanced": {}},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "price_forecast"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"forecast_provider": "energypriceforecast"}
+    )
+    assert result["step_id"] == "price_forecast_options"
+    assert result["last_step"] is True
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"forecast_entity": "sensor.epf_se2_price_forecast_series"}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["price_forecast"] == {
+        "provider": "energypriceforecast",
+        "entity_id": "sensor.epf_se2_price_forecast_series",
+    }
+
+
+async def test_energypriceforecast_with_real_prices_validates_sensor_and_skips_forecast_step(
+    hass: HomeAssistant,
+) -> None:
+    """When energypriceforecast has published prices, it is selectable as a price source,
+    rejects a forecast-only sensor on price_options, and skips the price_forecast step."""
+    from homeassistant.helpers import entity_registry as er
+
+    epf_real = MockConfigEntry(
+        domain="energypriceforecast",
+        title="EPF SE3",
+        options={"own_price_entity": "sensor.nordpool_se3"},
+    )
+    epf_real.add_to_hass(hass)
+    epf_only = MockConfigEntry(domain="energypriceforecast", title="EPF SE2")
+    epf_only.add_to_hass(hass)
+
+    registry = er.async_get(hass)
+    real_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_series",
+        config_entry=epf_real,
+        suggested_object_id="epf_se3_price_forecast_series",
+    )
+    only_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se2_series",
+        config_entry=epf_only,
+        suggested_object_id="epf_se2_price_forecast_series",
+    )
+    hass.states.async_set(
+        real_ent.entity_id,
+        "0.80",
+        {
+            "raw_today": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.80}],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-03T00:00:00+00:00", "value": 0.70}],
+        },
+    )
+    hass.states.async_set(
+        only_ent.entity_id,
+        "0.73",
+        {
+            "raw_today": [],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.73}],
+        },
+    )
+
+    entry = await _setup_entry(
+        hass,
+        {"price_forecast": {"provider": "eupowerprices", "api_key": "k", "area": "SE3"}},
+    )
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"price_kind": "integration", "profile": "price/energypriceforecast", "advanced": {}},
+    )
+    assert result["step_id"] == "price_options"
+
+    # Picking the forecast-only sensor is rejected inline.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": only_ent.entity_id}
+    )
+    assert result["step_id"] == "price_options"
+    assert result["errors"] == {"entity": "energypriceforecast_forecast_only"}
+
+    # Picking the sensor with published prices proceeds and skips price_forecast.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": real_ent.entity_id}
+    )
+    assert result["step_id"] == "buy_price"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"buy_mode": "passthrough", "buy_multiplier": 1.0, "buy_adder": 0.0, "advanced": {}},
+    )
+    assert result["step_id"] == "sell_price"
+    assert result["last_step"] is True
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"sell_mode": "passthrough", "sell_multiplier": 1.0, "sell_adder": 0.0, "advanced": {}},
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_PRICE] == {
+        CONF_PROFILE: "price/energypriceforecast",
+        CONF_PROFILE_OPTIONS: {"entity": real_ent.entity_id},
+    }
+    assert entry.options["price_forecast"] == {}
+
+
+async def test_energypriceforecast_entity_pickers_only_list_price_series_sensors(
+    hass: HomeAssistant,
+) -> None:
+    """Both price_options and price_forecast_options narrow Energy Price Forecast EU
+    pickers to spot/retail price sensors (even when temporarily unavailable),
+    excluding helper and CO2 intensity sensors."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.emhass_companion.config_flow import price_forecast_options_schema
+
+    epf_entry = MockConfigEntry(
+        domain="energypriceforecast",
+        title="EPF SE3",
+        options={"own_price_entity": "sensor.nordpool_se3"},
+    )
+    epf_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+
+    # Before any price sensors are registered, selector falls back to unfiltered integration picker.
+    fallback_schema = price_forecast_options_schema("energypriceforecast", hass=hass)
+    fallback_selector = next(iter(fallback_schema.values()))
+    assert "include_entities" not in fallback_selector.config
+
+    series_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_series",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se3_price_forecast_series",
+        translation_key="price_series",
+    )
+    retail_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_retail",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se3_current_retail_price",
+        translation_key="retail_current_price",
+    )
+    co2_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_co2",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se3_co2_intensity",
+        translation_key="co2_intensity",
+    )
+    cheapest_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_cheapest",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se3_cheapest_hour",
+        translation_key="cheapest_hour",
+    )
+    avg_ent = registry.async_get_or_create(
+        "sensor",
+        "energypriceforecast",
+        "se3_avg",
+        config_entry=epf_entry,
+        suggested_object_id="epf_se3_daily_average",
+        translation_key="daily_average",
+    )
+
+    # One price sensor online, one temporarily unavailable (no raw_* attributes),
+    # plus a CO2 sensor that exposes all three raw_* attributes.
+    hass.states.async_set(
+        series_ent.entity_id,
+        "0.80",
+        {"raw_today": [{"start": "2026-11-02T10:00:00+00:00", "value": 0.80}], "raw_forecast": []},
+    )
+    hass.states.async_set(retail_ent.entity_id, "unavailable", {})
+    hass.states.async_set(
+        co2_ent.entity_id,
+        "42",
+        {
+            "unit_of_measurement": "gCO2eq/kWh",
+            "raw_today": [{"start": "2026-11-02T10:00:00+00:00", "value": 42}],
+            "raw_tomorrow": [],
+            "raw_forecast": [{"start": "2026-11-03T00:00:00+00:00", "value": 38}],
+        },
+    )
+    hass.states.async_set(cheapest_ent.entity_id, "0.45", {"unit_of_measurement": "SEK/kWh"})
+    hass.states.async_set(avg_ent.entity_id, "0.75", {"unit_of_measurement": "SEK/kWh"})
+
+    expected = sorted([series_ent.entity_id, retail_ent.entity_id])
+
+    # Check primary price_options picker.
+    entry = await _setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "tariff"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"price_kind": "integration", "profile": "price/energypriceforecast", "advanced": {}},
+    )
+    assert result["step_id"] == "price_options"
+    entity_selector = next(
+        val for key, val in result["data_schema"].schema.items() if str(key) == "entity"
+    )
+    assert entity_selector.config["include_entities"] == expected
+
+    # Check optional price_forecast_options picker.
+    forecast_schema = price_forecast_options_schema("energypriceforecast", hass=hass)
+    forecast_selector = next(iter(forecast_schema.values()))
+    assert forecast_selector.config["include_entities"] == expected
 
 
 async def test_load_forecast_method_is_reachable_and_saves(hass: HomeAssistant) -> None:

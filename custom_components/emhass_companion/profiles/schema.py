@@ -204,6 +204,7 @@ SOURCE_SCHEMA = vol.Schema(
         # attributes
         vol.Optional("entity"): cv.string,
         vol.Optional("attributes"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("forecast_attributes"): vol.All(cv.ensure_list, [cv.string]),
         # service
         vol.Optional("service"): cv.string,
         vol.Optional("data"): dict,
@@ -239,6 +240,8 @@ def _validate_source(source: dict[str, Any]) -> dict[str, Any]:
     }[source_type]
     if missing := [key for key in required if not source.get(key)]:
         raise vol.Invalid(f"source type '{source_type}' requires: {', '.join(missing)}")
+    if source.get("forecast_attributes") and source_type != SOURCE_TYPE_ATTRIBUTES:
+        raise vol.Invalid("'forecast_attributes' is only valid for source type 'attributes'")
     return source
 
 
@@ -556,6 +559,12 @@ class Profile:
     @property
     def produces_series(self) -> bool:
         return self.source is not None
+
+    @property
+    def includes_forecast(self) -> bool:
+        """Whether this profile's source already carries forecast slots beyond known data."""
+        source = self.source
+        return bool(source and source.get("forecast_attributes"))
 
     # -- network profiles -------------------------------------------------------
 

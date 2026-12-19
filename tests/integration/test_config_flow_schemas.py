@@ -51,7 +51,32 @@ async def test_tariff_schema_survives_a_previously_persisted_none_template(
 
     result = schema({"buy_mode": "linear", "buy_multiplier": 1.5, "buy_adder": 0.1})
 
-    assert result["buy_template"] == ""
+    assert not result.get("buy_template")
+
+
+async def test_tariff_schema_allows_clearing_a_saved_template(
+    hass: HomeAssistant,
+) -> None:
+    """Clearing a saved formula must not re-inject the old template via voluptuous default."""
+    from custom_components.emhass_companion.config_flow import _collect_tariff
+
+    stored = {"mode": "template", "multiplier": 1.0, "adder": 0.0, "template": "{{ 0.06 }}"}
+    schema_dict = _tariff_side_schema("sell", stored)
+    template_key = next(k for k in schema_dict if str(k) == "sell_template")
+    assert template_key.default is vol.UNDEFINED
+    assert template_key.description == {"suggested_value": "{{ 0.06 }}"}
+
+    schema = vol.Schema(schema_dict)
+    omitted = schema({"sell_mode": "passthrough"})
+    assert "sell_template" not in omitted
+    assert _collect_tariff(omitted, ("sell",)) == {
+        "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0}
+    }
+
+    whitespace = schema({"sell_mode": "passthrough", "sell_template": "   "})
+    assert _collect_tariff(whitespace, ("sell",)) == {
+        "sell": {"mode": "passthrough", "multiplier": 1.0, "adder": 0.0}
+    }
 
 
 # --- export multiplier must never end up at 0 --------------------------------

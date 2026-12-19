@@ -1,0 +1,43 @@
+name: Energy Price Forecast EU
+kind: price
+version: 1
+description: >-
+  Reads published today/tomorrow prices and multi-day forecast slots from the
+  Energy Price Forecast EU (energypriceforecast) HACS integration.
+notes: >-
+  Forecast hours beyond published day-ahead prices are included automatically,
+  so no separate price-forecast provider is needed. Pick the price_forecast_series
+  sensor for raw spot prices (and add your VAT/markup on the next page), or the
+  current_retail_price sensor if you already configured retail formulas inside
+  Energy Price Forecast EU.
+
+detect:
+  integration: energypriceforecast
+
+options:
+  entity:
+    name: Energy Price Forecast EU sensor
+    description: >-
+      The price_forecast_series (spot) or current_retail_price (retail) sensor
+      exposing raw_today, raw_tomorrow and raw_forecast.
+    selector:
+      entity:
+        integration: energypriceforecast
+        domain: sensor
+
+source:
+  type: attributes
+  entity: "{{ options.entity }}"
+  # Published/known prices only (day-ahead or linked Own price source).
+  attributes:
+    - raw_today
+    - raw_tomorrow
+  # Modelled forecast slots beyond the published prices.
+  forecast_attributes:
+    - raw_forecast
+
+series:
+  time: start
+  value: value
+
+unit: currency_per_kwh

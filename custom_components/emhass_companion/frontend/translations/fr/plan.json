@@ -19,6 +19,8 @@
   "editor.history": "Historique",
   "editor.history_hours": "Heures d'historique",
   "editor.history_hours_help": "Jusqu'où le graphique remonte avant maintenant. 0 le fait commencer à maintenant.",
+  "editor.horizon_hours": "Heures à venir",
+  "editor.horizon_hours_help": "Jusqu'où le graphique va dans le futur. 0 affiche tout le plan.",
   "editor.solar_entity": "Puissance solaire mesurée",
   "editor.solar_entity_help": "Si vide, le passé est tracé à partir de la prévision utilisée par le plan.",
   "editor.house_entity": "Consommation mesurée de la maison",

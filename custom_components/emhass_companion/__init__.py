@@ -343,7 +343,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
         else None,
         storage_batteries=storage_batteries,
         prices=build_prices_callable(coordinator),
-        plan_forecast=build_forecast_callable(coordinator, storage_batteries=storage_batteries),
+        plan_forecast=build_forecast_callable(
+            coordinator,
+            storage_batteries=storage_batteries,
+            carry_price=lambda: tracker.ledger.carry_price,
+        ),
         add_price_listener=coordinator.async_add_listener,
         battery_enabled=battery_enabled,
     )
