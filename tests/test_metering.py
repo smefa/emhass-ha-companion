@@ -93,6 +93,47 @@ def test_forecast_callable_uses_fleet_storage_inventory():
     assert forecast.storage_carry == pytest.approx(10.0)
 
 
+def test_forecast_callable_forwards_live_carry_price():
+    plan = Plan(
+        generated_at=T0,
+        schema_version="1.0",
+        rows=[
+            PlanRow(
+                timestamp=T0,
+                p_load=4000,
+                p_pv=0,
+                p_grid=0,
+                p_batt=4000,
+                unit_load_cost=2.0,
+                unit_prod_price=0.5,
+                soc=0.0,
+            ),
+            PlanRow(
+                timestamp=T0 + timedelta(hours=1),
+                p_load=0,
+                p_pv=2000,
+                p_grid=0,
+                p_batt=-2000,
+                unit_load_cost=2.0,
+                unit_prod_price=0.5,
+                soc=0.2,
+            ),
+        ],
+    )
+    coordinator = SimpleNamespace(
+        data=SimpleNamespace(plan=plan, buy_price=Series.empty(), sell_price=Series.empty()),
+        config=SimpleNamespace(battery=SimpleNamespace(enabled=True, capacity_wh=10_000)),
+        soc_percent=40,
+    )
+
+    forecast = build_forecast_callable(coordinator, carry_price=lambda: 2.0)(
+        T0, timedelta(hours=2)
+    )
+
+    assert forecast is not None
+    assert forecast.storage_carry == pytest.approx(-7.0)
+
+
 def _energy_state(value: float, unit: str | None = "kWh") -> State:
     attrs = {"unit_of_measurement": unit} if unit else {}
     return State("sensor.meter", str(value), attrs)
@@ -522,3 +563,58 @@ def test_a_non_finite_energy_reading_holds_the_baseline(raw: str):
     meter.take_from(_energy_state(10.0), T0)
     assert meter.take_from(State("sensor.e", raw, {"unit_of_measurement": "kWh"}), T0) == 0.0
     assert meter.take_from(_energy_state(10.5), T0) == pytest.approx(0.5)
+
+
+def test_power_glitch_spike_is_rejected_without_poisoning_next_interval():
+    meter = Meter("sensor.power", kind="power")
+    assert meter.take_from(_power_state(2000.0), T0) == 0.0
+    # 6 minutes at 2 kW = 0.2 kWh; the 65535 W (65.535 kW) Modbus sentinel is
+    # rejected so it is never stored as the next interval's held power.
+    assert meter.take_from(_power_state(65535.0), T0 + timedelta(minutes=6)) == pytest.approx(0.2)
+    assert meter.as_dict()["last_value"] is None
+    # Recovery re-baselines cleanly rather than integrating 65.535 kW.
+    assert meter.take_from(_power_state(2000.0), T0 + timedelta(minutes=12)) == 0.0
+    assert meter.take_from(_power_state(2000.0), T0 + timedelta(minutes=18)) == pytest.approx(0.2)
+
+
+def test_energy_glitch_spike_is_rejected_without_advancing_baseline():
+    meter = Meter("sensor.energy", kind="energy")
+    assert meter.take_from(_energy_state(100.0), T0) == 0.0
+    # Implausible 4900 kWh jump in 1 minute is rejected without raising the
+    # baseline, so the recovery to 100.5 kWh is not mistaken for a counter reset.
+    assert meter.take_from(_energy_state(5000.0), T0 + timedelta(minutes=1)) == 0.0
+    assert meter.as_dict()["last_value"] == pytest.approx(100.0)
+    assert meter.take_from(_energy_state(100.5), T0 + timedelta(minutes=2)) == pytest.approx(0.5)
+
+
+def test_energy_plausible_long_span_jump_is_accepted():
+    meter = Meter("sensor.energy", kind="energy")
+    assert meter.take_from(_energy_state(100.0), T0) == 0.0
+    # 30 kWh over 1 hour is within the 60 kW residential cap.
+    assert meter.take_from(_energy_state(130.0), T0 + timedelta(hours=1)) == pytest.approx(30.0)
+
+
+def test_held_energy_spike_stays_rejected_and_unchanged_polls_do_not_block_batch_update():
+    meter = Meter("sensor.energy", kind="energy")
+    assert meter.take_from(_energy_state(100.0), T0) == 0.0
+    spike = State("sensor.energy", "120.0", {"unit_of_measurement": "kWh"}, last_updated=T0)
+    # 20 kWh in 1 minute is rejected.
+    assert meter.take_from(spike, T0 + timedelta(minutes=1)) == 0.0
+    # Holding the exact same spike state for 30 minutes must NOT make it pass later.
+    assert meter.take_from(spike, T0 + timedelta(minutes=31)) == 0.0
+    assert meter.as_dict()["last_value"] == pytest.approx(100.0)
+
+    # Unchanged polls every minute must NOT reset the change-time clock used to
+    # validate a legitimate 1-hour 20 kWh batched counter update.
+    meter2 = Meter("sensor.energy2", kind="energy")
+    unchanged = State("sensor.energy2", "100.0", {"unit_of_measurement": "kWh"}, last_updated=T0)
+    assert meter2.take_from(unchanged, T0) == 0.0
+    for minute in range(1, 60):
+        assert meter2.take_from(unchanged, T0 + timedelta(minutes=minute)) == 0.0
+    batched = State(
+        "sensor.energy2",
+        "120.0",
+        {"unit_of_measurement": "kWh"},
+        last_updated=T0 + timedelta(hours=1),
+    )
+    assert meter2.take_from(batched, T0 + timedelta(hours=1)) == pytest.approx(20.0)
