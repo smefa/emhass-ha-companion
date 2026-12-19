@@ -728,6 +728,19 @@ def _tariff_side_schema(
         mode_default = MODE_PASSTHROUGH
     if mode_default not in modes:
         mode_default = MODE_LINEAR
+    template_default = (defaults.get(CONF_TEMPLATE) or "").strip()
+    # Use suggested_value rather than voluptuous default: a voluptuous default
+    # re-injects the old formula whenever the user clears the editor (because
+    # HA omits cleared optional fields and shows the default in gray), making a
+    # saved custom formula impossible to remove.
+    template_key = (
+        vol.Optional(
+            f"{prefix}_{CONF_TEMPLATE}",
+            description={"suggested_value": template_default},
+        )
+        if template_default
+        else vol.Optional(f"{prefix}_{CONF_TEMPLATE}")
+    )
     return {
         vol.Required(f"{prefix}_{CONF_MODE}", default=mode_default): selector.SelectSelector(
             selector.SelectSelectorConfig(
@@ -746,20 +759,7 @@ def _tariff_side_schema(
         vol.Optional(f"{prefix}_{CONF_ADDER}", default=adder_default): selector.NumberSelector(
             selector.NumberSelectorConfig(min=-100, max=100, step="any", mode="box")
         ),
-        vol.Optional(
-            # `or ""` rather than a bare `.get(..., "")`: an *already persisted*
-            # None (from before this was fixed, or from any future bug) must
-            # fall back the same as a genuinely absent key. `.get(key,
-            # default)` only applies `default` when the key is missing, so a
-            # stored `None` would otherwise flow straight into
-            # TemplateSelector's validator (`cv.template`), which raises
-            # "template value is None" on every subsequent load of this step
-            # -- including one that never touches the template field at all,
-            # since voluptuous validates a field's default whenever the
-            # submitted form omits that key.
-            f"{prefix}_{CONF_TEMPLATE}",
-            default=defaults.get(CONF_TEMPLATE) or "",
-        ): selector.TemplateSelector(),
+        template_key: selector.TemplateSelector(),
     }
 
 
@@ -932,8 +932,9 @@ def _tariff_errors(
     field-keyed error would not be seen.
     """
     for side in sides:
-        if user_input.get(f"{side}_{CONF_MODE}") == MODE_TEMPLATE and not user_input.get(
-            f"{side}_{CONF_TEMPLATE}"
+        if (
+            user_input.get(f"{side}_{CONF_MODE}") == MODE_TEMPLATE
+            and not (user_input.get(f"{side}_{CONF_TEMPLATE}") or "").strip()
         ):
             return {"base": "template_required"}
     return {}
@@ -945,7 +946,7 @@ def _collect_tariff(
     tariff: dict[str, Any] = {}
     for side in sides:
         mode = user_input[f"{side}_{CONF_MODE}"]
-        template = user_input.get(f"{side}_{CONF_TEMPLATE}")
+        template = (user_input.get(f"{side}_{CONF_TEMPLATE}") or "").strip()
         # A formula under Advanced replaces the choice above it.
         if template:
             mode = MODE_TEMPLATE

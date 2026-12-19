@@ -123,7 +123,7 @@
               "buy_template": "Mijn eigen formule"
             },
             "data_description": {
-              "buy_template": "Voorbeeld: `{{ spot * 1.25 + 0.05 }}`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
+              "buy_template": "Voorbeeld: `'{{ spot * 1.25 + 0.05 }}'`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
             }
           }
         }
@@ -144,7 +144,7 @@
               "sell_template": "Mijn eigen formule"
             },
             "data_description": {
-              "sell_template": "Voorbeeld: `{{ spot - 0.05 }}`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
+              "sell_template": "Voorbeeld: `'{{ spot - 0.05 }}'`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
             }
           }
         }
@@ -887,7 +887,7 @@
               "buy_template": "Mijn eigen formule"
             },
             "data_description": {
-              "buy_template": "Voorbeeld: `{{ spot * 1.25 + 0.05 }}`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
+              "buy_template": "Voorbeeld: `'{{ spot * 1.25 + 0.05 }}'`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
             }
           }
         }
@@ -908,7 +908,7 @@
               "sell_template": "Mijn eigen formule"
             },
             "data_description": {
-              "sell_template": "Voorbeeld: `{{ spot - 0.05 }}`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
+              "sell_template": "Voorbeeld: `'{{ spot - 0.05 }}'`. `spot` is de prijs van je integratie en `time` is je lokale tijd."
             }
           }
         }
