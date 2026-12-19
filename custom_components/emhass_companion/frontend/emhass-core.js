@@ -996,8 +996,12 @@ function trackSvg(options) {
   }
 
   for (const run of windows(points)) {
-    const left = x(run.start);
-    const width = Math.max(x(run.end) - left, 2);
+    if (run.end < t0 || run.start >= t1) continue;
+    if (run.end === t0 && run.start < t0) continue;
+    const start = Math.max(run.start, t0);
+    const end = Math.min(run.end, t1);
+    const left = x(start);
+    const width = Math.max(x(end) - left, 2);
     svg("rect", {
       x: left, y: 0, width, height,
       rx: Math.min(6, height / 2), fill: color, "fill-opacity": 0.85,

@@ -88,6 +88,8 @@
   "editor.title": "Title",
   "editor.history_hours": "Hours of history",
   "editor.history_hours_helper": "How far back the window reaches. 0 starts the card at now.",
+  "editor.horizon_hours": "Hours ahead",
+  "editor.horizon_hours_helper": "How far ahead the window reaches. 0 shows the whole plan.",
   "editor.solar_entity": "Measured solar power",
   "editor.solar_entity_helper": "Left empty, the past is drawn from the forecast the plan used.",
   "editor.battery_entity": "Measured battery power",

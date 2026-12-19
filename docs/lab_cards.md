@@ -429,6 +429,7 @@ invert_battery: true
 | Option | Default | Does |
 | --- | --- | --- |
 | `history_hours` | `2` | how far back the window reaches; `0` starts at now |
+| `horizon_hours` | `0` | how far ahead the window reaches; `0` shows the whole plan |
 | `solar_entity` | — | measured solar power for the historic side |
 | `battery_entity` | the Companion's **Battery power sensor** | measured battery power for the historic side; set only to draw this card from a different meter |
 | `invert_battery` | `false` | for a sensor that is positive while *charging* — the card draws positive as discharge, following the plan. Read only when `battery_entity` is set; the Companion carries its own convention |
