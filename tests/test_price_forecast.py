@@ -471,3 +471,156 @@ async def test_client_accepts_normalized_or_optional_area_metadata(area):
         _Session(_Response(200, data)), PriceForecastConfig("eupowerprices", "k", "SE2")
     )
     assert len(await client.async_get(T0)) == 2
+
+
+def test_price_forecast_config_supports_energypriceforecast():
+    cfg = PriceForecastConfig.from_dict(
+        {"provider": "energypriceforecast", "entity_id": "sensor.epf_se2"}
+    )
+    assert cfg is not None
+    assert cfg.provider == "energypriceforecast"
+    assert cfg.entity_id == "sensor.epf_se2"
+    assert cfg.calibration_source == "energypriceforecast:sensor.epf_se2"
+    assert PriceForecastConfig.from_dict({"provider": "energypriceforecast"}) is None
+    assert (
+        PriceForecastConfig.from_dict({"provider": "energypriceforecast", "entity_id": "  "})
+        is None
+    )
+
+    eu_cfg = PriceForecastConfig.from_dict(
+        {"provider": "eupowerprices", "api_key": "k", "area": "se3"}
+    )
+    assert eu_cfg is not None
+    assert eu_cfg.calibration_source == "eupowerprices:SE3"
+
+
+def test_parse_energypriceforecast_combines_attributes_and_prefers_real_prices():
+    from types import SimpleNamespace
+
+    from custom_components.emhass_companion.price_forecast import parse_energypriceforecast
+
+    state = SimpleNamespace(
+        state="0.75",
+        attributes={
+            "data_status": "fresh",
+            "data_updated": T0.isoformat(),
+            "raw_today": [
+                {"start": T0.isoformat(), "end": (T0 + HOUR).isoformat(), "value": 1.0},
+                {
+                    "start": (T0 + HOUR).isoformat(),
+                    "end": (T0 + 2 * HOUR).isoformat(),
+                    "value": 1.2,
+                },
+            ],
+            "raw_tomorrow": [],
+            "raw_forecast": [
+                # Overlapping timestamp should lose to raw_today.
+                {
+                    "start": (T0 + HOUR).isoformat(),
+                    "end": (T0 + 2 * HOUR).isoformat(),
+                    "value": 9.9,
+                },
+                {
+                    "start": (T0 + 2 * HOUR).isoformat(),
+                    "end": (T0 + 3 * HOUR).isoformat(),
+                    "value": 0.8,
+                },
+            ],
+        },
+    )
+    series = parse_energypriceforecast(state, T0 + timedelta(minutes=30))
+    assert len(series) == 3
+    assert series.value_at(T0) == pytest.approx(1.0)
+    assert series.value_at(T0 + HOUR) == pytest.approx(1.2)
+    assert series.value_at(T0 + 2 * HOUR) == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize(
+    "state,match",
+    [
+        (None, "unavailable"),
+        (type("S", (), {"state": "unavailable", "attributes": {}})(), "unavailable"),
+        (type("S", (), {"state": "unknown", "attributes": {}})(), "unavailable"),
+        (
+            type(
+                "S",
+                (),
+                {
+                    "state": "0.5",
+                    "attributes": {"data_updated": (T0 - timedelta(hours=40)).isoformat()},
+                },
+            )(),
+            "stale",
+        ),
+        (
+            type("S", (), {"state": "0.5", "attributes": {"data_status": "stale"}})(),
+            "stale",
+        ),
+        (
+            type("S", (), {"state": "0.5", "attributes": {"raw_today": [], "raw_forecast": []}})(),
+            "empty",
+        ),
+    ],
+)
+def test_parse_energypriceforecast_rejects_unavailable_stale_or_empty(state, match):
+    from custom_components.emhass_companion.price_forecast import parse_energypriceforecast
+
+    with pytest.raises(PriceForecastError, match=match):
+        parse_energypriceforecast(state, T0)
+
+
+def test_mixed_resolution_quarter_hour_and_hourly_forecast_is_accepted():
+    quarter = timedelta(minutes=15)
+    # 24h of 15-min points (96 points) followed by 24h of hourly points.
+    shape = day_shape(48)
+    forecast_points = [Point(T0 + quarter * i, shape[i // 4]) for i in range(96)] + [
+        Point(T0 + HOUR * h, shape[h]) for h in range(24, 48)
+    ]
+    forecast = Series(forecast_points)
+    spot = Series(Point(T0 + quarter * i, shape[i // 4] * 1.25) for i in range(96))
+    fill = fill_with_forecast(spot, forecast, T0 + 44 * HOUR)
+    assert fill.series.end >= T0 + 44 * HOUR
+    assert fill.scale == pytest.approx(1.25)
+
+
+def test_mixed_resolution_forecast_still_rejects_missing_hour():
+    quarter = timedelta(minutes=15)
+    shape = day_shape(48)
+    forecast_points = [Point(T0 + quarter * i, shape[i // 4]) for i in range(96)] + [
+        Point(T0 + HOUR * h, shape[h]) for h in range(24, 48) if h != 30
+    ]
+    forecast = Series(forecast_points)
+    spot = Series(Point(T0 + quarter * i, shape[i // 4] * 1.25) for i in range(96))
+    with pytest.raises(PriceForecastError, match="missing"):
+        fill_with_forecast(spot, forecast, T0 + 44 * HOUR)
+
+
+def test_quarter_hour_forecast_rejects_three_deleted_slots_mid_series():
+    quarter = timedelta(minutes=15)
+    shape = day_shape(48)
+    # Delete 20:15, 20:30, 20:45 from an otherwise 15-min forecast.
+    deleted = {T0 + 20 * HOUR + quarter * k for k in (1, 2, 3)}
+    forecast = Series(
+        Point(T0 + quarter * i, shape[i // 4])
+        for i in range(4 * 48)
+        if T0 + quarter * i not in deleted
+    )
+    spot = Series(Point(T0 + quarter * i, shape[i // 4] * 1.25) for i in range(96))
+    with pytest.raises(PriceForecastError, match="missing"):
+        fill_with_forecast(spot, forecast, T0 + 44 * HOUR)
+
+
+def test_parse_energypriceforecast_rejects_malformed_data_updated():
+    from types import SimpleNamespace
+
+    from custom_components.emhass_companion.price_forecast import parse_energypriceforecast
+
+    state = SimpleNamespace(
+        state="0.5",
+        attributes={
+            "data_updated": "not-a-date",
+            "raw_forecast": [{"start": T0.isoformat(), "value": 0.5}],
+        },
+    )
+    with pytest.raises(PriceForecastError, match="data_updated"):
+        parse_energypriceforecast(state, T0)

@@ -39,6 +39,12 @@
   "forecast.legend_balance_help": "Net grid spend that hour -- below the line costs money, above it earns.",
   "forecast.legend_savings": "Savings",
   "forecast.legend_savings_help": "What that hour saves against buying every kWh from the grid with no solar and no battery.",
+  "totals.title": "Saved over time",
+  "totals.week": "Last 7 days",
+  "totals.month": "This month",
+  "totals.all_time": "All time",
+  "totals.tip": "Solar {solar} · Battery {battery} · Balance {balance} ({days} d)",
+  "totals.tip_since": "Solar {solar} · Battery {battery} · Balance {balance} ({days} d, since {since})",
   "trend.title": "Monthly balance vs. savings",
   "trend.chart_help": "Balance and savings from Home Assistant's own long-term statistics, month by month.",
   "trend.hint": "Not enough history yet -- this fills in once a full month has passed.",
@@ -56,6 +62,8 @@
   "editor.show_checking_help": "Unpriced energy and balance residual, for auditing the day's total",
   "editor.show_forecast": "Next 24h forecast",
   "editor.show_forecast_help": "Forecast balance and savings, and the planned balance and savings hour by hour",
+  "editor.show_totals": "Saved over time",
+  "editor.show_totals_help": "Frozen daily rollups for the last 7 days, this month, and all time",
   "editor.show_trend": "Monthly trend",
   "editor.show_trend_help": "Balance vs. savings, month by month, over the last year"
 }

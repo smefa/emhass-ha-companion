@@ -88,6 +88,8 @@
   "editor.title": "Titre",
   "editor.history_hours": "Heures d'historique",
   "editor.history_hours_helper": "Jusqu'où la fenêtre remonte dans le passé. 0 fait commencer la carte à maintenant.",
+  "editor.horizon_hours": "Heures à venir",
+  "editor.horizon_hours_helper": "Jusqu'où la fenêtre s'étend dans le futur. 0 affiche tout le plan.",
   "editor.solar_entity": "Puissance solaire mesurée",
   "editor.solar_entity_helper": "Si vide, le passé est tracé à partir de la prévision utilisée par le plan.",
   "editor.battery_entity": "Puissance de batterie mesurée",

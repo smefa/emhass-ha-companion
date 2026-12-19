@@ -2206,20 +2206,19 @@ class SavingsSensor(SavingsSensorBase):
         # update rate, and the difference is not visible anywhere else.
         attributes["sources"] = self.tracker.meters.describe()
         # The per-battery split, for the dashboard; only on a multi-battery site.
-        if (
-            self.entity_description.key == SAVINGS_KEY_SAVINGS_TODAY
-            and self.tracker.meters.battery_ids
-        ):
-            attributes["batteries"] = [
-                {
-                    "id": battery_id,
-                    "name": self._battery_names.get(battery_id, battery_id),
-                    "charged_kwh": round(kwh[0], 4),
-                    "discharged_kwh": round(kwh[1], 4),
-                }
-                for battery_id in self.tracker.meters.battery_ids
-                for kwh in [self.tracker.ledger.battery_kwh.get(battery_id, [0.0, 0.0])]
-            ]
+        if self.entity_description.key == SAVINGS_KEY_SAVINGS_TODAY:
+            attributes["period_totals"] = self.tracker.period_totals
+            if self.tracker.meters.battery_ids:
+                attributes["batteries"] = [
+                    {
+                        "id": battery_id,
+                        "name": self._battery_names.get(battery_id, battery_id),
+                        "charged_kwh": round(kwh[0], 4),
+                        "discharged_kwh": round(kwh[1], 4),
+                    }
+                    for battery_id in self.tracker.meters.battery_ids
+                    for kwh in [self.tracker.ledger.battery_kwh.get(battery_id, [0.0, 0.0])]
+                ]
         return attributes
 
 

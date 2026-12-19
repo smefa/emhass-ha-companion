@@ -43,6 +43,7 @@ import {
   mergeHistory,
   niceScale,
   readHistory,
+  recordedRuns,
   sectionGrid,
   series,
   showsSection,
@@ -244,9 +245,10 @@ class EmhassHorizonCard extends LiveCard {
     return (Number.isFinite(hours) && hours >= 0 ? hours : DEFAULT_PLAN_HISTORY_HOURS) * HOUR;
   }
 
-  _history(hass, hub, now) {
+  _history(hass, hub, loads, now) {
     const wanted = {};
     const invert = [];
+    const binary = [];
     const measured = measuredBy(hass, hub, "sensor.battery_power");
     for (const [name, key, option] of HORIZON_HISTORY) {
       const chosen = option ? this._config[option] : null;
@@ -260,7 +262,14 @@ class EmhassHorizonCard extends LiveCard {
       }
       wanted[name] = chosen || hub[key];
     }
-    return readHistory(this, hass, wanted, invert, this._historyMs(), now);
+    for (const load of loads) {
+      if (load.entities && load.entities.running) {
+        const key = `load:${load.id}`;
+        wanted[key] = load.entities.running;
+        binary.push(key);
+      }
+    }
+    return readHistory(this, hass, wanted, invert, this._historyMs(), now, binary);
   }
 
   /**
@@ -293,8 +302,8 @@ class EmhassHorizonCard extends LiveCard {
     const ui = this._ui;
     const hub = findHub(hass);
     const now = Date.now();
-    const past = this._history(hass, hub, now);
     const loads = this._shows("show_loads") ? findLoads(hass) : [];
+    const past = this._history(hass, hub, loads, now);
     const width = Math.max(280, Math.round(ui.body.clientWidth) || 560);
     const signature = this._signature(hass, hub, loads, past, width, now);
     if (signature === this._drawn) return;
@@ -381,10 +390,15 @@ class EmhassHorizonCard extends LiveCard {
       merged[name] = mergeHistory(past[name] || [], plan[name]);
       if (past[name] && past[name].length) earliest = Math.min(earliest, past[name][0].t);
     }
+    const windowStart = now - this._historyMs();
+    for (const load of loads) {
+      const runs = recordedRuns(past[`load:${load.id}`] || [], windowStart, now);
+      if (runs.length) earliest = Math.min(earliest, runs[0].start);
+    }
 
     // No further back than there is anything to draw: a recorder that has not
     // answered yet would otherwise open the card on hours of blank rail.
-    const t0 = Math.max(now - this._historyMs(), earliest);
+    const t0 = Math.max(windowStart, earliest);
     let t1 = Math.max(planEnd, now + step);
     const ahead = Number(this._config.horizon_hours);
     if (Number.isFinite(ahead) && ahead > 0) t1 = Math.min(t1, now + ahead * HOUR);
@@ -407,7 +421,11 @@ class EmhassHorizonCard extends LiveCard {
     if (!on("show_grid")) bins.grid = starts.map(() => NaN);
     if (!on("show_house")) bins.load = starts.map(() => NaN);
 
-    const views = loads.map((load) => loadView(hass, load));
+    const views = loads.map((load) =>
+      Object.assign(loadView(hass, load), {
+        pastRuns: recordedRuns(past[`load:${load.id}`] || [], t0, Math.min(now, t1)),
+      }),
+    );
     const buyState = stateOf(hass, hub["sensor.buy_price"]);
     const unit = buyState && buyState.attributes ? buyState.attributes.unit_of_measurement : "";
     const target = stateOf(hass, hub["sensor.end_soc_target"]);
@@ -1017,12 +1035,22 @@ class EmhassHorizonCard extends LiveCard {
       svg("rect", {
         class: "rail", x: model.left, y: top + 16, width: model.plotW, height: 6, rx: 3,
       }, root);
-      for (const run of view.runs) {
+      for (const run of view.pastRuns || []) {
         const from = Math.max(run.start, model.t0);
+        const to = Math.min(run.end, model.now, model.t1);
+        if (to <= from) continue;
+        svg("rect", {
+          class: "run done",
+          x: px(model.xOf(from)), y: top + 16,
+          width: px(Math.max(model.xOf(to) - model.xOf(from), 3)), height: 6, rx: 3,
+        }, root);
+      }
+      for (const run of view.runs) {
+        const from = Math.max(run.start, model.now, model.t0);
         const to = Math.min(run.end, model.t1);
         if (to <= from) continue;
         svg("rect", {
-          class: to <= model.now ? "run done" : "run",
+          class: "run",
           x: px(model.xOf(from)), y: top + 16,
           width: px(Math.max(model.xOf(to) - model.xOf(from), 3)), height: 6, rx: 3,
         }, root);
@@ -1214,7 +1242,7 @@ function horizonSchema(hass) {
         schema: [
           {
             name: "history_hours",
-            selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+            selector: { number: { min: 0, max: 24, step: 0.5, mode: "box", unit_of_measurement: "h" } },
           },
           {
             name: "horizon_hours",

@@ -123,7 +123,7 @@
               "buy_template": "My own formula"
             },
             "data_description": {
-              "buy_template": "Example: `{{ spot * 1.25 + 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+              "buy_template": "Example: `'{{ spot * 1.25 + 0.05 }}'`. `spot` is the price from your integration and `time` is your local time."
             }
           }
         }
@@ -144,7 +144,7 @@
               "sell_template": "My own formula"
             },
             "data_description": {
-              "sell_template": "Example: `{{ spot - 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+              "sell_template": "Example: `'{{ spot - 0.05 }}'`. `spot` is the price from your integration and `time` is your local time."
             }
           }
         }
@@ -153,14 +153,24 @@
         "title": "Look further ahead (optional)",
         "description": "Prices for tomorrow are often published only in the afternoon. This fills in the hours that are not published yet, so the plan can look 48 hours ahead.\n\nYou can skip this. Plans for today and tomorrow work without it.",
         "data": {
-          "forecast_provider": "Forecast source",
-          "forecast_area": "Area",
-          "forecast_api_key": "API key"
+          "forecast_provider": "Forecast source"
         },
         "data_description": {
-          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only.",
+          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Configure price forecast",
+        "description": "Enter the settings for your chosen price forecast source.",
+        "data": {
+          "forecast_area": "Area",
+          "forecast_api_key": "API key",
+          "forecast_entity": "Forecast sensor"
+        },
+        "data_description": {
           "forecast_area": "For example SE3, NO1 or DE.",
-          "forecast_api_key": "Needed for the sources that use one."
+          "forecast_api_key": "Your API key from the forecast provider.",
+          "forecast_entity": "Pick the price_forecast_series sensor when filling a raw spot source, or current_retail_price only when matching a retail price source."
         }
       },
       "pv": {
@@ -535,6 +545,7 @@
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
       "price_profile_required": "Choose an integration from the list, or pick a fixed price.",
+      "energypriceforecast_forecast_only": "This sensor only has forecast prices (no published exchange prices). Link an Own price source in Energy Price Forecast EU first, or use it on the optional price-forecast step.",
       "template_required": "Enter your own formula under Advanced, or pick another choice.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
@@ -876,7 +887,7 @@
               "buy_template": "My own formula"
             },
             "data_description": {
-              "buy_template": "Example: `{{ spot * 1.25 + 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+              "buy_template": "Example: `'{{ spot * 1.25 + 0.05 }}'`. `spot` is the price from your integration and `time` is your local time."
             }
           }
         }
@@ -897,7 +908,7 @@
               "sell_template": "My own formula"
             },
             "data_description": {
-              "sell_template": "Example: `{{ spot - 0.05 }}`. `spot` is the price from your integration and `time` is your local time."
+              "sell_template": "Example: `'{{ spot - 0.05 }}'`. `spot` is the price from your integration and `time` is your local time."
             }
           }
         }
@@ -906,14 +917,24 @@
         "title": "Look further ahead (optional)",
         "description": "Prices for tomorrow are often published only in the afternoon. This fills in the hours that are not published yet, so the plan can look 48 hours ahead.\n\nYou can skip this. Plans for today and tomorrow work without it.",
         "data": {
-          "forecast_provider": "Forecast source",
-          "forecast_area": "Area",
-          "forecast_api_key": "API key"
+          "forecast_provider": "Forecast source"
         },
         "data_description": {
-          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only.",
+          "forecast_provider": "Choose None to skip. eupowerprices.com is for personal, non-commercial use only."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Configure price forecast",
+        "description": "Enter the settings for your chosen price forecast source.",
+        "data": {
+          "forecast_area": "Area",
+          "forecast_api_key": "API key",
+          "forecast_entity": "Forecast sensor"
+        },
+        "data_description": {
           "forecast_area": "For example SE3, NO1 or DE.",
-          "forecast_api_key": "Needed for the sources that use one."
+          "forecast_api_key": "Your API key from the forecast provider.",
+          "forecast_entity": "Pick the price_forecast_series sensor when filling a raw spot source, or current_retail_price only when matching a retail price source."
         }
       },
       "inverter": {
@@ -1191,6 +1212,7 @@
       "derating_not_ascending": "Charge-taper rows must list strictly increasing charge levels, each between 1 and 99%, with a charge rate of 1–100% of maximum.",
       "profile_required": "Pick a solar forecast source, or open Advanced settings for the other choices.",
       "price_profile_required": "Choose an integration from the list, or pick a fixed price.",
+      "energypriceforecast_forecast_only": "This sensor only has forecast prices (no published exchange prices). Link an Own price source in Energy Price Forecast EU first, or use it on the optional price-forecast step.",
       "template_required": "Enter your own formula under Advanced, or pick another choice.",
       "phase_entities_incomplete": "The phase guard needs all three phases, or only L1 for a single-phase connection.",
       "phase_margin_too_large": "The fuse margin must be smaller than the fuse rating.",
@@ -1240,7 +1262,8 @@
     "price_forecast_provider": {
       "options": {
         "none": "None",
-        "eupowerprices": "eupowerprices.com (Europe)"
+        "eupowerprices": "eupowerprices.com (Europe)",
+        "energypriceforecast": "Energy Price Forecast EU (integration)"
       }
     },
     "thermal_model": {

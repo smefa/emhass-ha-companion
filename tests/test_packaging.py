@@ -435,6 +435,7 @@ def test_config_flow_steps_are_translated(strings):
         "buy_price",
         "sell_price",
         "price_forecast",
+        "price_forecast_options",
         "pv",
         "pv_options",
         "load",
@@ -463,6 +464,7 @@ def test_price_pages_are_translated_in_both_flows(strings):
             "buy_price",
             "sell_price",
             "price_forecast",
+            "price_forecast_options",
         ):
             assert steps[step].get("title"), (block, step)
 
@@ -923,6 +925,35 @@ def test_translations_keep_their_placeholders():
             expected = set(pattern.findall(value))
             actual = set(pattern.findall(translated.get(key, "")))
             assert expected == actual, f"{path.name}{key}: placeholders {expected} became {actual}"
+
+
+def test_translations_have_no_unescaped_icu_braces():
+    """Unescaped non-placeholder braces (like `{{ spot }}`) break HA's ICU parser."""
+    import re
+
+    def leaves(node, prefix=""):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                yield from leaves(value, f"{prefix}.{key}")
+        elif isinstance(node, str):
+            yield prefix, node
+
+    # Strip ICU single-quoted brace escapes (e.g. `'{{ spot - 0.05 }}'`) and
+    # valid `{placeholder}` arguments; any remaining `{` or `}` will trigger
+    # `Translation error: MALFORMED_ARGUMENT` in Home Assistant's frontend.
+    icu_quoted = re.compile(r"'[^']*[{}][^']*'")
+    placeholder = re.compile(r"\{[a-zA-Z0-9_]+\}")
+
+    files = [
+        COMPONENT / "strings.json",
+        *sorted((COMPONENT / "translations").glob("*.json")),
+    ]
+    for path in files:
+        for key, value in leaves(_json(path)):
+            cleaned = placeholder.sub("", icu_quoted.sub("", value))
+            assert "{" not in cleaned and "}" not in cleaned, (
+                f"{path.name}{key} has unescaped ICU braces: {value!r}"
+            )
 
 
 # --- brand icon ---------------------------------------------------------------

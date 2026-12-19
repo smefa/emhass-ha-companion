@@ -27,6 +27,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
@@ -76,6 +77,7 @@ from .const import (
     CONF_EMHASS_STANDARD_NAMES,
     CONF_END_SOC_MODE,
     CONF_ENERGY_NEEDED,
+    CONF_ENTITY_ID,
     CONF_FLEET_BATTERY,
     CONF_FLEET_CONTROL,
     CONF_FLEET_ENABLED,
@@ -289,7 +291,12 @@ from .metering import (
 )
 from .models import parse_charge_power_derating
 from .naming import async_taken_standard_ids
-from .price_forecast import PROVIDER_NONE, PROVIDERS
+from .price_forecast import (
+    ALL_PROVIDERS,
+    PROVIDER_ENERGYPRICEFORECAST,
+    PROVIDER_NONE,
+    PROVIDERS,
+)
 from .profiles import (
     Profile,
     ProfileError,
@@ -721,6 +728,19 @@ def _tariff_side_schema(
         mode_default = MODE_PASSTHROUGH
     if mode_default not in modes:
         mode_default = MODE_LINEAR
+    template_default = (defaults.get(CONF_TEMPLATE) or "").strip()
+    # Use suggested_value rather than voluptuous default: a voluptuous default
+    # re-injects the old formula whenever the user clears the editor (because
+    # HA omits cleared optional fields and shows the default in gray), making a
+    # saved custom formula impossible to remove.
+    template_key = (
+        vol.Optional(
+            f"{prefix}_{CONF_TEMPLATE}",
+            description={"suggested_value": template_default},
+        )
+        if template_default
+        else vol.Optional(f"{prefix}_{CONF_TEMPLATE}")
+    )
     return {
         vol.Required(f"{prefix}_{CONF_MODE}", default=mode_default): selector.SelectSelector(
             selector.SelectSelectorConfig(
@@ -739,26 +759,14 @@ def _tariff_side_schema(
         vol.Optional(f"{prefix}_{CONF_ADDER}", default=adder_default): selector.NumberSelector(
             selector.NumberSelectorConfig(min=-100, max=100, step="any", mode="box")
         ),
-        vol.Optional(
-            # `or ""` rather than a bare `.get(..., "")`: an *already persisted*
-            # None (from before this was fixed, or from any future bug) must
-            # fall back the same as a genuinely absent key. `.get(key,
-            # default)` only applies `default` when the key is missing, so a
-            # stored `None` would otherwise flow straight into
-            # TemplateSelector's validator (`cv.template`), which raises
-            # "template value is None" on every subsequent load of this step
-            # -- including one that never touches the template field at all,
-            # since voluptuous validates a field's default whenever the
-            # submitted form omits that key.
-            f"{prefix}_{CONF_TEMPLATE}",
-            default=defaults.get(CONF_TEMPLATE) or "",
-        ): selector.TemplateSelector(),
+        template_key: selector.TemplateSelector(),
     }
 
 
 FORECAST_PROVIDER_FIELD: Final = "forecast_provider"
 FORECAST_API_KEY_FIELD: Final = "forecast_api_key"
 FORECAST_AREA_FIELD: Final = "forecast_area"
+FORECAST_ENTITY_FIELD: Final = "forecast_entity"
 
 TARIFF_ADVANCED_KEYS: Final = frozenset(f"{side}_{CONF_TEMPLATE}" for side in ("buy", "sell"))
 """The two price formulas: blank unless the user writes their own."""
@@ -767,6 +775,8 @@ PRICE_KIND_FIELD: Final = "price_kind"
 PRICE_KIND_FIXED: Final = "fixed"
 PRICE_KIND_INTEGRATION: Final = "integration"
 PRICE_FIXED_PROFILE: Final = "price/fixed"
+PRICE_ENERGYPRICEFORECAST_PROFILE: Final = "price/energypriceforecast"
+ENERGYPRICEFORECAST_DOMAIN: Final = "energypriceforecast"
 SELL_PROFILE_FIELD: Final = "sell_profile"
 SELL_PROFILE_SAME: Final = "same"
 PRICE_INTEGRATION_ORDER: Final = (
@@ -778,6 +788,7 @@ PRICE_INTEGRATION_ORDER: Final = (
     "price/amber_express",
     "price/elcom",
     "price/sfoe",
+    PRICE_ENERGYPRICEFORECAST_PROFILE,
     "price/generic_attribute",
 )
 """The order the integrations are listed in; the fixed price is its own choice."""
@@ -797,26 +808,187 @@ def tariff_side_schema(
     )
 
 
-def price_forecast_schema(forecast: dict[str, Any] | None = None) -> dict[Any, Any]:
-    """The optional price-forecast page."""
+def _energypriceforecast_installed(hass: HomeAssistant | None) -> bool:
+    if hass is None:
+        return True
+    if ENERGYPRICEFORECAST_DOMAIN in hass.config.components:
+        return True
+    return bool(hass.config_entries.async_entries(ENERGYPRICEFORECAST_DOMAIN))
+
+
+def _energypriceforecast_entity_has_real_prices(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether an Energy Price Forecast EU sensor has published prices (not forecast-only)."""
+    state = hass.states.get(entity_id)
+    if state is not None:
+        raw_today = state.attributes.get("raw_today")
+        if isinstance(raw_today, list) and len(raw_today) > 0:
+            return True
+    registry = er.async_get(hass)
+    reg_entry = registry.async_get(entity_id)
+    if reg_entry and reg_entry.config_entry_id:
+        config_entry = hass.config_entries.async_get_entry(reg_entry.config_entry_id)
+        if config_entry and config_entry.options.get("own_price_entity"):
+            return True
+    return False
+
+
+_ENERGYPRICEFORECAST_SERIES_ATTRS: Final = ("raw_forecast", "raw_today", "raw_tomorrow")
+_ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS: Final = frozenset(
+    {"price_series", "retail_current_price"}
+)
+
+
+def _is_energypriceforecast_price_entity(hass: HomeAssistant, reg_entry: er.RegistryEntry) -> bool:
+    """Whether an Energy Price Forecast EU registry entry is a spot or retail price sensor."""
+    if reg_entry.translation_key is not None:
+        return reg_entry.translation_key in _ENERGYPRICEFORECAST_PRICE_TRANSLATION_KEYS
+    # Fallback when translation_key is absent (e.g. older versions or test fixtures):
+    # require a raw_* list attribute and exclude CO2/carbon intensity sensors.
+    state = hass.states.get(reg_entry.entity_id)
+    if state is None:
+        return False
+    if not any(
+        isinstance(state.attributes.get(attr), list) for attr in _ENERGYPRICEFORECAST_SERIES_ATTRS
+    ):
+        return False
+    unit = str(state.attributes.get("unit_of_measurement") or "").lower()
+    return "co2" not in unit and "co2" not in reg_entry.entity_id.lower()
+
+
+def _energypriceforecast_series_entities(hass: HomeAssistant | None) -> list[str]:
+    """Return Energy Price Forecast EU spot/retail price sensor entity_ids."""
+    if hass is None:
+        return []
+    entries = hass.config_entries.async_entries(ENERGYPRICEFORECAST_DOMAIN)
+    entry_ids = {entry.entry_id for entry in entries}
+    registry = er.async_get(hass)
+    matched: list[str] = []
+    for reg_entry in registry.entities.values():
+        if reg_entry.domain != "sensor":
+            continue
+        if reg_entry.platform != ENERGYPRICEFORECAST_DOMAIN and (
+            reg_entry.config_entry_id not in entry_ids
+        ):
+            continue
+        if _is_energypriceforecast_price_entity(hass, reg_entry):
+            matched.append(reg_entry.entity_id)
+    return sorted(matched)
+
+
+def _energypriceforecast_entity_selector(
+    hass: HomeAssistant | None, current_entity: str | None = None
+) -> selector.EntitySelector:
+    """Entity selector scoped to Energy Price Forecast EU price-series sensors."""
+    entities = _energypriceforecast_series_entities(hass)
+    if entities:
+        if current_entity and current_entity not in entities:
+            entities = sorted([*entities, current_entity])
+        return selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                integration=ENERGYPRICEFORECAST_DOMAIN,
+                include_entities=entities,
+            )
+        )
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            domain="sensor",
+            integration=ENERGYPRICEFORECAST_DOMAIN,
+        )
+    )
+
+
+def _filter_energypriceforecast_schema(
+    schema: dict[Any, Any], hass: HomeAssistant | None, current_entity: str | None = None
+) -> dict[Any, Any]:
+    """Narrow the 'entity' selector on the Energy Price Forecast EU profile options form."""
+    filtered = dict(schema)
+    for key in list(filtered):
+        if getattr(key, "schema", key) == "entity":
+            filtered[key] = _energypriceforecast_entity_selector(hass, current_entity)
+            break
+    return filtered
+
+
+def _energypriceforecast_has_real_prices(hass: HomeAssistant) -> bool:
+    """Whether any Energy Price Forecast EU entry provides published prices."""
+    entries = hass.config_entries.async_entries(ENERGYPRICEFORECAST_DOMAIN)
+    for entry in entries:
+        if entry.options.get("own_price_entity"):
+            return True
+    registry = er.async_get(hass)
+    entry_ids = {entry.entry_id for entry in entries}
+    for reg_entry in registry.entities.values():
+        if reg_entry.domain != "sensor":
+            continue
+        if reg_entry.platform != ENERGYPRICEFORECAST_DOMAIN and (
+            reg_entry.config_entry_id not in entry_ids
+        ):
+            continue
+        if not _is_energypriceforecast_price_entity(hass, reg_entry):
+            continue
+        state = hass.states.get(reg_entry.entity_id)
+        if state is None:
+            continue
+        raw_today = state.attributes.get("raw_today")
+        if isinstance(raw_today, list) and len(raw_today) > 0:
+            return True
+    return False
+
+
+def price_forecast_schema(
+    forecast: dict[str, Any] | None = None, *, hass: HomeAssistant | None = None
+) -> dict[Any, Any]:
+    """Step 1 of the optional price-forecast flow: choose the provider."""
     forecast = forecast or {}
+    current_provider = str(forecast.get(CONF_PROVIDER) or PROVIDER_NONE)
+    options = [PROVIDER_NONE, *PROVIDERS]
+    if _energypriceforecast_installed(hass) or current_provider == PROVIDER_ENERGYPRICEFORECAST:
+        options.append(PROVIDER_ENERGYPRICEFORECAST)
+    if current_provider not in options:
+        current_provider = PROVIDER_NONE
     return {
-        vol.Optional(
-            FORECAST_PROVIDER_FIELD, default=forecast.get(CONF_PROVIDER) or PROVIDER_NONE
-        ): selector.SelectSelector(
+        vol.Optional(FORECAST_PROVIDER_FIELD, default=current_provider): selector.SelectSelector(
             selector.SelectSelectorConfig(
                 mode=selector.SelectSelectorMode.DROPDOWN,
                 translation_key="price_forecast_provider",
-                options=[PROVIDER_NONE, *PROVIDERS],
+                options=options,
             )
         ),
-        vol.Optional(
-            FORECAST_API_KEY_FIELD, default=forecast.get(CONF_API_KEY) or ""
+    }
+
+
+def price_forecast_options_schema(
+    provider: str,
+    forecast: dict[str, Any] | None = None,
+    *,
+    hass: HomeAssistant | None = None,
+) -> dict[Any, Any]:
+    """Step 2 of the optional price-forecast flow: provider-specific settings."""
+    forecast = forecast or {}
+    same_provider = forecast.get(CONF_PROVIDER) == provider
+    if provider == PROVIDER_ENERGYPRICEFORECAST:
+        default_entity = forecast.get(CONF_ENTITY_ID) if same_provider else None
+        key = (
+            vol.Required(FORECAST_ENTITY_FIELD, default=default_entity)
+            if default_entity
+            else vol.Required(FORECAST_ENTITY_FIELD)
+        )
+        return {
+            key: _energypriceforecast_entity_selector(
+                hass, str(default_entity) if default_entity else None
+            ),
+        }
+    return {
+        vol.Required(
+            FORECAST_API_KEY_FIELD,
+            default=(forecast.get(CONF_API_KEY) or "") if same_provider else "",
         ): selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
         ),
-        vol.Optional(
-            FORECAST_AREA_FIELD, default=forecast.get(CONF_AREA) or ""
+        vol.Required(
+            FORECAST_AREA_FIELD,
+            default=(forecast.get(CONF_AREA) or "") if same_provider else "",
         ): selector.TextSelector(),
     }
 
@@ -837,8 +1009,9 @@ def _tariff_errors(
     field-keyed error would not be seen.
     """
     for side in sides:
-        if user_input.get(f"{side}_{CONF_MODE}") == MODE_TEMPLATE and not user_input.get(
-            f"{side}_{CONF_TEMPLATE}"
+        if (
+            user_input.get(f"{side}_{CONF_MODE}") == MODE_TEMPLATE
+            and not (user_input.get(f"{side}_{CONF_TEMPLATE}") or "").strip()
         ):
             return {"base": "template_required"}
     return {}
@@ -850,7 +1023,7 @@ def _collect_tariff(
     tariff: dict[str, Any] = {}
     for side in sides:
         mode = user_input[f"{side}_{CONF_MODE}"]
-        template = user_input.get(f"{side}_{CONF_TEMPLATE}")
+        template = (user_input.get(f"{side}_{CONF_TEMPLATE}") or "").strip()
         # A formula under Advanced replaces the choice above it.
         if template:
             mode = MODE_TEMPLATE
@@ -875,14 +1048,21 @@ def _collect_tariff(
     return tariff
 
 
-def _collect_price_forecast(user_input: dict[str, Any]) -> dict[str, str]:
-    """The optional forecast provider, key and zone; empty unless all three are set."""
-    provider = str(user_input.get(FORECAST_PROVIDER_FIELD) or PROVIDER_NONE)
+def _collect_price_forecast(
+    user_input: dict[str, Any], *, provider: str | None = None
+) -> dict[str, str]:
+    """The optional forecast settings for the chosen provider; empty unless complete."""
+    chosen = str(provider or user_input.get(FORECAST_PROVIDER_FIELD) or PROVIDER_NONE)
+    if chosen == PROVIDER_ENERGYPRICEFORECAST:
+        entity_id = str(user_input.get(FORECAST_ENTITY_FIELD) or "").strip()
+        if not entity_id:
+            return {}
+        return {CONF_PROVIDER: chosen, CONF_ENTITY_ID: entity_id}
     api_key = str(user_input.get(FORECAST_API_KEY_FIELD) or "").strip()
     area = str(user_input.get(FORECAST_AREA_FIELD) or "").strip().upper()
-    if provider not in PROVIDERS or not api_key or not area:
+    if chosen not in PROVIDERS or not api_key or not area:
         return {}
-    return {CONF_PROVIDER: provider, CONF_API_KEY: api_key, CONF_AREA: area}
+    return {CONF_PROVIDER: chosen, CONF_API_KEY: api_key, CONF_AREA: area}
 
 
 def _collect_grid(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -950,6 +1130,14 @@ class _PriceFlowMixin:
         self._sell_price_profile_options: dict[str, Any] = {}
         self._price_tariff: dict[str, Any] = {}
         self._price_forecast: dict[str, Any] = {}
+        self._price_forecast_provider: str = PROVIDER_NONE
+
+    def _skips_price_forecast(self) -> bool:
+        """Whether the chosen buy-price profile skips the optional forecast step."""
+        if self._price_key == PRICE_FIXED_PROFILE:
+            return True
+        profile = self._price_profile_map().get(self._price_key)
+        return bool(profile and profile.includes_forecast)
 
     def _price_current(self) -> dict[str, Any]:
         raise NotImplementedError
@@ -978,6 +1166,20 @@ class _PriceFlowMixin:
         current = self._price_current()
         current_key = (current.get(CONF_PRICE) or {}).get(CONF_PROFILE)
         current_sell_key = (current.get(CONF_SELL_PRICE) or {}).get(CONF_PROFILE)
+
+        epf_blocked: Profile | None = None
+        if (
+            PRICE_ENERGYPRICEFORECAST_PROFILE in integration_keys
+            and current_key != PRICE_ENERGYPRICEFORECAST_PROFILE
+            and current_sell_key != PRICE_ENERGYPRICEFORECAST_PROFILE
+            and not _energypriceforecast_has_real_prices(self.hass)
+        ):
+            epf_blocked = next(
+                p for p in integrations if p.key == PRICE_ENERGYPRICEFORECAST_PROFILE
+            )
+            integrations = [p for p in integrations if p.key != PRICE_ENERGYPRICEFORECAST_PROFILE]
+            integration_keys = {profile.key for profile in integrations}
+
         suggested_kind = None
         suggested_key = None
         if current_key == PRICE_FIXED_PROFILE:
@@ -1054,6 +1256,21 @@ class _PriceFlowMixin:
             unavailable_profiles(self.hass, profiles, PROFILE_KIND_PRICE),
             PRICE_INTEGRATION_ORDER,
         )
+        blocked_notice = (
+            f"\n\n**Installed, cannot be used as a price source**\n"
+            f"- **{epf_blocked.name}** — forecast only for your bidding zone "
+            "(no published exchange prices). Link an *Own price source* in "
+            "Energy Price Forecast EU to use it here, or pick it on the "
+            "optional price-forecast step."
+            if epf_blocked is not None
+            else ""
+        )
+        uninstalled_notice = (
+            "\n\n**Not installed yet**\n"
+            + "\n".join(f"- **{profile.name}**" for profile in uninstalled)
+            if uninstalled
+            else ""
+        )
         return self.async_show_form(
             last_step=False,
             step_id=step_id,
@@ -1061,12 +1278,7 @@ class _PriceFlowMixin:
             errors=errors,
             description_placeholders={
                 "docs": PRICE_DOCS_URL,
-                "uninstalled_profiles": (
-                    "\n\n**Not installed yet**\n"
-                    + "\n".join(f"- **{profile.name}**" for profile in uninstalled)
-                    if uninstalled
-                    else ""
-                ),
+                "uninstalled_profiles": blocked_notice + uninstalled_notice,
             },
         )
 
@@ -1088,36 +1300,56 @@ class _PriceFlowMixin:
         profile = self._price_profile_map()[self._price_key]
         fixed = self._price_key == PRICE_FIXED_PROFILE
         has_sell_profile = bool(self._sell_price_key)
+        errors: dict[str, str] = {}
 
         if user_input is not None or not profile.options:
-            self._price_profile_options = (
-                _flatten_sections(user_input) if user_input is not None else {}
-            )
-            if fixed:
-                if has_sell_profile:
-                    self._price_profile_options.setdefault("sell_price", 0)
-                    self._price_tariff["buy"] = dict(IDENTITY_TARIFF["buy"])
+            submitted = _flatten_sections(user_input) if user_input is not None else {}
+            if (
+                self._price_key == PRICE_ENERGYPRICEFORECAST_PROFILE
+                and (entity_id := submitted.get("entity"))
+                and not _energypriceforecast_entity_has_real_prices(self.hass, str(entity_id))
+            ):
+                errors["entity"] = "energypriceforecast_forecast_only"
+            else:
+                self._price_profile_options = submitted
+                if fixed:
+                    if has_sell_profile:
+                        self._price_profile_options.setdefault("sell_price", 0)
+                        self._price_tariff["buy"] = dict(IDENTITY_TARIFF["buy"])
+                        self._price_forecast = {}
+                        return await self.async_step_sell_price_options()
+                    self._price_tariff = {
+                        side: dict(rule) for side, rule in IDENTITY_TARIFF.items()
+                    }
                     self._price_forecast = {}
-                    return await self.async_step_sell_price_options()
-                self._price_tariff = {side: dict(rule) for side, rule in IDENTITY_TARIFF.items()}
-                self._price_forecast = {}
-                return await self._async_price_finish()
-            return await self.async_step_buy_price()
+                    return await self._async_price_finish()
+                return await self.async_step_buy_price()
 
         stored_price = self._price_current().get(CONF_PRICE) or {}
         stored_profile_options = (
-            stored_price.get(CONF_PROFILE_OPTIONS) or {}
-            if stored_price.get(CONF_PROFILE) == self._price_key
-            else {}
+            _flatten_sections(user_input)
+            if user_input is not None
+            else (
+                stored_price.get(CONF_PROFILE_OPTIONS) or {}
+                if stored_price.get(CONF_PROFILE) == self._price_key
+                else {}
+            )
         )
         skip = {"sell_price"} if fixed and has_sell_profile else frozenset()
+        schema = profile.selector_schema(hass=self.hass, skip=skip)
+        if self._price_key == PRICE_ENERGYPRICEFORECAST_PROFILE:
+            current_entity = stored_profile_options.get("entity")
+            schema = _filter_energypriceforecast_schema(
+                schema, self.hass, str(current_entity) if current_entity else None
+            )
         return self.async_show_form(
             last_step=fixed and not has_sell_profile and self._PRICE_FLOW_ENDS,
             step_id="price_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass, skip=skip)),
+                vol.Schema(schema),
                 _nest_suggested(stored_profile_options, profile.advanced_keys),
             ),
+            errors=errors,
             description_placeholders={
                 "profile": profile.name,
                 "notes": _profile_notes(profile),
@@ -1130,26 +1362,44 @@ class _PriceFlowMixin:
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         profile = self._price_profile_map()[self._sell_price_key]
+        errors: dict[str, str] = {}
 
         if user_input is not None or not profile.options:
-            self._sell_price_profile_options = (
-                _flatten_sections(user_input) if user_input is not None else {}
-            )
-            return await self.async_step_sell_price()
+            submitted = _flatten_sections(user_input) if user_input is not None else {}
+            if (
+                self._sell_price_key == PRICE_ENERGYPRICEFORECAST_PROFILE
+                and (entity_id := submitted.get("entity"))
+                and not _energypriceforecast_entity_has_real_prices(self.hass, str(entity_id))
+            ):
+                errors["entity"] = "energypriceforecast_forecast_only"
+            else:
+                self._sell_price_profile_options = submitted
+                return await self.async_step_sell_price()
 
         stored_sell = self._price_current().get(CONF_SELL_PRICE) or {}
         stored_profile_options = (
-            stored_sell.get(CONF_PROFILE_OPTIONS) or {}
-            if stored_sell.get(CONF_PROFILE) == self._sell_price_key
-            else {}
+            _flatten_sections(user_input)
+            if user_input is not None
+            else (
+                stored_sell.get(CONF_PROFILE_OPTIONS) or {}
+                if stored_sell.get(CONF_PROFILE) == self._sell_price_key
+                else {}
+            )
         )
+        schema = profile.selector_schema(hass=self.hass)
+        if self._sell_price_key == PRICE_ENERGYPRICEFORECAST_PROFILE:
+            current_entity = stored_profile_options.get("entity")
+            schema = _filter_energypriceforecast_schema(
+                schema, self.hass, str(current_entity) if current_entity else None
+            )
         return self.async_show_form(
             last_step=False,
             step_id="sell_price_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(profile.selector_schema(hass=self.hass)),
+                vol.Schema(schema),
                 _nest_suggested(stored_profile_options, profile.advanced_keys),
             ),
+            errors=errors,
             description_placeholders={
                 "profile": profile.name,
                 "notes": _profile_notes(profile),
@@ -1186,7 +1436,8 @@ class _PriceFlowMixin:
                     if self._sell_price_key:
                         return await self.async_step_sell_price_options()
                     return await self.async_step_sell_price()
-                if self._price_key == PRICE_FIXED_PROFILE:
+                if self._skips_price_forecast():
+                    self._price_forecast = {}
                     return await self._async_price_finish()
                 return await self.async_step_price_forecast()
             defaults = {
@@ -1197,9 +1448,7 @@ class _PriceFlowMixin:
         integration_key = (
             self._sell_price_key if side == "sell" and self._sell_price_key else self._price_key
         )
-        ends_here = (
-            side == "sell" and self._price_key == PRICE_FIXED_PROFILE and self._PRICE_FLOW_ENDS
-        )
+        ends_here = side == "sell" and self._skips_price_forecast() and self._PRICE_FLOW_ENDS
         return self.async_show_form(
             last_step=ends_here,
             step_id=f"{side}_price",
@@ -1215,13 +1464,34 @@ class _PriceFlowMixin:
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            self._price_forecast = _collect_price_forecast(user_input)
+            provider = str(user_input.get(FORECAST_PROVIDER_FIELD) or PROVIDER_NONE)
+            if provider not in ALL_PROVIDERS:
+                self._price_forecast = {}
+                self._price_forecast_provider = PROVIDER_NONE
+                return await self._async_price_finish()
+            self._price_forecast_provider = provider
+            return await self.async_step_price_forecast_options()
+        forecast = self._price_forecast or self._price_current().get(CONF_PRICE_FORECAST)
+        return self.async_show_form(
+            last_step=False,
+            step_id="price_forecast",
+            data_schema=vol.Schema(price_forecast_schema(forecast, hass=self.hass)),
+        )
+
+    async def async_step_price_forecast_options(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        provider = self._price_forecast_provider
+        if user_input is not None:
+            self._price_forecast = _collect_price_forecast(user_input, provider=provider)
             return await self._async_price_finish()
         forecast = self._price_forecast or self._price_current().get(CONF_PRICE_FORECAST)
         return self.async_show_form(
             last_step=self._PRICE_FLOW_ENDS,
-            step_id="price_forecast",
-            data_schema=vol.Schema(price_forecast_schema(forecast)),
+            step_id="price_forecast_options",
+            data_schema=vol.Schema(
+                price_forecast_options_schema(provider, forecast, hass=self.hass)
+            ),
         )
 
 

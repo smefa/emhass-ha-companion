@@ -674,6 +674,11 @@ class EmhassOverviewCard extends LiveCard {
     // A plan that has run out entirely would otherwise be drawn on a window
     // running backwards, which puts every block off the left of the card.
     if (t1 < now) t1 = now;
+    const planEnd = t1;
+    const ahead = Number(this._config.horizon_hours);
+    if (Number.isFinite(ahead) && ahead > 0) {
+      t1 = Math.min(t1, now + ahead * 3600000);
+    }
 
     // The boxes are filled before the "no plan yet" bail-out below: most of
     // them are live readings, and a house that has never been optimised is
@@ -697,9 +702,9 @@ class EmhassOverviewCard extends LiveCard {
         surplusEnergy,
         // The plan's own series, not the merged one: a box captioned "in the
         // plan" must not quietly count the two hours of recorded history the
-        // lanes now carry in front of it.
-        solarEnergy: integrate(planSolar, t1).up,
-        chargeEnergy: integrate(planBattery, t1).down,
+        // lanes now carry in front of it, nor truncate at horizon_hours.
+        solarEnergy: integrate(planSolar, planEnd).up,
+        chargeEnergy: integrate(planBattery, planEnd).down,
         loadsOn: loads.filter((view) => view.status === "running" || view.status === "should")
           .length,
         loadsTotal: loads.length,
@@ -728,6 +733,7 @@ class EmhassOverviewCard extends LiveCard {
         t1,
         now,
         hass,
+        solarPoints,
       );
     }
     if (ui.gantt) this._gantt(loads, t0, t1, now, hass);
@@ -875,7 +881,7 @@ class EmhassOverviewCard extends LiveCard {
    * a number. The energies go in the key underneath, where there is room to
    * say which is which.
    */
-  _power(solarPoints, batteryPoints, socPoints, t0, t1, now, hass) {
+  _power(solarPoints, batteryPoints, socPoints, t0, t1, now, hass, fullSolarPoints) {
     const ui = this._ui;
     const solar = integrate(solarPoints, t1);
     const battery = integrate(batteryPoints, t1);
@@ -897,7 +903,7 @@ class EmhassOverviewCard extends LiveCard {
             color: "var(--emh-solar)",
           }),
         );
-        ui.solarRow.setFigure(formatPower(this._solarDayPeak(solarPoints, now)));
+        ui.solarRow.setFigure(formatPower(this._solarDayPeak(fullSolarPoints || solarPoints, now)));
         // Which record the shaded part is, named rather than implied: a
         // forecast and a meter reading look identical once they are drawn.
         ui.solarRow.title = this._config.solar_entity
@@ -975,7 +981,7 @@ class EmhassOverviewCard extends LiveCard {
       );
       row.setLane(
         trackSvg({
-          points: clipSeries(view.points, t0, t1),
+          points: view.points,
           from: t0,
           to: t1,
           past: now,
@@ -1055,6 +1061,7 @@ function overviewLabels(hass) {
   const labels = {
     title: t(hass, "overview.editor.title"),
     history_hours: t(hass, "overview.editor.history_hours"),
+    horizon_hours: t(hass, "overview.editor.horizon_hours"),
     solar_entity: t(hass, "overview.editor.solar_entity"),
     battery_entity: t(hass, "overview.editor.battery_entity"),
     invert_battery: t(hass, "overview.editor.invert_battery"),
@@ -1069,6 +1076,7 @@ function overviewLabels(hass) {
 function overviewHelpers(hass) {
   const helpers = {
     history_hours: t(hass, "overview.editor.history_hours_helper"),
+    horizon_hours: t(hass, "overview.editor.horizon_hours_helper"),
     solar_entity: t(hass, "overview.editor.solar_entity_helper"),
     battery_entity: t(hass, "overview.editor.battery_entity_helper"),
     invert_battery: t(hass, "overview.editor.invert_battery_helper"),
@@ -1094,8 +1102,19 @@ function overviewSchema(hass) {
       icon: "mdi:history",
       schema: [
         {
-          name: "history_hours",
-          selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+          name: "",
+          type: "grid",
+          column_min_width: "200px",
+          schema: [
+            {
+              name: "history_hours",
+              selector: { number: { min: 0, max: 12, step: 0.5, mode: "box", unit_of_measurement: "h" } },
+            },
+            {
+              name: "horizon_hours",
+              selector: { number: { min: 0, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } },
+            },
+          ],
         },
         { name: "solar_entity", selector: { entity: { domain: "sensor" } } },
         { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
@@ -1146,6 +1165,8 @@ class EmhassOverviewCardEditor extends CardEditor {
     }
     const hours = Number(this._config.history_hours);
     data.history_hours = Number.isFinite(hours) ? hours : DEFAULT_HISTORY_HOURS;
+    const ahead = Number(this._config.horizon_hours);
+    data.horizon_hours = Number.isFinite(ahead) && ahead > 0 ? ahead : 0;
     data.invert_battery = this._config.invert_battery === true;
     // Left out rather than set empty: an entity selector reads "" as a
     // selection that does not exist and clears itself on the next keystroke.
@@ -1169,6 +1190,7 @@ class EmhassOverviewCardEditor extends CardEditor {
     ) {
       delete config.history_hours;
     }
+    if (!(Number(config.horizon_hours) > 0)) delete config.horizon_hours;
     return config;
   }
 }

@@ -123,7 +123,7 @@
               "buy_template": "Min egen formel"
             },
             "data_description": {
-              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "buy_template": "Exempel: `'{{ spot * 1.25 + 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -144,7 +144,7 @@
               "sell_template": "Min egen formel"
             },
             "data_description": {
-              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "sell_template": "Exempel: `'{{ spot - 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -153,14 +153,24 @@
         "title": "Se längre fram (valfritt)",
         "description": "Morgondagens priser publiceras ofta först på eftermiddagen. Det här fyller i timmarna som ännu inte är publicerade, så att planen kan se 48 timmar framåt.\n\nDu kan hoppa över detta. Planer för idag och imorgon fungerar utan.",
         "data": {
-          "forecast_provider": "Prognoskälla",
-          "forecast_area": "Område",
-          "forecast_api_key": "API-nyckel"
+          "forecast_provider": "Prognoskälla"
         },
         "data_description": {
-          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk.",
+          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Konfigurera prisprognos",
+        "description": "Ange inställningarna för vald prisprognoskälla.",
+        "data": {
+          "forecast_area": "Område",
+          "forecast_api_key": "API-nyckel",
+          "forecast_entity": "Prognossensor"
+        },
+        "data_description": {
           "forecast_area": "Till exempel SE3, NO1 eller DE.",
-          "forecast_api_key": "Behövs för de källor som använder en."
+          "forecast_api_key": "Din API-nyckel från prognosleverantören.",
+          "forecast_entity": "Välj sensorn price_forecast_series när du fyller i en ren spotpriskälla, eller current_retail_price endast när den matchar en slutpriskälla."
         }
       },
       "pv": {
@@ -535,6 +545,7 @@
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
       "price_profile_required": "Välj en integration i listan, eller välj ett fast pris.",
+      "energypriceforecast_forecast_only": "Den här sensorn har bara prognospriser (inga publicerade börspriser). Koppla en egen priskälla i Energy Price Forecast EU först, eller använd den i det valfria prisprognossteget.",
       "template_required": "Ange din egen formel under Avancerat, eller välj något annat.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
@@ -706,7 +717,7 @@
               "buy_template": "Min egen formel"
             },
             "data_description": {
-              "buy_template": "Exempel: `{{ spot * 1.25 + 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "buy_template": "Exempel: `'{{ spot * 1.25 + 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -727,7 +738,7 @@
               "sell_template": "Min egen formel"
             },
             "data_description": {
-              "sell_template": "Exempel: `{{ spot - 0.05 }}`. `spot` är priset från din integration och `time` är din lokala tid."
+              "sell_template": "Exempel: `'{{ spot - 0.05 }}'`. `spot` är priset från din integration och `time` är din lokala tid."
             }
           }
         }
@@ -736,14 +747,24 @@
         "title": "Se längre fram (valfritt)",
         "description": "Morgondagens priser publiceras ofta först på eftermiddagen. Det här fyller i timmarna som ännu inte är publicerade, så att planen kan se 48 timmar framåt.\n\nDu kan hoppa över detta. Planer för idag och imorgon fungerar utan.",
         "data": {
-          "forecast_provider": "Prognoskälla",
-          "forecast_area": "Område",
-          "forecast_api_key": "API-nyckel"
+          "forecast_provider": "Prognoskälla"
         },
         "data_description": {
-          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk.",
+          "forecast_provider": "Välj Ingen för att hoppa över. eupowerprices.com är endast för personligt, icke-kommersiellt bruk."
+        }
+      },
+      "price_forecast_options": {
+        "title": "Konfigurera prisprognos",
+        "description": "Ange inställningarna för vald prisprognoskälla.",
+        "data": {
+          "forecast_area": "Område",
+          "forecast_api_key": "API-nyckel",
+          "forecast_entity": "Prognossensor"
+        },
+        "data_description": {
           "forecast_area": "Till exempel SE3, NO1 eller DE.",
-          "forecast_api_key": "Behövs för de källor som använder en."
+          "forecast_api_key": "Din API-nyckel från prognosleverantören.",
+          "forecast_entity": "Välj sensorn price_forecast_series när du fyller i en ren spotpriskälla, eller current_retail_price endast när den matchar en slutpriskälla."
         }
       },
       "pv": {
@@ -1191,6 +1212,7 @@
       "derating_not_ascending": "Raderna för laddavtrappning måste ha strikt stigande laddningsnivåer, var och en mellan 1 och 99 %, med en laddeffekt på 1–100 % av max.",
       "profile_required": "Välj en källa för solprognosen, eller öppna Avancerade inställningar för de andra alternativen.",
       "price_profile_required": "Välj en integration i listan, eller välj ett fast pris.",
+      "energypriceforecast_forecast_only": "Den här sensorn har bara prognospriser (inga publicerade börspriser). Koppla en egen priskälla i Energy Price Forecast EU först, eller använd den i det valfria prisprognossteget.",
       "template_required": "Ange din egen formel under Avancerat, eller välj något annat.",
       "phase_entities_incomplete": "Fasvakten behöver alla tre faserna, eller bara L1 för en enfasanslutning.",
       "phase_margin_too_large": "Säkringsmarginalen måste vara mindre än säkringens märkström.",
@@ -1240,7 +1262,8 @@
     "price_forecast_provider": {
       "options": {
         "none": "Ingen",
-        "eupowerprices": "eupowerprices.com (Europa)"
+        "eupowerprices": "eupowerprices.com (Europa)",
+        "energypriceforecast": "Energy Price Forecast EU (integration)"
       }
     },
     "thermal_model": {

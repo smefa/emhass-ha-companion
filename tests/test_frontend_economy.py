@@ -141,3 +141,63 @@ def test_per_battery_rows_only_show_with_two_batteries(batteries: list[dict], sh
     result = json.loads(out)
     assert result["shown"] is shown
     assert [row["name"] for row in result["rows"]] == (["House", "Garage"] if shown else [])
+
+
+_PERIOD_TILE_SCRIPT = r"""
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+const grab = (name) => src.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
+const en = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const t = (hass, key, vars) =>
+  en[key.replace(/^economy\./, "")].replace(/\{(\w+)\}/g, (m, name) => String(vars[name]));
+const renderPeriodTile = new Function(
+  "t",
+  grab("optionalNum") + grab("moneyText") + grab("renderPeriodTile") + "; return renderPeriodTile;",
+)(t);
+
+function makeTile() {
+  const classes = new Set();
+  return {
+    text: null,
+    title: "",
+    classes,
+    set(v) { this.text = v; },
+    classList: {
+      add: (...xs) => xs.forEach((x) => classes.add(x)),
+      remove: (...xs) => xs.forEach((x) => classes.delete(x)),
+      toggle: (x, on) => (on ? classes.add(x) : classes.delete(x)),
+    },
+  };
+}
+
+const pos = makeTile();
+renderPeriodTile(pos, { days: 7, total_savings: 42.5, solar_savings: 30, battery_savings: 12.5, actual_cost: 80 }, "SEK", {});
+const neg = makeTile();
+renderPeriodTile(neg, { days: 3, total_savings: -2.25, solar_savings: 0, battery_savings: -2.25, actual_cost: 15, since: "2026-10-01" }, "SEK", {}, { includeSince: true });
+const missing = makeTile();
+renderPeriodTile(missing, null, "SEK", {});
+console.log(JSON.stringify({
+  pos: { text: pos.text, title: pos.title, classes: [...pos.classes].sort() },
+  neg: { text: neg.text, title: neg.title, classes: [...neg.classes].sort() },
+  missing: { text: missing.text, title: missing.title, classes: [...missing.classes].sort() },
+}));
+"""
+
+
+def test_render_period_tile_formats_positive_negative_and_missing_totals() -> None:
+    out = subprocess.run(
+        ["node", "-e", _PERIOD_TILE_SCRIPT, str(CARD), str(EN_ECONOMY)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    result = json.loads(out)
+    assert result["pos"]["text"] == "42.50 SEK"
+    assert result["pos"]["classes"] == ["savings"]
+    assert "30.00 SEK" in result["pos"]["title"]
+    assert "(7 d)" in result["pos"]["title"]
+    assert result["neg"]["text"] == "-2.25 SEK"
+    assert result["neg"]["classes"] == ["bad"]
+    assert "since 2026-10-01" in result["neg"]["title"]
+    assert result["missing"]["text"] == "\u2013"
+    assert result["missing"]["title"] == ""

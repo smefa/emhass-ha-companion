@@ -39,6 +39,12 @@
   "forecast.legend_balance_help": "Nettokostnad för nätet den timmen -- under linjen kostar det, över linjen ger det intäkt.",
   "forecast.legend_savings": "Besparing",
   "forecast.legend_savings_help": "Vad timmen sparar jämfört med att köpa varje kWh från nätet utan sol och batteri.",
+  "totals.title": "Sparat över tid",
+  "totals.week": "Senaste 7 dagarna",
+  "totals.month": "Denna månad",
+  "totals.all_time": "Totalt",
+  "totals.tip": "Sol {solar} · Batteri {battery} · Saldo {balance} ({days} d)",
+  "totals.tip_since": "Sol {solar} · Batteri {battery} · Saldo {balance} ({days} d, sedan {since})",
   "trend.title": "Saldo och besparing per månad",
   "trend.chart_help": "Saldo och besparing från Home Assistants egen långtidsstatistik, månad för månad.",
   "trend.hint": "Ännu för lite historik -- fylls på när en hel månad har gått.",
@@ -56,6 +62,8 @@
   "editor.show_checking_help": "Energi utan pris och balansrest, för att granska dagens summa",
   "editor.show_forecast": "Prognos 24 h",
   "editor.show_forecast_help": "Prognostiserat saldo och besparing, samt planerat saldo och besparing timme för timme",
+  "editor.show_totals": "Sparat över tid",
+  "editor.show_totals_help": "Frysta dagssummor för de senaste 7 dagarna, denna månad och totalt",
   "editor.show_trend": "Månadstrend",
   "editor.show_trend_help": "Saldo och besparing, månad för månad, över det senaste året"
 }

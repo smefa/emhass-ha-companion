@@ -25,9 +25,11 @@ from homeassistant.util.yaml import load_yaml
 
 from ..const import PROFILE_KINDS, USER_PROFILE_DIR
 from .engine import (
+    ResolvedSeries,
     action_variables,
     async_execute_steps,
     async_resolve_series,
+    async_resolve_series_with_meta,
     convert_curtail_power,
     convert_power,
     recorder_keep_days,
@@ -47,10 +49,12 @@ __all__ = [
     "Profile",
     "ProfileError",
     "ProfileLoadResult",
+    "ResolvedSeries",
     "action_variables",
     "async_execute_steps",
     "async_load_profiles",
     "async_resolve_series",
+    "async_resolve_series_with_meta",
     "available_profiles",
     "convert_curtail_power",
     "convert_power",
