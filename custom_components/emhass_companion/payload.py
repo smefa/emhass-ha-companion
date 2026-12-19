@@ -715,6 +715,9 @@ class PayloadInputs:
     sell_price_source_end: datetime | None = None
     """How far an independent sell-price source reached, before horizon trim.
     None when sell prices are derived from the primary price source."""
+    sell_price_valid_until: datetime | None = None
+    """Exclusive end of the last real published sell-price interval, derived
+    from the unblended sell source so metering never uses a blended cadence."""
     outdoor_temperature: Series | None = None
     soc_init: float | None = None
     soc_final: float | None = None

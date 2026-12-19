@@ -264,9 +264,14 @@ def fill_with_forecast(
     forecast_weight = FORECAST_WEIGHT if scale > 0 else 0.0
 
     until = until.astimezone(UTC)
+    spot_step = spot.step()
+    real_end = spot.end + spot_step if spot_step is not None else None
     extra: list[Point] = []
     for point in forecast:
-        if point.time <= spot.end:
+        if real_end is not None:
+            if point.time < real_end:
+                continue
+        elif point.time <= spot.end:
             continue
         extra.append(Point(point.time, point.value * scale + offset))
         if point.time >= until:
