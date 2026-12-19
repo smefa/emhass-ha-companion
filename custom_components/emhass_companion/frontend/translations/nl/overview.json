@@ -88,6 +88,8 @@
   "editor.title": "Titel",
   "editor.history_hours": "Uren historie",
   "editor.history_hours_helper": "Hoe ver het venster teruggaat. Bij 0 begint de kaart bij nu.",
+  "editor.horizon_hours": "Uren vooruit",
+  "editor.horizon_hours_helper": "Hoe ver het venster vooruit reikt. Bij 0 wordt de hele planning getoond.",
   "editor.solar_entity": "Gemeten zonnevermogen",
   "editor.solar_entity_helper": "Indien leeg wordt het verleden getekend uit de voorspelling die de planning gebruikte.",
   "editor.battery_entity": "Gemeten batterijvermogen",
