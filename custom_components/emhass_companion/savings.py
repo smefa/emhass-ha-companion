@@ -46,9 +46,10 @@ See ``docs/savings_plan.md`` for the design note and the alternatives rejected.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+import math
 from typing import Any
 
 from .models import Plan, PlanRow, Series
@@ -91,6 +92,10 @@ class IntervalEnergy:
     by_battery: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     """``(charge, discharge)`` kWh per battery id, set only on a site with more
     than one metered battery. The two totals above already include them."""
+    internal_transfer_kwh: float | None = None
+    """Pre-computed battery-to-battery transfer kWh when this interval was
+    coalesced from multiple micro-intervals, so sequential flows across
+    different batteries are not mistaken for simultaneous transfers."""
 
     def __bool__(self) -> bool:
         """Whether anything at all moved -- an all-zero interval is skipped."""
@@ -105,6 +110,45 @@ class IntervalEnergy:
                 self.house_load or 0.0,
             )
         )
+
+
+def merge_interval_energy(first: IntervalEnergy, second: IntervalEnergy) -> IntervalEnergy:
+    """Combine two consecutive micro-intervals from the same price period.
+
+    Used to coalesce asynchronous energy-counter updates over a short window
+    before attributing PV surplus vs grid charging. All directional totals are
+    non-negative sums; ``house_load`` stays ``None`` only when both are ``None``.
+    """
+    if first.house_load is None and second.house_load is None:
+        house_load: float | None = None
+    else:
+        house_load = (first.house_load or 0.0) + (second.house_load or 0.0)
+    by_battery: dict[str, tuple[float, float]] = {}
+    if first.by_battery or second.by_battery:
+        for battery_id in set(first.by_battery) | set(second.by_battery):
+            c1, d1 = first.by_battery.get(battery_id, (0.0, 0.0))
+            c2, d2 = second.by_battery.get(battery_id, (0.0, 0.0))
+            by_battery[battery_id] = (c1 + c2, d1 + d2)
+    first_internal = (
+        first.internal_transfer_kwh
+        if first.internal_transfer_kwh is not None
+        else _fleet_internal_transfer_kwh(first.by_battery)
+    )
+    second_internal = (
+        second.internal_transfer_kwh
+        if second.internal_transfer_kwh is not None
+        else _fleet_internal_transfer_kwh(second.by_battery)
+    )
+    return IntervalEnergy(
+        imported=first.imported + second.imported,
+        exported=first.exported + second.exported,
+        pv=first.pv + second.pv,
+        battery_charge=first.battery_charge + second.battery_charge,
+        battery_discharge=first.battery_discharge + second.battery_discharge,
+        house_load=house_load,
+        by_battery=by_battery,
+        internal_transfer_kwh=first_internal + second_internal,
+    )
 
 
 def house_load_kwh(energy: IntervalEnergy) -> float:
@@ -165,6 +209,46 @@ class IntervalCosts:
     does not have to re-derive it."""
 
 
+def _fleet_internal_transfer_kwh(by_battery: Mapping[str, tuple[float, float]]) -> float:
+    """Energy transferred between distinct batteries in the same interval.
+
+    Only applies on multi-battery sites where per-battery power meters report
+    the same micro-interval. Single-battery cumulative charge/discharge counters
+    can legitimately both advance in one settle interval after sequential
+    cycling and must not be netted away.
+    """
+    if len(by_battery) < 2:
+        return 0.0
+    net_charging = sum(max(charge - discharge, 0.0) for charge, discharge in by_battery.values())
+    net_discharging = sum(
+        max(discharge - charge, 0.0) for charge, discharge in by_battery.values()
+    )
+    return min(net_charging, net_discharging)
+
+
+def _charge_acquisition_cost(
+    charge_kwh: float,
+    *,
+    pv: float,
+    load: float,
+    exported: float,
+    prices: Prices,
+) -> float:
+    """Acquisition cost of net battery charging in one interval.
+
+    Charging covered by unexported PV surplus (``pv - load - exported``) has an
+    opportunity cost of ``prices.sell`` (the export revenue W1 would have
+    earned); any remainder came from the grid at ``prices.buy``. Signed prices
+    are preserved so zero or negative export tariffs carry through accurately.
+    """
+    if charge_kwh <= _EPSILON:
+        return 0.0
+    pv_surplus = max(pv - load - exported, 0.0)
+    from_pv = min(charge_kwh, pv_surplus)
+    from_grid = charge_kwh - from_pv
+    return from_grid * prices.buy + from_pv * prices.sell
+
+
 def cost_worlds(energy: IntervalEnergy, prices: Prices) -> IntervalCosts:
     """Settle one micro-interval in W0, W1 and W2."""
     load = house_load_kwh(energy)
@@ -223,9 +307,8 @@ class Ledger:
     export_income: float = 0.0
 
     charge_price_weighted: float = 0.0
-    """Sum of ``charge_kwh * buy`` -- the numerator of the charge-weighted
-    average price, which is both a published figure and the price the storage
-    carry is valued at."""
+    """Sum of net charging acquisition cost -- grid-sourced kWh at ``buy`` and
+    PV-surplus kWh at ``sell`` -- the numerator of ``average_charge_price``."""
     discharge_price_weighted: float = 0.0
     charge_priced_kwh: float = 0.0
     """Only the charging that happened while a price was known. Dividing by
@@ -320,32 +403,58 @@ class Ledger:
         self.import_spend += energy.imported * prices.buy
         self.export_income += energy.exported * prices.sell
 
-        self.charge_price_weighted += energy.battery_charge * prices.buy
-        self.charge_priced_kwh += energy.battery_charge
-        self.discharge_price_weighted += energy.battery_discharge * prices.buy
-        self.discharge_priced_kwh += energy.battery_discharge
+        internal = (
+            energy.internal_transfer_kwh
+            if energy.internal_transfer_kwh is not None
+            else _fleet_internal_transfer_kwh(energy.by_battery)
+        )
+        net_charge = max(energy.battery_charge - internal, 0.0)
+        net_discharge = max(energy.battery_discharge - internal, 0.0)
+        charge_cost = _charge_acquisition_cost(
+            net_charge,
+            pv=energy.pv,
+            load=load,
+            exported=energy.exported,
+            prices=prices,
+        )
+        self.charge_price_weighted += charge_cost
+        self.charge_priced_kwh += net_charge
+        self.discharge_price_weighted += net_discharge * prices.buy
+        self.discharge_priced_kwh += net_discharge
 
         if self.battery_enabled:
-            self._post_battery(energy, prices)
+            self._post_battery(net_charge, net_discharge, charge_cost, prices)
 
-    def _post_battery(self, energy: IntervalEnergy, prices: Prices) -> None:
-        """Move this interval's battery flows through the cost account."""
+    def _post_battery(
+        self,
+        net_charge: float,
+        net_discharge: float,
+        charge_cost: float,
+        prices: Prices,
+    ) -> None:
+        """Move this interval's net external battery flows through the cost account."""
         if self.battery_book_kwh is None:
-            # Opening the account. Whatever is already in the battery is
-            # marked to the price in force now -- there is no record of what it
-            # actually cost, and the alternative (valuing it at nothing) would
-            # hand the first evening's discharge a free windfall. Wrong once,
-            # by less than one charge's worth, and self-correcting from the
-            # first real cycle onward.
-            self.battery_book_kwh = self.stored_now_kwh or 0.0
+            # Opening the account. Whatever was already in the battery when the
+            # day started (falling back to stored_now_kwh when only that was
+            # set) is marked to the price in force now -- there is no record of
+            # what it actually cost, and the alternative (valuing it at nothing)
+            # would hand the first evening's discharge a free windfall. Wrong
+            # once, by less than one charge's worth, and self-correcting from
+            # the first real cycle onward.
+            opening_kwh = (
+                self.stored_start_kwh
+                if self.stored_start_kwh is not None
+                else (self.stored_now_kwh or 0.0)
+            )
+            self.battery_book_kwh = opening_kwh
             self.battery_book_value = self.battery_book_kwh * prices.buy
             self.battery_book_value_start = self.battery_book_value
 
-        if energy.battery_charge > _EPSILON:
-            self.battery_book_kwh += energy.battery_charge
-            self.battery_book_value += energy.battery_charge * prices.buy
+        if net_charge > _EPSILON:
+            self.battery_book_kwh += net_charge
+            self.battery_book_value += charge_cost
 
-        if energy.battery_discharge > _EPSILON:
+        if net_discharge > _EPSILON:
             # Weighted average cost: what leaves is valued at the account's
             # blended unit price, not at what it is displacing. The difference
             # between the two *is* the saving, and it belongs in
@@ -355,7 +464,7 @@ class Ledger:
                 if self.battery_book_kwh > _EPSILON
                 else prices.buy
             )
-            drawn = min(energy.battery_discharge, self.battery_book_kwh)
+            drawn = min(net_discharge, self.battery_book_kwh)
             self.battery_book_kwh -= drawn
             self.battery_book_value -= drawn * unit
             if self.battery_book_kwh <= _EPSILON:
@@ -517,6 +626,168 @@ class Ledger:
         return cls(**{key: value for key, value in data.items() if key in known})
 
 
+@dataclass(frozen=True, slots=True)
+class DailySummary:
+    """Frozen closing totals for one completed local day.
+
+    Recorded once at midnight rollover (after ``Ledger.reconcile_storage``) so
+    multi-day totals keep exact day/month boundaries and never drift if tariff
+    settings or Home Assistant long-term statistics change later.
+    """
+
+    day: str
+    actual_cost: float
+    total_savings: float
+    solar_savings: float
+    battery_savings: float
+    storage_carry: float = 0.0
+    imported_kwh: float = 0.0
+    exported_kwh: float = 0.0
+    pv_kwh: float = 0.0
+    unpriced_kwh: float = 0.0
+
+    @classmethod
+    def from_ledger(cls, ledger: Ledger) -> DailySummary:
+        return cls(
+            day=ledger.day,
+            actual_cost=ledger.actual_cost,
+            total_savings=ledger.total_savings,
+            solar_savings=ledger.solar_savings,
+            battery_savings=ledger.battery_savings,
+            storage_carry=ledger.storage_carry,
+            imported_kwh=ledger.imported_kwh,
+            exported_kwh=ledger.exported_kwh,
+            pv_kwh=ledger.pv_kwh,
+            unpriced_kwh=ledger.unpriced_kwh,
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "day": self.day,
+            "actual_cost": self.actual_cost,
+            "total_savings": self.total_savings,
+            "solar_savings": self.solar_savings,
+            "battery_savings": self.battery_savings,
+            "storage_carry": self.storage_carry,
+            "imported_kwh": self.imported_kwh,
+            "exported_kwh": self.exported_kwh,
+            "pv_kwh": self.pv_kwh,
+            "unpriced_kwh": self.unpriced_kwh,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> DailySummary | None:
+        if not isinstance(data, Mapping):
+            return None
+        raw_day = data.get("day")
+        if not isinstance(raw_day, str):
+            return None
+        try:
+            date.fromisoformat(raw_day)
+        except ValueError:
+            return None
+
+        def _num(key: str, default: float | None = 0.0) -> float | None:
+            raw = data.get(key, default)
+            if raw is None or isinstance(raw, bool):
+                return None
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                return None
+            return value if math.isfinite(value) else None
+
+        actual_cost = _num("actual_cost", None)
+        total_savings = _num("total_savings", None)
+        solar_savings = _num("solar_savings", None)
+        battery_savings = _num("battery_savings", None)
+        storage_carry = _num("storage_carry", 0.0)
+        imported_kwh = _num("imported_kwh", 0.0)
+        exported_kwh = _num("exported_kwh", 0.0)
+        pv_kwh = _num("pv_kwh", 0.0)
+        unpriced_kwh = _num("unpriced_kwh", 0.0)
+        if None in (
+            actual_cost,
+            total_savings,
+            solar_savings,
+            battery_savings,
+            storage_carry,
+            imported_kwh,
+            exported_kwh,
+            pv_kwh,
+            unpriced_kwh,
+        ):
+            return None
+        return cls(
+            day=raw_day,
+            actual_cost=actual_cost,
+            total_savings=total_savings,
+            solar_savings=solar_savings,
+            battery_savings=battery_savings,
+            storage_carry=storage_carry,
+            imported_kwh=imported_kwh,
+            exported_kwh=exported_kwh,
+            pv_kwh=pv_kwh,
+            unpriced_kwh=unpriced_kwh,
+        )
+
+
+def _rollup_period(
+    entries: Sequence[DailySummary], *, include_since: bool = False
+) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "days": len(entries),
+        "actual_cost": round(sum(entry.actual_cost for entry in entries), 2),
+        "total_savings": round(sum(entry.total_savings for entry in entries), 2),
+        "solar_savings": round(sum(entry.solar_savings for entry in entries), 2),
+        "battery_savings": round(sum(entry.battery_savings for entry in entries), 2),
+        "storage_carry": round(sum(entry.storage_carry for entry in entries), 2),
+        "unpriced_kwh": round(sum(entry.unpriced_kwh for entry in entries), 3),
+    }
+    if include_since:
+        result["since"] = entries[0].day if entries else None
+    return result
+
+
+def summarize_history(
+    history: Sequence[DailySummary], current: Ledger
+) -> dict[str, dict[str, Any]]:
+    """Roll up frozen completed days plus the live ``current`` day.
+
+    Returns ``last_7_days`` (today plus up to 6 prior calendar days),
+    ``month`` (the current calendar month up to today), and ``all_time``
+    (every recorded day plus today, with ``since`` naming the earliest day).
+    Any history entry matching or after ``current.day`` is excluded so today
+    is never double-counted.
+    """
+    today_summary = DailySummary.from_ledger(current)
+    try:
+        today = date.fromisoformat(current.day)
+    except ValueError:
+        return {
+            "last_7_days": _rollup_period([today_summary]),
+            "month": _rollup_period([today_summary]),
+            "all_time": _rollup_period([today_summary], include_since=True),
+        }
+
+    # Deduplicate by ISO date and keep strictly earlier days in chronological order.
+    by_day = {entry.day: entry for entry in history if entry.day < current.day}
+    prior = [by_day[day] for day in sorted(by_day)]
+    week_start = (today - timedelta(days=6)).isoformat()
+    month_prefix = current.day[:7]
+
+    week_entries = [entry for entry in prior if entry.day >= week_start] + [today_summary]
+    month_entries = [entry for entry in prior if entry.day.startswith(month_prefix)] + [
+        today_summary
+    ]
+    all_entries = [*prior, today_summary]
+    return {
+        "last_7_days": _rollup_period(week_entries),
+        "month": _rollup_period(month_entries),
+        "all_time": _rollup_period(all_entries, include_since=True),
+    }
+
+
 # -- forecast -----------------------------------------------------------------
 
 
@@ -586,6 +857,7 @@ def forecast_costs(
     stored_now_kwh: float | None = None,
     capacity_kwh: float | None = None,
     battery_enabled: bool = True,
+    carry_price_now: float | None = None,
 ) -> Forecast | None:
     """Price the plan ahead in all three worlds.
 
@@ -606,17 +878,19 @@ def forecast_costs(
 
     actual = solar_only = grid_only = 0.0
     import_kwh = export_kwh = pv_kwh = load_kwh = import_spend = 0.0
-    charge_weighted = charge_kwh = 0.0
-    # Time-weighted, not import-weighted: the fallback price for the carry term
-    # has to exist even on a window the plan never imports in, which is exactly
-    # the shape of a sunny day that ends with a full battery.
+    # Per-row battery inventory events:
+    # (charge, discharge, charge_cost, buy_price, stored_after_kwh).
+    battery_events: list[tuple[float, float, float, float, float | None]] = []
+    # Time-weighted, not import-weighted: the fallback opening price for the
+    # carry account has to exist even on a window the plan never imports in.
     buy_hours = buy_weighted = 0.0
     covered = timedelta()
     rows = 0
     # Per clock hour: (actual_cost, savings). Savings is grid_only - actual;
     # carry is applied once at the window end, not here.
     hourly: dict[datetime, list[float]] = {}
-    soc_last: float | None = None
+    stored_cursor: float | None = stored_now_kwh
+    stored_end: float | None = None
 
     for row in plan.rows:
         row_end = row.timestamp + step
@@ -660,11 +934,31 @@ def forecast_costs(
         pv_kwh += energy.pv
         load_kwh += costs.load
         # p_batt is positive while discharging, so charging is the negative
-        # side. Weighted at the buy price for the same reason the ledger does:
-        # it is what the stored kWh will have cost.
+        # side. Acquisition cost uses the same PV-vs-grid split as the ledger.
         charge = max(-batt_kw, 0.0) * hours
-        charge_weighted += charge * prices.buy
-        charge_kwh += charge
+        discharge = max(batt_kw, 0.0) * hours
+        stored_after: float | None = None
+        if row.soc is not None and capacity_kwh:
+            row_end_stored = row.soc * capacity_kwh
+            if overlap_end < row_end and stored_cursor is not None:
+                # Final row clipped by the window cutoff: interpolate SOC to
+                # overlap_end so carry never credits energy outside the window.
+                span = (row_end - overlap_start).total_seconds()
+                frac = (overlap_end - overlap_start).total_seconds() / span if span > 0 else 1.0
+                stored_after = stored_cursor + frac * (row_end_stored - stored_cursor)
+            else:
+                stored_after = row_end_stored
+            stored_cursor = stored_after
+            stored_end = stored_after
+        if charge > _EPSILON or discharge > _EPSILON or stored_after is not None:
+            charge_cost = _charge_acquisition_cost(
+                charge,
+                pv=energy.pv,
+                load=costs.load,
+                exported=energy.exported,
+                prices=prices,
+            )
+            battery_events.append((charge, discharge, charge_cost, prices.buy, stored_after))
         buy_weighted += prices.buy * hours
         buy_hours += hours
 
@@ -675,18 +969,15 @@ def forecast_costs(
 
         covered += overlap_end - overlap_start
         rows += 1
-        if row.soc is not None:
-            soc_last = row.soc
 
     if not rows:
         return None
 
     carry = _forecast_carry(
-        soc_last=soc_last,
+        stored_end_kwh=stored_end,
         stored_now_kwh=stored_now_kwh,
-        capacity_kwh=capacity_kwh,
-        charge_weighted=charge_weighted,
-        charge_kwh=charge_kwh,
+        battery_events=battery_events,
+        carry_price_now=carry_price_now,
         buy_weighted=buy_weighted,
         buy_hours=buy_hours,
     )
@@ -731,40 +1022,67 @@ def _row_prices(row: PlanRow, buy: Series, sell: Series) -> Prices | None:
 
 def _forecast_carry(
     *,
-    soc_last: float | None,
+    stored_end_kwh: float | None,
     stored_now_kwh: float | None,
-    capacity_kwh: float | None,
-    charge_weighted: float,
-    charge_kwh: float,
+    battery_events: list[tuple[float, float, float, float, float | None]],
+    carry_price_now: float | None,
     buy_weighted: float,
     buy_hours: float,
 ) -> float:
     """Value of the energy the plan expects to leave in the battery.
 
-    The same correction the realised ledger applies, for the same reason: a
-    horizon that ends with a full battery has bought energy it has not spent,
-    and charging the window for it makes every overnight-charging plan look
-    ruinous. Measured SOC is the anchor, not the plan's first row -- the
-    question is what happens *from here*.
+    Runs the same weighted-average inventory account as :class:`Ledger` across
+    the planned horizon, seeded from the current stored energy and carry unit
+    price (falling back to the window's time-weighted buy price when no live
+    cost account is available). Each step reconciles book quantity to the
+    planned SOC (interpolated when the final row is clipped) so discharge
+    efficiency losses do not leave stale stock behind to blend into later
+    charging.
 
     Silently zero without a capacity, an SOC reading and a planned terminal
     SOC. Each of those is a thing the user may simply not have configured, and
     a savings figure that quietly drops one term is better than one that
     invents it.
     """
-    if soc_last is None or stored_now_kwh is None or not capacity_kwh:
+    if stored_end_kwh is None or stored_now_kwh is None:
         return 0.0
-    stored_end = soc_last * capacity_kwh
-    if charge_kwh > _EPSILON:
-        # What the plan expects to pay for what it puts in.
-        price = charge_weighted / charge_kwh
+    if carry_price_now is not None:
+        open_price = carry_price_now
     elif buy_hours > _EPSILON:
-        # A window that only discharges still has to debit what it spends, or
-        # the evening half of an arbitrage cycle books the whole displaced
-        # retail value as profit. The window's own average buy price is the
-        # available stand-in; unlike the realised ledger there is no cost
-        # account to consult, because a forecast has no history.
-        price = buy_weighted / buy_hours
+        open_price = buy_weighted / buy_hours
     else:
         return 0.0
-    return (stored_end - stored_now_kwh) * price
+
+    book_kwh = stored_now_kwh
+    book_value_start = book_kwh * open_price
+    book_value = book_value_start
+
+    for charge, discharge, charge_cost, buy_price, stored_after in battery_events:
+        if charge > _EPSILON:
+            book_kwh += charge
+            book_value += charge_cost
+        if discharge > _EPSILON:
+            unit = book_value / book_kwh if book_kwh > _EPSILON else buy_price
+            drawn = min(discharge, book_kwh)
+            book_kwh -= drawn
+            book_value -= drawn * unit
+            if book_kwh <= _EPSILON:
+                book_kwh = 0.0
+                book_value = 0.0
+        if stored_after is not None:
+            if book_kwh > _EPSILON:
+                unit = book_value / book_kwh
+                book_value = stored_after * unit
+            else:
+                book_value = stored_after * open_price
+            book_kwh = stored_after
+            if book_kwh <= _EPSILON:
+                book_kwh = 0.0
+                book_value = 0.0
+
+    if book_kwh > _EPSILON:
+        unit = book_value / book_kwh
+        book_value_end = stored_end_kwh * unit
+    else:
+        book_value_end = stored_end_kwh * open_price
+    return book_value_end - book_value_start

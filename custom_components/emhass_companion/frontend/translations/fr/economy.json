@@ -39,6 +39,12 @@
   "forecast.legend_balance_help": "Dépense nette au réseau cette heure -- sous la ligne, cela coûte ; au-dessus, cela rapporte.",
   "forecast.legend_savings": "Économies",
   "forecast.legend_savings_help": "Ce que cette heure économise par rapport à l'achat de chaque kWh au réseau, sans solaire ni batterie.",
+  "totals.title": "Économies cumulées",
+  "totals.week": "7 derniers jours",
+  "totals.month": "Ce mois-ci",
+  "totals.all_time": "Depuis le début",
+  "totals.tip": "Solaire {solar} · Batterie {battery} · Solde {balance} ({days} j)",
+  "totals.tip_since": "Solaire {solar} · Batterie {battery} · Solde {balance} ({days} j, depuis {since})",
   "trend.title": "Solde et économies par mois",
   "trend.chart_help": "Solde et économies issus des statistiques à long terme de Home Assistant, mois par mois.",
   "trend.hint": "Pas encore assez d'historique -- cela se remplit après un mois complet.",
@@ -56,6 +62,8 @@
   "editor.show_checking_help": "Énergie sans prix et résidu du bilan, pour contrôler le total du jour",
   "editor.show_forecast": "Prévision 24 h",
   "editor.show_forecast_help": "Solde et économies prévus, et solde et économies planifiés heure par heure",
+  "editor.show_totals": "Économies cumulées",
+  "editor.show_totals_help": "Totaux journaliers figés sur les 7 derniers jours, ce mois-ci et depuis le début",
   "editor.show_trend": "Tendance mensuelle",
   "editor.show_trend_help": "Solde et économies, mois par mois, sur la dernière année"
 }

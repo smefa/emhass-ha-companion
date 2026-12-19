@@ -27,6 +27,11 @@ import {
   valueBox,
 } from "./emhass-core.js?v=__VERSION__";
 
+/** Convert a numeric sensor attribute, keeping null/undefined/"" as NaN instead of 0. */
+function optionalNum(value) {
+  return value === null || value === undefined || value === "" ? NaN : Number(value);
+}
+
 /** "12.34 SEK", or "-" when the sensor has nothing usable yet. */
 function formatMoney(stateObj) {
   if (!isUsable(stateObj)) return "–";
@@ -61,15 +66,22 @@ function economyView(hass, hub) {
     },
     batteries: Array.isArray(savingsAttrs.batteries) ? savingsAttrs.batteries : [],
     batteryDetail: {
-      chargePrice: Number(batteryAttrs.average_charge_price),
-      dischargePrice: Number(batteryAttrs.average_discharge_price),
-      roundTripLoss: Number(batteryAttrs.round_trip_loss_kwh),
-      selfSufficiency: Number(savingsAttrs.self_sufficiency_percent),
+      chargePrice: optionalNum(batteryAttrs.average_charge_price),
+      dischargePrice: optionalNum(batteryAttrs.average_discharge_price),
+      roundTripLoss: optionalNum(batteryAttrs.round_trip_loss_kwh),
+      selfSufficiency: optionalNum(savingsAttrs.self_sufficiency_percent),
       currency: batteryState && batteryState.attributes ? batteryState.attributes.unit_of_measurement : null,
     },
     checking: {
-      unpriced: Number(savingsAttrs.unpriced_kwh),
-      residual: Number(savingsAttrs.balance_residual_kwh),
+      unpriced: optionalNum(savingsAttrs.unpriced_kwh),
+      residual: optionalNum(savingsAttrs.balance_residual_kwh),
+    },
+    totals: {
+      data:
+        savingsAttrs.period_totals && typeof savingsAttrs.period_totals === "object"
+          ? savingsAttrs.period_totals
+          : null,
+      unit: savingsState && savingsState.attributes ? savingsState.attributes.unit_of_measurement : null,
     },
     forecast: {
       cost: forecastCostState,
@@ -87,6 +99,39 @@ function economyView(hass, hub) {
       forecastSavings: hub["sensor.forecast_savings_24h"],
     },
   };
+}
+
+/** One period rollup tile (7d / month / all-time) from `savings_today.attributes.period_totals`. */
+function renderPeriodTile(tile, period, unit, hass, { includeSince = false } = {}) {
+  const total = period ? optionalNum(period.total_savings) : NaN;
+  if (!Number.isFinite(total)) {
+    tile.set("–");
+    tile.classList.remove("bad");
+    tile.classList.add("savings");
+    tile.title = "";
+    return;
+  }
+  const unitText = unit ? ` ${unit}` : "";
+  tile.set(moneyText(total, unitText));
+  tile.classList.toggle("bad", total < 0);
+  tile.classList.toggle("savings", total >= 0);
+
+  const solar = optionalNum(period.solar_savings);
+  const battery = optionalNum(period.battery_savings);
+  const cost = optionalNum(period.actual_cost);
+  const days = Number(period.days) || 0;
+  const vars = {
+    solar: Number.isFinite(solar) ? moneyText(solar, unitText) : "–",
+    battery: Number.isFinite(battery) ? moneyText(battery, unitText) : "–",
+    balance: Number.isFinite(cost) ? moneyText(-cost, unitText) : "–",
+    days,
+    since: period.since || "–",
+  };
+  tile.title = t(
+    hass,
+    includeSince ? "economy.totals.tip_since" : "economy.totals.tip",
+    vars,
+  );
 }
 
 /* --------------------------------------------------------- savings breakdown */
@@ -462,6 +507,7 @@ class EmhassEconomyCard extends LiveCard {
     if (layout.batteryDetail) size += 1;
     if (layout.checking) size += 1;
     if (layout.forecast) size += 3;
+    if (layout.totals) size += 1;
     if (layout.trend) size += 2;
     return size;
   }
@@ -476,6 +522,7 @@ class EmhassEconomyCard extends LiveCard {
       batteryDetail: showsEconomySection(this._config, "show_battery_detail"),
       checking: showsEconomySection(this._config, "show_checking"),
       forecast: showsEconomySection(this._config, "show_forecast"),
+      totals: showsEconomySection(this._config, "show_totals"),
       trend: showsEconomySection(this._config, "show_trend"),
     };
     this._layout = layout;
@@ -549,6 +596,20 @@ class EmhassEconomyCard extends LiveCard {
       ui.hourlyLegendSavings = tag("span", "chip savings", ui.hourlyLegend);
     }
 
+    if (layout.totals) {
+      ui.totalsTitle = tag("div", "section", pad);
+      const stats = tag("div", "stats", pad);
+      ui.weekTile = statTile(stats, "");
+      ui.weekTile.classList.add("tap", "savings");
+      ui.weekTile.addEventListener("click", () => moreInfo(this, ui.totalsEntity));
+      ui.monthTile = statTile(stats, "");
+      ui.monthTile.classList.add("tap", "savings");
+      ui.monthTile.addEventListener("click", () => moreInfo(this, ui.totalsEntity));
+      ui.allTimeTile = statTile(stats, "");
+      ui.allTimeTile.classList.add("tap", "savings");
+      ui.allTimeTile.addEventListener("click", () => moreInfo(this, ui.totalsEntity));
+    }
+
     if (layout.trend) {
       ui.trendTitle = tag("div", "section", pad);
       ui.trendWrap = tag("div", "chart-wrap", pad);
@@ -602,6 +663,12 @@ class EmhassEconomyCard extends LiveCard {
       ui.hourlyLegendCost.title = t(hass, "economy.forecast.legend_balance_help");
       ui.hourlyLegendSavings.textContent = t(hass, "economy.forecast.legend_savings");
       ui.hourlyLegendSavings.title = t(hass, "economy.forecast.legend_savings_help");
+    }
+    if (layout.totals) {
+      ui.totalsTitle.textContent = t(hass, "economy.totals.title");
+      ui.weekTile.setKey(t(hass, "economy.totals.week"));
+      ui.monthTile.setKey(t(hass, "economy.totals.month"));
+      ui.allTimeTile.setKey(t(hass, "economy.totals.all_time"));
     }
     if (layout.trend) {
       ui.trendTitle.textContent = t(hass, "economy.trend.title");
@@ -670,6 +737,15 @@ class EmhassEconomyCard extends LiveCard {
         .sort((a, b) => a.t - b.t);
       ui.hourlyWrap.textContent = "";
       ui.hourlyWrap.appendChild(hourlyBars(costPoints, savingsPoints, hass, view.forecast.unit));
+    }
+
+    if (layout.totals) {
+      ui.totalsEntity = view.entities.savings;
+      const totals = view.totals.data || {};
+      const unit = view.totals.unit || view.breakdown.unit;
+      renderPeriodTile(ui.weekTile, totals.last_7_days, unit, hass);
+      renderPeriodTile(ui.monthTile, totals.month, unit, hass);
+      renderPeriodTile(ui.allTimeTile, totals.all_time, unit, hass, { includeSince: true });
     }
 
     if (layout.trend) {
@@ -752,6 +828,7 @@ const ECONOMY_SECTIONS = [
   ["show_battery_detail"],
   ["show_checking"],
   ["show_forecast"],
+  ["show_totals"],
   ["show_trend"],
 ];
 
@@ -777,6 +854,7 @@ class EmhassEconomyCardEditor extends CardEditor {
       show_battery_detail: t(hass, "economy.editor.show_battery_detail"),
       show_checking: t(hass, "economy.editor.show_checking"),
       show_forecast: t(hass, "economy.editor.show_forecast"),
+      show_totals: t(hass, "economy.editor.show_totals"),
       show_trend: t(hass, "economy.editor.show_trend"),
     };
   }
@@ -789,6 +867,7 @@ class EmhassEconomyCardEditor extends CardEditor {
       show_battery_detail: t(hass, "economy.editor.show_battery_detail_help"),
       show_checking: t(hass, "economy.editor.show_checking_help"),
       show_forecast: t(hass, "economy.editor.show_forecast_help"),
+      show_totals: t(hass, "economy.editor.show_totals_help"),
       show_trend: t(hass, "economy.editor.show_trend_help"),
     };
   }

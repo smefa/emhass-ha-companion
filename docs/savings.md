@@ -82,15 +82,46 @@ never used and looks terrible, and the second day gets that energy free and
 looks wonderful.
 
 So the battery has a **cost account**, exactly like stock in a warehouse.
-Charging adds energy at what it cost; discharging takes it out at the account's
-running average price. A day is credited or debited with the change in that
-account's value, published as the `storage_carry` attribute.
+Charging adds energy at what it cost — grid charging at the buy price, and
+charging covered by unexported solar surplus (`PV − load − export`) at the
+sell price (the export revenue the solar-only house would have earned).
+Discharging takes it out at the account's running average price. A day is
+credited or debited with the change in that account's value, published as the
+`storage_carry` attribute.
 
 The consequence is the one that matters: the credit one day takes is the
-identical debit the next day pays, so **any run of days sums to the same total
-whether or not the term is there**. It fixes single days without distorting the
-month. `savings_excl_carry` is published alongside if you want to see it
-without.
+identical debit the next day pays, so over any date range the carry sums to
+the closing book value minus the opening book value — and **zero over any
+completed charge/discharge cycle**. It fixes single days without distorting
+multi-day totals. `savings_excl_carry` is published alongside for raw total
+savings without carry (raw battery savings is `battery_savings − storage_carry`).
+When a battery is enabled with cumulative energy counters, meter deltas are
+coalesced over a short 60-second alignment window (flushed early on tariff
+boundaries and midnight) so staggered PV and battery-charge updates stay
+aligned; updates separated by more than that window or straddling a price
+boundary can still cause an interval's solar charge to be estimated at the buy
+price.
+
+### Example: solar charging and evening discharge
+
+Suppose `sell = 0.50` and `buy = 2.00` (ignoring round-trip losses for
+simplicity), and **1 kWh** of solar surplus charges the battery during the day
+and is discharged to the house in the evening:
+
+1. **Daytime (solar charges the battery):**
+   - **Solar savings:** `+0.50` (what the solar-only house would have earned by
+     exporting that 1 kWh at `sell`).
+   - **Battery savings:** `0.00` — the battery gave up `0.50` of export revenue
+     (`−0.50`), and booked 1 kWh into its cost account at `0.50`
+     (`storage_carry = +0.50`).
+2. **Evening (battery discharges to the house):**
+   - **Solar savings:** `0.00` (no solar production).
+   - **Battery savings:** `+1.50` — the house avoided importing 1 kWh at `buy`
+     (`+2.00`), and the 1 kWh left the battery's cost account (`storage_carry = −0.50`).
+3. **Full-cycle total:**
+   - **Solar:** `+0.50` (`sell`)
+   - **Battery:** `+1.50` (`buy − sell`)
+   - **Total:** **`+2.00`** — the full avoided `buy` price, with no double-counting.
 
 ## Next 24 hours
 

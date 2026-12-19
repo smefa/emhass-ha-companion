@@ -27,8 +27,16 @@ import logging
 from homeassistant.components.recorder import get_instance, history
 from homeassistant.core import HomeAssistant, State
 
-from .metering import GapSeed, Meter, MeterSpec, PendingGapReplay, read_meters
-from .savings import Ledger, Prices
+from .metering import (
+    _ALIGN_WINDOW,
+    GapSeed,
+    Meter,
+    MeterSpec,
+    PendingGapReplay,
+    read_meters,
+    should_align_counters,
+)
+from .savings import IntervalEnergy, Ledger, Prices, merge_interval_energy
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,6 +82,10 @@ def _walk(
     timeline = sorted({state.last_changed for states in fetched.values() for state in states})
     cursors = dict.fromkeys(fetched, 0)
     held: dict[str, State] = {}
+    align = should_align_counters(scratch, battery_enabled=ledger.battery_enabled)
+    pending_energy: IntervalEnergy | None = None
+    pending_prices: Prices | None = None
+    pending_since: datetime | None = None
     for when in timeline:
         for entity_id, states in fetched.items():
             index = cursors[entity_id]
@@ -81,7 +93,28 @@ def _walk(
                 held[entity_id] = states[index]
                 index += 1
             cursors[entity_id] = index
-        ledger.record(read_meters(scratch, when, held.get), prices(when))
+        energy = read_meters(scratch, when, held.get)
+        current_prices = prices(when)
+        if not align:
+            ledger.record(energy, current_prices)
+            continue
+        if pending_energy is not None and (
+            current_prices != pending_prices
+            or (pending_since is not None and when - pending_since >= _ALIGN_WINDOW)
+        ):
+            ledger.record(pending_energy, pending_prices)
+            pending_energy = None
+            pending_prices = None
+            pending_since = None
+        if energy:
+            if pending_energy is None:
+                pending_energy = energy
+                pending_prices = current_prices
+                pending_since = when
+            else:
+                pending_energy = merge_interval_energy(pending_energy, energy)
+    if pending_energy is not None:
+        ledger.record(pending_energy, pending_prices)
 
 
 async def _async_fetch_gap(

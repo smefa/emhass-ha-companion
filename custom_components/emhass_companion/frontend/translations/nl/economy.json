@@ -39,6 +39,12 @@
   "forecast.legend_balance_help": "Netto uitgaven aan het net dat uur -- onder de lijn kost geld, erboven levert op.",
   "forecast.legend_savings": "Besparing",
   "forecast.legend_savings_help": "Wat dat uur bespaart ten opzichte van elke kWh van het net kopen, zonder zon en zonder batterij.",
+  "totals.title": "Bespaard over tijd",
+  "totals.week": "Laatste 7 dagen",
+  "totals.month": "Deze maand",
+  "totals.all_time": "Totaal",
+  "totals.tip": "Zon {solar} · Batterij {battery} · Saldo {balance} ({days} d)",
+  "totals.tip_since": "Zon {solar} · Batterij {battery} · Saldo {balance} ({days} d, sinds {since})",
   "trend.title": "Maandelijks saldo vs. besparing",
   "trend.chart_help": "Saldo en besparing uit de eigen langetermijnstatistieken van Home Assistant, maand voor maand.",
   "trend.hint": "Nog niet genoeg geschiedenis -- dit vult zich zodra er een volle maand voorbij is.",
@@ -56,6 +62,8 @@
   "editor.show_checking_help": "Energie zonder prijs en saldoverschil, om het dagtotaal te controleren",
   "editor.show_forecast": "Verwachting komende 24 u",
   "editor.show_forecast_help": "Verwacht saldo en besparing, en het geplande saldo en de besparing per uur",
+  "editor.show_totals": "Bespaard over tijd",
+  "editor.show_totals_help": "Vastgelegde dagtotalen voor de laatste 7 dagen, deze maand en totaal",
   "editor.show_trend": "Maandtrend",
   "editor.show_trend_help": "Saldo vs. besparing, maand voor maand, over het afgelopen jaar"
 }
