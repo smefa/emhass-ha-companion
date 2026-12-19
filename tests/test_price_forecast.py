@@ -482,7 +482,10 @@ def test_price_forecast_config_supports_energypriceforecast():
     assert cfg.entity_id == "sensor.epf_se2"
     assert cfg.calibration_source == "energypriceforecast:sensor.epf_se2"
     assert PriceForecastConfig.from_dict({"provider": "energypriceforecast"}) is None
-    assert PriceForecastConfig.from_dict({"provider": "energypriceforecast", "entity_id": "  "}) is None
+    assert (
+        PriceForecastConfig.from_dict({"provider": "energypriceforecast", "entity_id": "  "})
+        is None
+    )
 
     eu_cfg = PriceForecastConfig.from_dict(
         {"provider": "eupowerprices", "api_key": "k", "area": "se3"}
@@ -503,13 +506,25 @@ def test_parse_energypriceforecast_combines_attributes_and_prefers_real_prices()
             "data_updated": T0.isoformat(),
             "raw_today": [
                 {"start": T0.isoformat(), "end": (T0 + HOUR).isoformat(), "value": 1.0},
-                {"start": (T0 + HOUR).isoformat(), "end": (T0 + 2 * HOUR).isoformat(), "value": 1.2},
+                {
+                    "start": (T0 + HOUR).isoformat(),
+                    "end": (T0 + 2 * HOUR).isoformat(),
+                    "value": 1.2,
+                },
             ],
             "raw_tomorrow": [],
             "raw_forecast": [
                 # Overlapping timestamp should lose to raw_today.
-                {"start": (T0 + HOUR).isoformat(), "end": (T0 + 2 * HOUR).isoformat(), "value": 9.9},
-                {"start": (T0 + 2 * HOUR).isoformat(), "end": (T0 + 3 * HOUR).isoformat(), "value": 0.8},
+                {
+                    "start": (T0 + HOUR).isoformat(),
+                    "end": (T0 + 2 * HOUR).isoformat(),
+                    "value": 9.9,
+                },
+                {
+                    "start": (T0 + 2 * HOUR).isoformat(),
+                    "end": (T0 + 3 * HOUR).isoformat(),
+                    "value": 0.8,
+                },
             ],
         },
     )
@@ -558,9 +573,7 @@ def test_mixed_resolution_quarter_hour_and_hourly_forecast_is_accepted():
     quarter = timedelta(minutes=15)
     # 24h of 15-min points (96 points) followed by 24h of hourly points.
     shape = day_shape(48)
-    forecast_points = [
-        Point(T0 + quarter * i, shape[i // 4]) for i in range(96)
-    ] + [
+    forecast_points = [Point(T0 + quarter * i, shape[i // 4]) for i in range(96)] + [
         Point(T0 + HOUR * h, shape[h]) for h in range(24, 48)
     ]
     forecast = Series(forecast_points)
@@ -573,9 +586,7 @@ def test_mixed_resolution_quarter_hour_and_hourly_forecast_is_accepted():
 def test_mixed_resolution_forecast_still_rejects_missing_hour():
     quarter = timedelta(minutes=15)
     shape = day_shape(48)
-    forecast_points = [
-        Point(T0 + quarter * i, shape[i // 4]) for i in range(96)
-    ] + [
+    forecast_points = [Point(T0 + quarter * i, shape[i // 4]) for i in range(96)] + [
         Point(T0 + HOUR * h, shape[h]) for h in range(24, 48) if h != 30
     ]
     forecast = Series(forecast_points)
@@ -613,5 +624,3 @@ def test_parse_energypriceforecast_rejects_malformed_data_updated():
     )
     with pytest.raises(PriceForecastError, match="data_updated"):
         parse_energypriceforecast(state, T0)
-
-

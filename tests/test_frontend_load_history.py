@@ -33,9 +33,17 @@ if (payload.op === "series") {
 """
 
 
-def _series(result: dict, entity_id: str, *, invert: bool = False, binary: bool = False) -> list[dict]:
+def _series(
+    result: dict, entity_id: str, *, invert: bool = False, binary: bool = False
+) -> list[dict]:
     args = json.dumps(
-        {"op": "series", "result": result, "entityId": entity_id, "invert": invert, "binary": binary}
+        {
+            "op": "series",
+            "result": result,
+            "entityId": entity_id,
+            "invert": invert,
+            "binary": binary,
+        }
     )
     out = subprocess.run(
         ["node", "-e", _SCRIPT, str(CORE), args],
@@ -98,7 +106,7 @@ def test_numeric_recorded_series_still_skips_unavailable_and_inverts() -> None:
 
 def test_recorded_runs_clips_boundaries_and_extends_active_run_to_now() -> None:
     points = [
-        {"t": 50, "v": 1},   # started before window [100, 500]
+        {"t": 50, "v": 1},  # started before window [100, 500]
         {"t": 150, "v": 0},
         {"t": 250, "v": 1},
         {"t": 300, "v": 1},  # duplicate on point merges

@@ -172,7 +172,11 @@ async def test_calibration_pairs_accumulate_persist_and_convert_the_forecast(
 async def test_coordinator_fills_spot_from_energypriceforecast_entity(hass: HomeAssistant):
     entity_id = "sensor.house_energy_price_forecast_eu_se2_price_forecast_series"
     raw_forecast = [
-        {"start": (NOW + hour * HOUR).isoformat(), "end": (NOW + (hour + 1) * HOUR).isoformat(), "value": 0.5 + 0.02 * (hour % 24)}
+        {
+            "start": (NOW + hour * HOUR).isoformat(),
+            "end": (NOW + (hour + 1) * HOUR).isoformat(),
+            "value": 0.5 + 0.02 * (hour % 24),
+        }
         for hour in range(72)
     ]
     hass.states.async_set(
@@ -279,9 +283,7 @@ async def test_primary_energypriceforecast_extends_independent_sell_source(
     today_start = now - timedelta(hours=6)
 
     # SFOE has 24 h of 15-min slots (18 h remaining from now -> < 24 h, so warning fires).
-    sfoe_today = _quarter_hour_slots(
-        today_start, 96, lambda i: 0.08 + 0.01 * ((i // 4) % 12)
-    )
+    sfoe_today = _quarter_hour_slots(today_start, 96, lambda i: 0.08 + 0.01 * ((i // 4) % 12))
     # Energy Price Forecast EU has 24 h published + 48 h forecast (hourly).
     epf_today = [
         {"start": (today_start + h * HOUR).isoformat(), "value": 0.16 + 0.02 * (h % 12)}
@@ -365,18 +367,18 @@ async def test_optional_forecast_extends_both_buy_and_independent_sell_with_sepa
     today_start = now - timedelta(hours=6)
 
     # ElCom (~0.30 CHF/kWh) and SFOE (~0.10 CHF/kWh) both stop after 24 h.
-    elcom_today = _quarter_hour_slots(
-        today_start, 96, lambda i: 0.24 + 0.015 * ((i // 4) % 12)
-    )
-    sfoe_today = _quarter_hour_slots(
-        today_start, 96, lambda i: 0.08 + 0.005 * ((i // 4) % 12)
-    )
+    elcom_today = _quarter_hour_slots(today_start, 96, lambda i: 0.24 + 0.015 * ((i // 4) % 12))
+    sfoe_today = _quarter_hour_slots(today_start, 96, lambda i: 0.08 + 0.005 * ((i // 4) % 12))
     epf_forecast = [
         {"start": (today_start + h * HOUR).isoformat(), "value": 0.16 + 0.01 * (h % 12)}
         for h in range(72)
     ]
-    hass.states.async_set("sensor.elcom_vario", "0.30", {"raw_today": elcom_today, "raw_tomorrow": []})
-    hass.states.async_set("sensor.sfoe_feedin", "0.10", {"raw_today": sfoe_today, "raw_tomorrow": []})
+    hass.states.async_set(
+        "sensor.elcom_vario", "0.30", {"raw_today": elcom_today, "raw_tomorrow": []}
+    )
+    hass.states.async_set(
+        "sensor.sfoe_feedin", "0.10", {"raw_today": sfoe_today, "raw_tomorrow": []}
+    )
     hass.states.async_set(
         "sensor.epf_ch_price_forecast_series",
         "0.20",
@@ -559,9 +561,7 @@ async def test_hourly_sell_source_extended_by_quarter_hourly_forecast_preserves_
     epf_today = _quarter_hour_slots(
         today_start, 96, lambda i: 0.20 + 0.01 * ((i // 4) % 12) + 0.002 * (i % 4)
     )
-    epf_forecast = _quarter_hour_slots(
-        final_hour_end, 192, lambda i: 0.25 + 0.01 * ((i // 4) % 12)
-    )
+    epf_forecast = _quarter_hour_slots(final_hour_end, 192, lambda i: 0.25 + 0.01 * ((i // 4) % 12))
     hass.states.async_set(
         "sensor.epf_ch_price_forecast_series",
         "0.20",
@@ -632,6 +632,3 @@ async def test_hourly_sell_source_extended_by_quarter_hourly_forecast_preserves_
     assert priced is not None
     assert priced.sell == pytest.approx(final_hour_value)
     assert prices_fn(final_hour_end) is None
-
-
-

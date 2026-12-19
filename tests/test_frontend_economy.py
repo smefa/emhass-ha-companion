@@ -199,5 +199,5 @@ def test_render_period_tile_formats_positive_negative_and_missing_totals() -> No
     assert result["neg"]["text"] == "-2.25 SEK"
     assert result["neg"]["classes"] == ["bad"]
     assert "since 2026-10-01" in result["neg"]["title"]
-    assert result["missing"]["text"] == "–"
+    assert result["missing"]["text"] == "\u2013"
     assert result["missing"]["title"] == ""

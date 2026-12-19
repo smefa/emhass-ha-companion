@@ -675,4 +675,3 @@ def test_energypriceforecast_builtin_profile_declares_includes_forecast():
     nordpool_raw = load_yaml(str(BUILTIN_ROOT / "price" / "nordpool_custom.yaml"))
     nordpool = _profile(validate_document(nordpool_raw))
     assert nordpool.includes_forecast is False
-
