@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from unittest.mock import AsyncMock
 
+from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 import pytest
@@ -24,10 +25,25 @@ from custom_components.emhass_companion.api import (
     EmhassConnectionError,
 )
 from custom_components.emhass_companion.const import (
+    CONF_BATTERY,
+    CONF_FLEET_BATTERY,
+    CONF_FLEET_LIMITS,
+    CONF_FLEET_PV,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
+    CONF_INVERTER_AC_INPUT_MAX,
+    CONF_INVERTER_AC_OUTPUT_MAX,
+    CONF_INVERTER_EFFICIENCY_AC_DC,
+    CONF_INVERTER_EFFICIENCY_DC_AC,
+    CONF_INVERTER_ENABLED,
     CONF_LOAD,
     CONF_PROFILE,
     CONF_PROFILE_OPTIONS,
+    CONF_PV,
+    CONF_SOC_ENTITY,
+    CONF_USE_PRIMARY_PV,
     DOMAIN,
+    SUBENTRY_TYPE_INVERTER,
 )
 from custom_components.emhass_companion.coordinator import EmhassCoordinator
 from custom_components.emhass_companion.deferrable import DeferrableRegistry
@@ -60,16 +76,21 @@ async def _coordinator(
     method: str = "typical",
     version: str | None = "0.18.8",
     config: dict | None = None,
+    options: dict | None = None,
+    subentries_data: list[ConfigSubentryData] | None = None,
 ) -> EmhassCoordinator:
+    entry_options = {
+        CONF_LOAD: {
+            CONF_PROFILE: "load/sensor",
+            CONF_PROFILE_OPTIONS: {"entity": LOAD_SENSOR, "method": method},
+        },
+        **(options or {}),
+    }
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={"url": "http://localhost:5000"},
-        options={
-            CONF_LOAD: {
-                CONF_PROFILE: "load/sensor",
-                CONF_PROFILE_OPTIONS: {"entity": LOAD_SENSOR, "method": method},
-            }
-        },
+        options=entry_options,
+        subentries_data=subentries_data or [],
     )
     entry.add_to_hass(hass)
     loads = DeferrableRegistry(hass, entry)
@@ -413,3 +434,191 @@ async def test_busy_export_reports_unsaved_without_leaking_response(hass, caplog
     assert SECRET not in str(raised.value)
     assert SECRET not in caplog.text
     coordinator.client.async_set_config.assert_awaited_once()
+
+
+# --- multi-inverter / multi-battery fleet -------------------------------------
+
+
+def _fleet_entry_args(
+    *,
+    second_ac_output_w: float = 3000.0,
+    pv_inverter_enabled: bool = True,
+) -> tuple[dict, list[ConfigSubentryData]]:
+    """Two AC-coupled battery inverters + one separate PV inverter."""
+    options = {
+        CONF_BATTERY: {
+            "use_battery": True,
+            "capacity_wh": 12100.0,
+            "charge_power_max_w": 3000.0,
+            "discharge_power_max_w": 3000.0,
+            "soc_min": 0.15,
+            "soc_max": 0.98,
+            "inverter_ac_output_max_w": 3000.0,
+            "inverter_ac_input_max_w": 3000.0,
+            "inverter_efficiency_dc_ac": 0.95,
+            "inverter_efficiency_ac_dc": 0.95,
+        },
+        CONF_SOC_ENTITY: "sensor.battery_0_soc",
+        CONF_PV: {CONF_PROFILE: "pv/solcast", CONF_PROFILE_OPTIONS: {}},
+    }
+    subentries: list[ConfigSubentryData] = [
+        ConfigSubentryData(
+            data={
+                CONF_HAS_BATTERY: True,
+                CONF_HAS_SOLAR: False,
+                CONF_FLEET_LIMITS: {
+                    CONF_INVERTER_AC_OUTPUT_MAX: second_ac_output_w,
+                    CONF_INVERTER_AC_INPUT_MAX: 3000.0,
+                    CONF_INVERTER_EFFICIENCY_DC_AC: 0.95,
+                    CONF_INVERTER_EFFICIENCY_AC_DC: 0.95,
+                },
+                CONF_FLEET_BATTERY: {
+                    "capacity_wh": 16100.0,
+                    "charge_power_max_w": 3000.0,
+                    "discharge_power_max_w": 3000.0,
+                    "soc_min": 0.15,
+                    "soc_max": 0.98,
+                    CONF_SOC_ENTITY: "sensor.battery_1_soc",
+                },
+            },
+            subentry_type=SUBENTRY_TYPE_INVERTER,
+            title="Growatt 2",
+            unique_id="growatt_2",
+        ),
+        ConfigSubentryData(
+            data={
+                CONF_INVERTER_ENABLED: pv_inverter_enabled,
+                CONF_HAS_BATTERY: False,
+                CONF_HAS_SOLAR: True,
+                CONF_USE_PRIMARY_PV: True,
+                CONF_FLEET_LIMITS: {
+                    CONF_INVERTER_AC_OUTPUT_MAX: 5000.0,
+                    CONF_INVERTER_EFFICIENCY_DC_AC: 0.97,
+                    CONF_INVERTER_EFFICIENCY_AC_DC: 0.97,
+                },
+                CONF_FLEET_PV: {},
+            },
+            subentry_type=SUBENTRY_TYPE_INVERTER,
+            title="Solis PV",
+            unique_id="solis_pv",
+        ),
+    ]
+    return options, subentries
+
+
+async def test_fleet_export_writes_topology_and_per_asset_arrays(hass: HomeAssistant) -> None:
+    options, subentries = _fleet_entry_args()
+    coordinator = await _coordinator(
+        hass,
+        version="0.20.0",
+        options=options,
+        subentries_data=subentries,
+    )
+
+    count = await coordinator.async_export_settings()
+
+    posted = _posted(coordinator)
+    assert posted["number_of_inverters"] == 3
+    assert posted["number_of_batteries"] == 2
+    assert posted["battery_inverter_index"] == [0, 1]
+    assert posted["pv_plant_inverter_index"] == [2]
+    assert posted["set_use_battery"] is True
+    assert posted["set_use_pv"] is True
+    assert posted["battery_nominal_energy_capacity"] == [12100.0, 16100.0]
+    assert posted["battery_charge_power_max"] == [3000.0, 3000.0]
+    assert posted["battery_discharge_power_max"] == [3000.0, 3000.0]
+    assert posted["battery_minimum_state_of_charge"] == [0.15, 0.15]
+    assert posted["battery_maximum_state_of_charge"] == [0.98, 0.98]
+    assert posted["inverter_ac_output_max"] == [3000.0, 3000.0, 5000.0]
+    assert posted["inverter_ac_input_max"] == [3000.0, 3000.0, 0.0]
+    assert posted["inverter_efficiency_dc_ac"] == [0.95, 0.95, 0.97]
+    assert posted["inverter_efficiency_ac_dc"] == [0.95, 0.95, 0.97]
+    assert posted["long_lived_token"] == SECRET
+
+    exportable = {rule.persistent_name for rule in SETTINGS.values() if rule.persistent_name}
+    written = set(posted) - set(BACKEND_CONFIG)
+    assert written <= exportable
+    assert count == len(coordinator._persistent_baseline()[0])
+
+
+async def test_single_inverter_export_omits_fleet_topology_keys(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(
+        hass,
+        version="0.20.0",
+        config={
+            **BACKEND_CONFIG,
+            "number_of_inverters": 3,
+            "number_of_batteries": 2,
+            "battery_inverter_index": [0, 1],
+            "pv_plant_inverter_index": [2],
+            "inverter_ac_output_max": [3000.0, 3000.0, 5000.0],
+            "battery_nominal_energy_capacity": [12100.0, 16100.0],
+        },
+    )
+
+    await coordinator.async_export_settings()
+
+    posted = _posted(coordinator)
+    assert posted["number_of_batteries"] == 1
+    assert "number_of_inverters" not in posted
+    assert "battery_inverter_index" not in posted
+    assert "pv_plant_inverter_index" not in posted
+    assert isinstance(posted["battery_nominal_energy_capacity"], int | float)
+    assert isinstance(posted["inverter_ac_output_max"], int | float)
+
+
+async def test_fleet_export_refuses_old_backend_before_contacting_emhass(
+    hass: HomeAssistant,
+) -> None:
+    options, subentries = _fleet_entry_args()
+    coordinator = await _coordinator(
+        hass,
+        version="0.18.8",
+        options=options,
+        subentries_data=subentries,
+    )
+
+    with pytest.raises(HomeAssistantError, match=r"not written.*0\.19\.0"):
+        await coordinator.async_export_settings()
+
+    coordinator.client.async_get_config.assert_not_awaited()
+    coordinator.client.async_set_config.assert_not_awaited()
+
+
+async def test_fleet_export_refuses_invalid_topology_before_contacting_emhass(
+    hass: HomeAssistant,
+) -> None:
+    options, subentries = _fleet_entry_args(second_ac_output_w=0.0)
+    coordinator = await _coordinator(
+        hass,
+        version="0.20.0",
+        options=options,
+        subentries_data=subentries,
+    )
+
+    with pytest.raises(HomeAssistantError, match=r"not written.*AC output limit"):
+        await coordinator.async_export_settings()
+
+    coordinator.client.async_get_config.assert_not_awaited()
+    coordinator.client.async_set_config.assert_not_awaited()
+
+
+async def test_fleet_export_excludes_disabled_subentry_inverter(hass: HomeAssistant) -> None:
+    options, subentries = _fleet_entry_args(pv_inverter_enabled=False)
+    coordinator = await _coordinator(
+        hass,
+        version="0.20.0",
+        options=options,
+        subentries_data=subentries,
+    )
+
+    await coordinator.async_export_settings()
+
+    posted = _posted(coordinator)
+    # With the PV subentry disabled, primary PV stays on inverter_0 (now hybrid)
+    # and the fleet has 2 inverters instead of 3.
+    assert posted["number_of_inverters"] == 2
+    assert posted["number_of_batteries"] == 2
+    assert posted["battery_inverter_index"] == [0, 1]
+    assert posted["pv_plant_inverter_index"] == [0]
+    assert posted["inverter_ac_output_max"] == [3000.0, 3000.0]
