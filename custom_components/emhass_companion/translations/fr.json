@@ -2351,6 +2351,29 @@
             "use_primary_pv": "Activé pour un onduleur uniquement solaire qui porte l'installation solaire déjà configurée, à la place du premier onduleur."
           }
         },
+        "reconfigure": {
+          "title": "Modifier l'onduleur",
+          "menu_options": {
+            "details": "Nom et équipements",
+            "battery": "Batterie",
+            "solar": "Prévision solaire",
+            "limits": "Limites de l'onduleur",
+            "control": "Profil d'onduleur"
+          }
+        },
+        "details": {
+          "title": "Nom et équipements",
+          "data": {
+            "name": "Nom",
+            "has_battery": "Il y a une batterie sur cet onduleur",
+            "has_solar": "Il y a du solaire sur cet onduleur",
+            "use_primary_pv": "Déplacer l'installation solaire existante vers cet onduleur"
+          },
+          "data_description": {
+            "has_solar": "Ajoute une nouvelle installation solaire qui alimente cet onduleur. Vous choisirez ensuite sa source de prévision.",
+            "use_primary_pv": "Activé pour un onduleur uniquement solaire qui porte l'installation solaire déjà configurée, à la place du premier onduleur."
+          }
+        },
         "battery": {
           "title": "Batterie de cet onduleur",
           "description": "Saisissez la capacité, la puissance et les capteurs de cette batterie. Les options de réglage ci-dessous partent des valeurs de la première batterie. Les paramètres qu'EMHASS applique à toutes les batteries à la fois (charge depuis le réseau, règles d'export, limites dynamiques) restent dans le formulaire Batterie principal.",

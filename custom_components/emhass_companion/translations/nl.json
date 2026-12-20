@@ -2351,6 +2351,29 @@
             "use_primary_pv": "Aan voor een omvormer alleen voor zon die de al ingestelde zonnepanelen draagt, in plaats van de eerste omvormer."
           }
         },
+        "reconfigure": {
+          "title": "Omvormer bewerken",
+          "menu_options": {
+            "details": "Naam en apparatuur",
+            "battery": "Batterij",
+            "solar": "Zonneprognose",
+            "limits": "Omvormerlimieten",
+            "control": "Omvormerprofiel"
+          }
+        },
+        "details": {
+          "title": "Naam en apparatuur",
+          "data": {
+            "name": "Naam",
+            "has_battery": "Er zit een batterij op deze omvormer",
+            "has_solar": "Er zitten zonnepanelen op deze omvormer",
+            "use_primary_pv": "Verplaats de bestaande zonnepanelen naar deze omvormer"
+          },
+          "data_description": {
+            "has_solar": "Voeg een nieuwe reeks zonnepanelen toe die deze omvormer voedt. Je kiest hierna de prognosebron.",
+            "use_primary_pv": "Aan voor een omvormer alleen voor zon die de al ingestelde zonnepanelen draagt, in plaats van de eerste omvormer."
+          }
+        },
         "battery": {
           "title": "Batterij op deze omvormer",
           "description": "Voer de capaciteit, het vermogen en de sensoren van deze batterij in. De afstemmingsopties hieronder beginnen met de waarden van de eerste batterij. Instellingen die EMHASS op alle batterijen tegelijk toepast (laden van het net, exportregels, dynamische limieten) blijven op het hoofdformulier Batterij.",

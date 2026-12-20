@@ -2351,6 +2351,29 @@
             "use_primary_pv": "On for a solar-only inverter that carries the solar array you already configured, instead of the first inverter."
           }
         },
+        "reconfigure": {
+          "title": "Edit inverter",
+          "menu_options": {
+            "details": "Name and equipment",
+            "battery": "Battery",
+            "solar": "Solar forecast",
+            "limits": "Inverter limits",
+            "control": "Inverter profile"
+          }
+        },
+        "details": {
+          "title": "Name and equipment",
+          "data": {
+            "name": "Name",
+            "has_battery": "There is a battery on this inverter",
+            "has_solar": "There is solar on this inverter",
+            "use_primary_pv": "Move the existing solar array to this inverter"
+          },
+          "data_description": {
+            "has_solar": "Add a new solar array that feeds this inverter. You pick its forecast source next.",
+            "use_primary_pv": "On for a solar-only inverter that carries the solar array you already configured, instead of the first inverter."
+          }
+        },
         "battery": {
           "title": "Battery on this inverter",
           "description": "Enter this battery's capacity, power and sensors. The tuning options below start from the first battery's values. Settings EMHASS applies to every battery at once (grid charging, export rules, dynamic limits) stay on the main Battery form.",

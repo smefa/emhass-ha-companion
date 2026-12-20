@@ -2351,6 +2351,29 @@
             "use_primary_pv": "På för en solväxelriktare som bär solanläggningen du redan ställt in, i stället för den första växelriktaren."
           }
         },
+        "reconfigure": {
+          "title": "Redigera växelriktare",
+          "menu_options": {
+            "details": "Namn och utrustning",
+            "battery": "Batteri",
+            "solar": "Solprognos",
+            "limits": "Växelriktarens gränser",
+            "control": "Växelriktarprofil"
+          }
+        },
+        "details": {
+          "title": "Namn och utrustning",
+          "data": {
+            "name": "Namn",
+            "has_battery": "Det finns ett batteri på den här växelriktaren",
+            "has_solar": "Det finns sol på den här växelriktaren",
+            "use_primary_pv": "Flytta den befintliga solanläggningen till den här växelriktaren"
+          },
+          "data_description": {
+            "has_solar": "Lägg till en ny solanläggning som matar den här växelriktaren. Du väljer dess prognoskälla härnäst.",
+            "use_primary_pv": "På för en solväxelriktare som bär solanläggningen du redan ställt in, i stället för den första växelriktaren."
+          }
+        },
         "battery": {
           "title": "Batteri på den här växelriktaren",
           "description": "Ange det här batteriets kapacitet, effekt och sensorer. Justeringarna nedan utgår från det första batteriets värden. Inställningar som EMHASS tillämpar på alla batterier samtidigt (nätladdning, exportregler, dynamiska gränser) finns kvar i det vanliga batteriformuläret.",
