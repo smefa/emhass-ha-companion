@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -13,9 +14,21 @@ from .const import (
     CONF_SOLVER_TIMEOUT,
     DEFAULT_SOLVER_MIP_REL_GAP,
     DEFAULT_SOLVER_TIMEOUT,
+    MIN_EMHASS_VERSION_FLEET,
+)
+from .fleet import (
+    PER_BATTERY_LIST_KEYS,
+    PER_BATTERY_WEIGHT_KEYS,
+    EmhassTopology,
+    Topology,
+    TopologyError,
+    battery_lists,
+    derive_emhass_topology,
+    topology_warnings,
 )
 from .models import BatteryConfig, GridConfig, HybridInverterConfig
 from .profiles.schema import ProfileError
+from .util import version_at_least
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +146,16 @@ SETTINGS.update(
         ),
         "method_ts_round": Setting(persistent_name="method_ts_round", profile_override=False),
         "heat_topology": Setting({}, persistent_name="heat_topology", profile_override=False),
+        "number_of_inverters": Setting(
+            None, MIN_EMHASS_VERSION_FLEET, "number_of_inverters", False
+        ),
         "number_of_batteries": Setting(1, "0.18.0", "number_of_batteries", False),
+        "battery_inverter_index": Setting(
+            None, MIN_EMHASS_VERSION_FLEET, "battery_inverter_index", False
+        ),
+        "pv_plant_inverter_index": Setting(
+            None, MIN_EMHASS_VERSION_FLEET, "pv_plant_inverter_index", False
+        ),
         "battery_charge_power_derating": Setting([], "0.18.3", "battery_charge_power_derating"),
         "battery_soc_final_reward_factor": Setting(
             0.0, "0.18.5", "battery_soc_final_reward_factor"
@@ -152,6 +174,15 @@ SETTINGS.update(
         "maximum_power_to_grid": Setting(
             persistent_name="maximum_power_to_grid", profile_override=False
         ),
+    }
+)
+
+
+FLEET_TOPOLOGY_SETTING_NAMES = frozenset(
+    {
+        "number_of_inverters",
+        "battery_inverter_index",
+        "pv_plant_inverter_index",
     }
 )
 
@@ -219,6 +250,116 @@ class EffectiveSettings:
         }
 
 
+def validate_fleet_topology(
+    topology: Topology | None, backend_version: str | None
+) -> tuple[Topology, EmhassTopology] | None:
+    """Validate a site topology for multi-inverter (fleet) settings.
+
+    Returns ``None`` for single-inverter sites so the legacy scalar settings
+    stay untouched. Raises :class:`TopologyError` for anything EMHASS would
+    reject with a 400.
+    """
+    if topology is None or not topology.is_fleet:
+        return None
+    if len(topology.inverters) == 1:
+        if len(topology.batteries) > 1:
+            raise TopologyError(
+                "Several batteries on one inverter are not supported yet; give each "
+                "battery its own inverter."
+            )
+        raise TopologyError(
+            "A subentry-owned inverter cannot be the only inverter. Keep the primary "
+            "inverter or add another inverter."
+        )
+    if not backend_version or not version_at_least(backend_version, MIN_EMHASS_VERSION_FLEET):
+        raise TopologyError(
+            f"Multiple inverters need EMHASS {MIN_EMHASS_VERSION_FLEET} or newer with a "
+            "reported version. Upgrade EMHASS and reload, or remove the extra inverters."
+        )
+    try:
+        emhass = derive_emhass_topology(topology)
+    except TopologyError as err:
+        raise TopologyError(
+            f"Multiple-inverter setup is invalid: {'; '.join(err.errors)}", errors=err.errors
+        ) from err
+    if not emhass.battery_ids or not emhass.pv_array_ids:
+        # EMHASS requires both index lists to be non-empty above one inverter.
+        raise TopologyError(
+            "A site with several inverters needs at least one battery and one PV array: "
+            "EMHASS refuses an empty battery or PV plant inverter index."
+        )
+    for inverter in topology.inverters:
+        if inverter.ac_output_max_w <= 0:
+            # EMHASS caps the inverter at this value, so zero would cut it off.
+            raise TopologyError(
+                f"Inverter {inverter.name or inverter.id!r} needs an AC output limit above 0 W."
+            )
+    return topology, emhass
+
+
+def _fleet_inverter_settings(topology: Topology, emhass: EmhassTopology) -> dict[str, Any]:
+    """Topology fields and per-inverter lists, always full length and sent together."""
+    with_battery = {battery.inverter_id for battery in topology.batteries}
+    return {
+        "number_of_inverters": emhass.number_of_inverters,
+        "number_of_batteries": len(emhass.battery_ids),
+        "battery_inverter_index": list(emhass.battery_inverter_index),
+        "pv_plant_inverter_index": list(emhass.pv_plant_inverter_index),
+        "set_use_battery": bool(emhass.battery_ids),
+        "inverter_ac_output_max": [inverter.ac_output_max_w for inverter in topology.inverters],
+        # A PV-only inverter has no AC input; EMHASS ignores the entry.
+        "inverter_ac_input_max": [
+            inverter.effective_ac_input_max_w if inverter.id in with_battery else 0.0
+            for inverter in topology.inverters
+        ],
+        "inverter_efficiency_dc_ac": [inverter.efficiency_dc_ac for inverter in topology.inverters],
+        "inverter_efficiency_ac_dc": [inverter.efficiency_ac_dc for inverter in topology.inverters],
+    }
+
+
+def _fleet_battery_settings(
+    values: dict[str, Any], topology: Topology, profile_overrides: Mapping[str, Any]
+) -> list[str]:
+    """Per-battery lists in battery order, always full length (see ``fleet.battery_lists``).
+
+    A scalar sent at runtime overrides a configured list in EMHASS, so every
+    allowlisted key goes out as a list even when the batteries are equal.
+    Omitted tuning on batteries other than 0 was inherited from battery 0 when
+    the battery was built (``Battery.with_defaults``). The SOC-final reward
+    factor is one plant-wide scalar in EMHASS and stays battery 0's.
+    """
+    warnings: list[str] = []
+    batteries = topology.batteries
+    lists = battery_lists(batteries)
+    ignored = sorted(
+        key
+        for key in profile_overrides
+        if key in PER_BATTERY_LIST_KEYS or key in PER_BATTERY_WEIGHT_KEYS
+    )
+    if ignored:
+        warnings.append(
+            f"Profile settings {', '.join(ignored)} are ignored on a multiple-inverter "
+            "site: each battery carries its own values."
+        )
+    for key in PER_BATTERY_LIST_KEYS:
+        values[key] = lists[key]
+    for key in PER_BATTERY_WEIGHT_KEYS:
+        values[key] = lists[key]
+    if "battery_charge_power_derating" in values:
+        tables = [battery.charge_power_derating for battery in batteries]
+        if len(set(tables)) == 1:
+            values["battery_charge_power_derating"] = [
+                [round(soc, 4), round(fraction, 4)] for soc, fraction in tables[0]
+            ]
+        else:
+            values["battery_charge_power_derating"] = []
+            warnings.append(
+                "Charge-power derating differs between the batteries and is not sent "
+                "yet; every battery charges at its full power limit."
+            )
+    return warnings
+
+
 def resolve_effective_settings(
     *,
     battery: BatteryConfig,
@@ -234,6 +375,7 @@ def resolve_effective_settings(
     send_soc_final_reward: bool = True,
     use_pv: bool = False,
     solver_settings: dict[str, Any] | None = None,
+    fleet: tuple[Topology, EmhassTopology] | None = None,
 ) -> EffectiveSettings:
     """Apply defaults, Companion settings, supported profiles, then invariants.
 
@@ -328,6 +470,22 @@ def resolve_effective_settings(
                 )
             values.pop(name)
             overrides.pop(name, None)
+    if fleet is not None:
+        fleet_topology, emhass = fleet
+        values.update(_fleet_inverter_settings(fleet_topology, emhass))
+        values["set_use_pv"] = bool(fleet_topology.pv_arrays)
+        if overrides.get("set_use_pv") is False:
+            warnings.append(
+                "Profile setting 'set_use_pv' is ignored on a fleet site: "
+                "PV planning follows the attached PV arrays."
+            )
+        warnings.extend(topology_warnings(fleet_topology))
+        if overrides.get("set_use_battery") is False:
+            warnings.append(
+                "Profile setting 'set_use_battery' is ignored on a multiple-inverter site: "
+                "the batteries are always planned."
+            )
+        warnings.extend(_fleet_battery_settings(values, fleet_topology, overrides))
     return EffectiveSettings(values, overrides, tuple(warnings))
 
 

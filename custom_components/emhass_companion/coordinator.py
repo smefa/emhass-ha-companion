@@ -83,6 +83,7 @@ from .const import (
     MIN_EMHASS_VERSION_DEMAND_CHARGE,
     MIN_EMHASS_VERSION_DEMAND_COMPONENTS,
     MIN_EMHASS_VERSION_DEMAND_WINDOW,
+    MIN_EMHASS_VERSION_FLEET,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FINAL_REWARD,
     MIN_EMHASS_VERSION_SOC_FLOOR,
@@ -101,7 +102,13 @@ from .const import (
     TIME_LIMITED_OPTIM_STATUS,
 )
 from .deferrable import DeferrableRegistry, DeferrableRuntime, state_to_watts
-from .effective_settings import ML_MODEL_SETTING_NAMES, ML_SETTING_NAMES, resolve_effective_settings
+from .effective_settings import (
+    FLEET_TOPOLOGY_SETTING_NAMES,
+    ML_MODEL_SETTING_NAMES,
+    ML_SETTING_NAMES,
+    resolve_effective_settings,
+    validate_fleet_topology,
+)
 from .fleet import (
     PRIMARY_PV_ARRAY_ID,
     Topology,
@@ -1571,6 +1578,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         safety limits or load progress can reach it.
         """
         config = self.config
+        fleet = validate_fleet_topology(
+            build_topology_from_entry(self.config_entry), self.backend_version
+        )
         effective = resolve_effective_settings(
             battery=config.battery,
             grid=config.grid,
@@ -1587,8 +1597,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             ),
             send_soc_final_reward=self.soc_final_reward_supported,
             # Configured enablement, not whether a series happens to be present.
-            use_pv=bool(config.pv.key),
+            use_pv=True if fleet is not None else bool(config.pv.key),
             solver_settings=config.solver,
+            fleet=fleet,
         )
         return effective.persistent(), effective.warnings
 
@@ -1624,7 +1635,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         async with self._settings_export_lock:
             try:
                 baseline, warnings = self._persistent_baseline()
-            except ProfileError as err:
+            except (ProfileError, TopologyError) as err:
                 raise HomeAssistantError(f"Settings were not written to EMHASS: {err}") from err
             try:
                 current = await self.client.async_get_config()
@@ -1636,8 +1647,19 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 raise HomeAssistantError(
                     "Settings were not written to EMHASS: it returned no active configuration"
                 )
+            merged = {**current, **baseline}
+            if (
+                "number_of_inverters" not in baseline
+                and self.backend_version is not None
+                and version_at_least(self.backend_version, MIN_EMHASS_VERSION_FLEET)
+            ):
+                # Single-inverter export: drop stale fleet topology keys so
+                # /set-config resets them to EMHASS's packaged defaults instead
+                # of pairing old multi-inverter indices with scalar limits.
+                for key in FLEET_TOPOLOGY_SETTING_NAMES:
+                    merged.pop(key, None)
             try:
-                await self.client.async_set_config({**current, **baseline})
+                await self.client.async_set_config(merged)
             except EmhassError as err:
                 raise HomeAssistantError(
                     f"Settings were not written to EMHASS: {self._export_failure('save', err)}"
