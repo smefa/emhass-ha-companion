@@ -26,12 +26,11 @@ from .const import (
     DEFAULT_COST_FUN,
     MAX_EMHASS_LOAD_STEPS,
     MIN_EMHASS_VERSION,
-    MIN_EMHASS_VERSION_FLEET,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
 )
-from .effective_settings import resolve_effective_settings
+from .effective_settings import resolve_effective_settings, validate_fleet_topology
 from .fleet import (
     PER_BATTERY_LIST_KEYS,
     PER_BATTERY_WEIGHT_KEYS,
@@ -40,10 +39,7 @@ from .fleet import (
     RequestSnapshot,
     Topology,
     TopologyError,
-    battery_lists,
-    derive_emhass_topology,
     split_end_soc,
-    topology_warnings,
 )
 from .heat_pump_room import HeatPumpRoomConfig
 from .load_availability import PowerControl, WeeklyAvailability
@@ -1431,114 +1427,11 @@ def _hold_minimum_soc_per_battery(
 
 
 def _fleet_topology(inputs: PayloadInputs) -> tuple[Topology, EmhassTopology] | None:
-    """The validated topology when the request is a multi-inverter (fleet) one.
-
-    The payload shape follows the inverter count: with one inverter, or no
-    topology, ``None`` leaves the legacy single-inverter payload untouched.
-    Anything EMHASS would answer with a 400 is refused here with its cause.
-    """
-    topology = inputs.topology
-    if topology is None:
-        return None
-    if not topology.is_fleet:
-        return None
-    if len(topology.inverters) == 1:
-        if len(topology.batteries) > 1:
-            raise PayloadError(
-                "Several batteries on one inverter are not supported yet; give each "
-                "battery its own inverter."
-            )
-        raise PayloadError(
-            "A subentry-owned inverter cannot be the only inverter. Keep the primary "
-            "inverter or add another inverter."
-        )
-    if not inputs.backend_version or not version_at_least(
-        inputs.backend_version, MIN_EMHASS_VERSION_FLEET
-    ):
-        raise PayloadError(
-            f"Multiple inverters need EMHASS {MIN_EMHASS_VERSION_FLEET} or newer with a "
-            "reported version. Upgrade EMHASS and reload, or remove the extra inverters."
-        )
+    """The validated topology when the request is a multi-inverter (fleet) one."""
     try:
-        emhass = derive_emhass_topology(topology)
+        return validate_fleet_topology(inputs.topology, inputs.backend_version)
     except TopologyError as err:
-        raise PayloadError(f"Multiple-inverter setup is invalid: {'; '.join(err.errors)}") from err
-    if not emhass.battery_ids or not emhass.pv_array_ids:
-        # EMHASS requires both index lists to be non-empty above one inverter.
-        raise PayloadError(
-            "A site with several inverters needs at least one battery and one PV array: "
-            "EMHASS refuses an empty battery or PV plant inverter index."
-        )
-    for inverter in topology.inverters:
-        if inverter.ac_output_max_w <= 0:
-            # EMHASS caps the inverter at this value, so zero would cut it off.
-            raise PayloadError(
-                f"Inverter {inverter.name or inverter.id!r} needs an AC output limit above 0 W."
-            )
-    return topology, emhass
-
-
-def _fleet_inverter_settings(topology: Topology, emhass: EmhassTopology) -> dict[str, Any]:
-    """Topology fields and per-inverter lists, always full length and sent together."""
-    with_battery = {battery.inverter_id for battery in topology.batteries}
-    return {
-        "number_of_inverters": emhass.number_of_inverters,
-        "number_of_batteries": len(emhass.battery_ids),
-        "battery_inverter_index": list(emhass.battery_inverter_index),
-        "pv_plant_inverter_index": list(emhass.pv_plant_inverter_index),
-        "set_use_battery": bool(emhass.battery_ids),
-        "inverter_ac_output_max": [inverter.ac_output_max_w for inverter in topology.inverters],
-        # A PV-only inverter has no AC input; EMHASS ignores the entry.
-        "inverter_ac_input_max": [
-            inverter.effective_ac_input_max_w if inverter.id in with_battery else 0.0
-            for inverter in topology.inverters
-        ],
-        "inverter_efficiency_dc_ac": [inverter.efficiency_dc_ac for inverter in topology.inverters],
-        "inverter_efficiency_ac_dc": [inverter.efficiency_ac_dc for inverter in topology.inverters],
-    }
-
-
-def _fleet_battery_settings(
-    payload: dict[str, Any], topology: Topology, profile_overrides: Mapping[str, Any]
-) -> list[str]:
-    """Per-battery lists in battery order, always full length (see ``fleet.battery_lists``).
-
-    A scalar sent at runtime overrides a configured list in EMHASS, so every
-    allowlisted key goes out as a list even when the batteries are equal.
-    Omitted tuning on batteries other than 0 was inherited from battery 0 when
-    the battery was built (``Battery.with_defaults``). The SOC-final reward
-    factor is one plant-wide scalar in EMHASS and stays battery 0's.
-    """
-    warnings: list[str] = []
-    batteries = topology.batteries
-    lists = battery_lists(batteries)
-    ignored = sorted(
-        key
-        for key in profile_overrides
-        if key in PER_BATTERY_LIST_KEYS or key in PER_BATTERY_WEIGHT_KEYS
-    )
-    if ignored:
-        warnings.append(
-            f"Profile settings {', '.join(ignored)} are ignored on a multiple-inverter "
-            "site: each battery carries its own values."
-        )
-    for key in PER_BATTERY_LIST_KEYS:
-        payload[key] = lists[key]
-    for key in PER_BATTERY_WEIGHT_KEYS:
-        payload[key] = lists[key]
-    if "battery_charge_power_derating" in payload:
-        tables = [battery.charge_power_derating for battery in batteries]
-        if len(set(tables)) == 1:
-            payload["battery_charge_power_derating"] = [
-                [round(soc, 4), round(fraction, 4)] for soc, fraction in tables[0]
-            ]
-        else:
-            payload["battery_charge_power_derating"] = []
-            warnings.append(
-                "Charge-power derating differs between the batteries and is not sent "
-                "yet; every battery charges at its full power limit."
-            )
-    return warnings
+        raise PayloadError(str(err)) from err
 
 
 def _fleet_soc_settings(inputs: PayloadInputs, topology: Topology) -> dict[str, list[float]]:
@@ -1794,24 +1687,10 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             else inputs.use_pv
         ),
         solver_settings=inputs.solver_settings,
+        fleet=fleet,
     )
     warnings = list(effective.warnings)
     payload = effective.runtime()
-    if fleet is not None:
-        payload.update(_fleet_inverter_settings(*fleet))
-        payload["set_use_pv"] = bool(fleet[0].pv_arrays)
-        if effective.profile_overrides.get("set_use_pv") is False:
-            warnings.append(
-                "Profile setting 'set_use_pv' is ignored on a fleet site: "
-                "PV planning follows the attached PV arrays."
-            )
-        warnings.extend(topology_warnings(fleet[0]))
-        if effective.profile_overrides.get("set_use_battery") is False:
-            warnings.append(
-                "Profile setting 'set_use_battery' is ignored on a multiple-inverter site: "
-                "the batteries are always planned."
-            )
-        warnings.extend(_fleet_battery_settings(payload, fleet[0], effective.profile_overrides))
 
     if inputs.action == ACTION_MPC:
         # Counted in timesteps, not hours -- a frequent source of horizons that
