@@ -244,6 +244,14 @@ _ML_HISTORY_GAP_DETAIL = re.compile(
     r"(?P<sensor>[\w.]+) was unavailable or unknown during \d+ "
     r"of the last (?P<samples>\d+) samples"
 )
+# EMHASS's ``_load_mlf_model`` logs one of these when the saved model file
+# cannot be loaded: incompatible ``skforecast`` (0.21.0 upgraded to 0.28),
+# unsigned pickle (0.20.0 HMAC signing), or a missing file after a data-folder
+# reset. In every case our cached ``_ml_trained_settings`` is stale.
+_ML_MODEL_UNUSABLE_PHRASES = (
+    "run forecast-model-fit to fit it again",
+    "the ml forecaster file was not found",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +270,12 @@ def ml_history_gap(message: str) -> MlHistoryGap | None:
     if match is None:
         return MlHistoryGap(None, None)
     return MlHistoryGap(match["sensor"], int(match["samples"]))
+
+
+def ml_model_unusable(message: str) -> bool:
+    """Recognise EMHASS failing because its saved mlforecaster model cannot be loaded."""
+    lower = message.lower()
+    return any(phrase in lower for phrase in _ML_MODEL_UNUSABLE_PHRASES)
 
 
 class WaterTankError(UpdateFailed):
@@ -2010,23 +2024,45 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         if not self._sent_load_list:
             self._no_list_run_failed_at = dt_util.utcnow()
 
-    async def _run_with_fallback_retry(self, action: str) -> EmhassData:
+    async def _run_with_fallback_retry(
+        self, action: str, *, _allow_model_refit: bool = True
+    ) -> EmhassData:
         """Run once, and again at once if EMHASS refused its own ML forecast.
 
-        A refusal over gaps in the load history (see :func:`ml_history_gap`)
-        is certain to repeat, and it only ever happens on a run that left the
-        forecast to EMHASS. Arming the cooldown and running again sends the
-        integration's own load series instead, so this cycle still gets a
-        fresh plan rather than waiting for the next tick. Every other failure
-        is raised unchanged: it may well be unrelated to the load forecast,
-        and retrying it would only hide it.
+        Two refusals on a run that left the load forecast to EMHASS are worth
+        handling immediately:
+
+        - An unusable saved model (e.g. pickled with an older ``skforecast``
+          before EMHASS 0.21.0, unsigned after 0.20.0, or missing): clear the
+          cached trained state and retry once so
+          :meth:`_resolve_load_forecast_method` retrains the model (or falls
+          back cleanly if retraining fails). If the refitted run then hits a
+          history gap, it still falls through to the gap handler below.
+        - Gaps in the load history (see :func:`ml_history_gap`), which will
+          keep repeating until the gap ages out: arm the cooldown, run again on
+          the integration's own load series, and raise the gap repair.
+
+        Every other failure is raised unchanged: it may well be unrelated to
+        the load forecast, and retrying it would only hide it.
         """
         try:
             return await self._run(action)
         except EmhassApiError as err:
             if isinstance(err, EmhassBusyError | EmhassAuthError) or self._sent_load_list:
                 raise
-            gap = ml_history_gap(str(err))
+            detail = f"{err}\n{err.body}" if err.body else str(err)
+            if _allow_model_refit and ml_model_unusable(detail):
+                _LOGGER.warning(
+                    "EMHASS could not load its saved ML forecaster model (%s); "
+                    "clearing trained state and retrying",
+                    err,
+                )
+                self._ml_trained_settings = None
+                self._ml_trained_at = None
+                self._ml_last_attempt = None
+                await self._async_save_ml_state()
+                return await self._run_with_fallback_retry(action, _allow_model_refit=False)
+            gap = ml_history_gap(detail)
             if gap is None:
                 raise
             self._note_failed_run()

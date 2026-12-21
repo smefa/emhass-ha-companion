@@ -269,6 +269,7 @@
               "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
+              "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -289,6 +290,7 @@
             },
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+              "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -679,6 +681,7 @@
               "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
+              "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -699,6 +702,7 @@
             },
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+              "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -2399,6 +2403,7 @@
                 "soc_target": "Niveau de charge cible",
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
+                "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_surplus_threshold": "Niveau de charge de confort haut",
@@ -2410,6 +2415,7 @@
               },
               "data_description": {
                 "soc_target": "Le niveau auquel l'optimiseur vise à laisser la batterie à la fin de l'horizon. Avec SOC final réglé sur « Optimisé », c'est plutôt le plancher de réserve sous lequel la cible calculée ne descend jamais ; avec « Curseur % fixe », c'est le niveau exact visé.",
+                "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_surplus_threshold": "Le niveau au-dessus duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Rester à pleine charge fait vieillir plus vite une batterie au lithium ; cela décourage donc de rester à ce niveau pendant des heures.",
@@ -2556,6 +2562,7 @@
                 "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
+                "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -2576,6 +2583,7 @@
               },
               "data_description": {
                 "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+                "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",

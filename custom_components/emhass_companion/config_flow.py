@@ -48,6 +48,7 @@ from .const import (
     CONF_BATTERY_DISCHARGE_ENERGY_ENTITY,
     CONF_BATTERY_POWER_ENTITY,
     CONF_BATTERY_POWER_INVERT,
+    CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_BATTERY_SOC_DEFICIT_COST,
     CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
     CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -180,6 +181,7 @@ from .const import (
     DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
+    DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
     DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
     DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -3374,6 +3376,7 @@ FLEET_BATTERY_ADVANCED_KEYS: Final = (
     "soc_target",
     CONF_CHARGE_EFFICIENCY,
     CONF_DISCHARGE_EFFICIENCY,
+    CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
@@ -4012,6 +4015,7 @@ def _battery_efficiency_note(defaults: dict[str, Any]) -> str:
 BATTERY_ADVANCED_KEYS: Final = frozenset(
     {
         CONF_CHARGE_POWER_DERATING,
+        CONF_BATTERY_SELF_DISCHARGE_POWER,
         CONF_CHARGE_EFFICIENCY,
         CONF_DISCHARGE_EFFICIENCY,
         CONF_WEIGHT_BATTERY_DISCHARGE,
@@ -4074,6 +4078,16 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
                 min=0, max=100000, step=100, unit_of_measurement="W", mode="box"
+            )
+        ),
+        vol.Optional(
+            CONF_BATTERY_SELF_DISCHARGE_POWER,
+            default=defaults.get(
+                CONF_BATTERY_SELF_DISCHARGE_POWER, DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+            ),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0, max=5000, step=1, unit_of_measurement="W", mode="box"
             )
         ),
         # SOC-dependent charge ceiling (EMHASS 0.18.3+). Repeating rows of

@@ -14,6 +14,7 @@ from .const import (
     CONF_SOLVER_TIMEOUT,
     DEFAULT_SOLVER_MIP_REL_GAP,
     DEFAULT_SOLVER_TIMEOUT,
+    MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE,
     MIN_EMHASS_VERSION_FLEET,
 )
 from .fleet import (
@@ -157,6 +158,9 @@ SETTINGS.update(
             None, MIN_EMHASS_VERSION_FLEET, "pv_plant_inverter_index", False
         ),
         "battery_charge_power_derating": Setting([], "0.18.3", "battery_charge_power_derating"),
+        "battery_self_discharge_power": Setting(
+            0.0, MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE, "battery_self_discharge_power"
+        ),
         "battery_soc_final_reward_factor": Setting(
             0.0, "0.18.5", "battery_soc_final_reward_factor"
         ),
@@ -342,7 +346,8 @@ def _fleet_battery_settings(
             "site: each battery carries its own values."
         )
     for key in PER_BATTERY_LIST_KEYS:
-        values[key] = lists[key]
+        if key in values:
+            values[key] = lists[key]
     for key in PER_BATTERY_WEIGHT_KEYS:
         values[key] = lists[key]
     if "battery_charge_power_derating" in values:
@@ -495,6 +500,7 @@ def _battery_settings(battery: BatteryConfig) -> dict[str, Any]:
         "battery_nominal_energy_capacity": battery.capacity_wh,
         "battery_charge_power_max": battery.charge_power_max_w,
         "battery_discharge_power_max": battery.discharge_power_max_w,
+        "battery_self_discharge_power": battery.self_discharge_power_w,
         "battery_minimum_state_of_charge": battery.soc_min,
         "battery_maximum_state_of_charge": battery.soc_max,
         "battery_target_state_of_charge": battery.soc_target,

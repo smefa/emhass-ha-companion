@@ -2738,6 +2738,25 @@ def test_soc_final_reward_factor_is_static_without_a_battery():
     assert payload["battery_soc_final_reward_factor"] == 0.7
 
 
+def test_battery_self_discharge_power_is_sent_on_emhass_0_21_0_or_newer():
+    battery = BatteryConfig(enabled=True, capacity_wh=25600, self_discharge_power_w=45.0)
+    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")).payload
+    assert payload["battery_self_discharge_power"] == 45.0
+
+
+def test_battery_self_discharge_power_zero_is_sent_explicitly_on_0_21_0():
+    battery = BatteryConfig(enabled=True, capacity_wh=25600)
+    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")).payload
+    assert payload["battery_self_discharge_power"] == 0.0
+
+
+@pytest.mark.parametrize("version", [None, "0.19.0", "0.20.0"])
+def test_battery_self_discharge_power_is_omitted_below_0_21_0(version):
+    battery = BatteryConfig(enabled=True, capacity_wh=25600, self_discharge_power_w=45.0)
+    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version=version)).payload
+    assert "battery_self_discharge_power" not in payload
+
+
 # --- heat pump COP curve -------------------------------------------------------
 
 
@@ -2841,6 +2860,20 @@ def test_minimum_soc_is_held_when_a_hybrid_inverter_has_no_ac_input():
     assert result.payload["battery_minimum_state_of_charge"] == 0.05
 
 
+def test_minimum_soc_is_still_held_for_hybrid_zero_ac_input_on_emhass_0_21_0():
+    """EMHASS 0.21.0's native waiver only checks set_nocharge_from_grid."""
+    result = build_payload(
+        _inputs(
+            battery=_low_soc_battery(),
+            hybrid_inverter=HybridInverterConfig(enabled=True, ac_input_max_w=0),
+            soc_init=0.05,
+            backend_version="0.21.0",
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.05
+    assert any("below its 10% minimum" in w for w in result.warnings)
+
+
 def test_minimum_soc_is_kept_when_the_grid_can_charge_the_battery():
     result = build_payload(
         _inputs(
@@ -2885,6 +2918,34 @@ def test_minimum_soc_is_held_when_snow_leaves_too_little_pv():
         )
     )
     assert result.payload["battery_minimum_state_of_charge"] == 0.0745
+
+
+@pytest.mark.parametrize("backend_version", ["0.21.0", "0.22.0"])
+def test_minimum_soc_workaround_is_skipped_on_emhass_0_21_0_or_newer(backend_version: str):
+    result = build_payload(
+        _inputs(
+            action=ACTION_DAYAHEAD,
+            battery=_low_soc_battery(no_charge_from_grid=True),
+            soc_init=0.0745,
+            backend_version=backend_version,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.10
+    assert not any("below its" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize("backend_version", [None, "0.20.0"])
+def test_minimum_soc_workaround_still_applies_below_emhass_0_21_0(backend_version: str | None):
+    result = build_payload(
+        _inputs(
+            action=ACTION_DAYAHEAD,
+            battery=_low_soc_battery(no_charge_from_grid=True),
+            soc_init=0.0745,
+            backend_version=backend_version,
+        )
+    )
+    assert result.payload["battery_minimum_state_of_charge"] == 0.0745
+    assert any("below its 10% minimum" in w for w in result.warnings)
 
 
 # --- single-site golden snapshots --------------------------------------------

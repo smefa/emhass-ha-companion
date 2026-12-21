@@ -938,6 +938,24 @@ def test_soc_final_reward_factor_junk_reads_as_off(junk):
     assert config.soc_final_reward_factor == 0.0
 
 
+def test_self_discharge_power_reads_the_stored_value_through_the_form_path():
+    stored = _battery_storage_from_input({"use_battery": True, "self_discharge_power_w": 45})
+    assert stored["self_discharge_power_w"] == 45
+    assert BatteryConfig.from_dict(stored).self_discharge_power_w == 45.0
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(-10.0, 0.0), (0.0, 0.0), (35.5, 35.5)])
+def test_self_discharge_power_is_clamped_non_negative(raw, expected):
+    config = BatteryConfig.from_dict({"use_battery": True, "self_discharge_power_w": raw})
+    assert config.self_discharge_power_w == expected
+
+
+@pytest.mark.parametrize("junk", ["abc", None, float("nan"), float("inf"), [1]])
+def test_self_discharge_power_junk_reads_as_zero(junk):
+    config = BatteryConfig.from_dict({"use_battery": True, "self_discharge_power_w": junk})
+    assert config.self_discharge_power_w == 0.0
+
+
 def test_row_zero_follows_emhass_method_ts_round() -> None:
     """11:07:12 and 11:07:33 land on opposite sides of the 7.5 min cut-off."""
     step = timedelta(minutes=15)

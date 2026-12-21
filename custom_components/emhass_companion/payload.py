@@ -26,6 +26,7 @@ from .const import (
     DEFAULT_COST_FUN,
     MAX_EMHASS_LOAD_STEPS,
     MIN_EMHASS_VERSION,
+    MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
@@ -1317,21 +1318,29 @@ def _pv_surplus_wh(inputs: PayloadInputs, step: timedelta) -> float | None:
 
 
 def _hold_minimum_soc_without_charge_source(
-    payload: dict[str, Any], pv_surplus_wh: float | None
+    payload: dict[str, Any],
+    pv_surplus_wh: float | None,
+    *,
+    native_nocharge_waiver: bool = False,
 ) -> str | None:
     """Lower this run's minimum SOC to ``soc_init`` when the battery cannot recover.
 
-    TEMPORARY workaround for an EMHASS 0.19.0 gap (emhass#1443, reported via
-    Companion issue #28): a battery starting below
+    TEMPORARY workaround for an EMHASS < 0.21.0 gap (emhass#1443, reported via
+    Companion issue #28, fixed upstream in EMHASS 0.21.0 / PR #1457 for
+    ``set_nocharge_from_grid``): a battery starting below
     ``battery_minimum_state_of_charge`` must get back into band before the
-    horizon ends, and EMHASS only checks whether that is reachable for a partly
-    available battery. With grid charging off and no PV (snow) the whole plan
-    goes infeasible. Sending the current SOC as the minimum gives the same plan
-    EMHASS's own waiver would: no discharge below the measured SOC, PV charging
-    still allowed. Skipped when the PV surplus forecast covers the recovery, so
-    EMHASS still steers the battery back into band then. The measured
-    ``soc_init`` and the configured minimum are untouched; only this request
-    changes. Remove once the upstream fix ships.
+    horizon ends, and older EMHASS only checks whether that is reachable for a
+    partly available battery. With grid charging off and no PV (snow) the whole
+    plan goes infeasible. Sending the current SOC as the minimum gives the same
+    plan EMHASS's own waiver would: no discharge below the measured SOC, PV
+    charging still allowed. Skipped when the PV surplus forecast covers the
+    recovery, so EMHASS still steers the battery back into band then. The
+    measured ``soc_init`` and the configured minimum are untouched; only this
+    request changes. On EMHASS 0.21.0+ (``native_nocharge_waiver=True``), the
+    ``set_nocharge_from_grid`` case is left to EMHASS, while a hybrid inverter
+    with zero AC input and ``set_nocharge_from_grid`` off still uses this
+    workaround because EMHASS's native waiver only checks
+    ``set_nocharge_from_grid``.
     """
     if not payload.get("set_use_battery"):
         return None
@@ -1339,12 +1348,15 @@ def _hold_minimum_soc_without_charge_source(
     soc_min = payload.get("battery_minimum_state_of_charge")
     if soc_init is None or soc_min is None or soc_init >= soc_min:
         return None
-    grid_charging_blocked = bool(payload.get("set_nocharge_from_grid")) or (
+    no_charge_from_grid = bool(payload.get("set_nocharge_from_grid"))
+    if native_nocharge_waiver and no_charge_from_grid:
+        return None
+    hybrid_no_ac_input = (
         bool(payload.get("inverter_is_hybrid"))
         and not isinstance(payload.get("inverter_ac_input_max"), list)
         and (payload.get("inverter_ac_input_max") or 0) <= 0
     )
-    if not grid_charging_blocked:
+    if not (no_charge_from_grid or hybrid_no_ac_input):
         return None
     capacity = payload.get("battery_nominal_energy_capacity") or 0.0
     efficiency = max(payload.get("battery_charge_efficiency") or 1.0, 0.1)
@@ -1825,7 +1837,10 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
 
     if fleet is not None:
         payload.update(_fleet_soc_settings(inputs, fleet[0]))
-        warnings.extend(_hold_minimum_soc_per_battery(payload, fleet[0], inverter_pv, inputs, step))
+        if not _below_min_soc_waiver_supported(inputs.backend_version):
+            warnings.extend(
+                _hold_minimum_soc_per_battery(payload, fleet[0], inverter_pv, inputs, step)
+            )
     elif inputs.soc_init is not None:
         # A fraction in [0, 1]; the percentage form belongs only to display.
         payload["soc_init"] = round(inputs.soc_init, 4)
@@ -1842,7 +1857,9 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         else:
             payload["soc_final"] = payload["soc_init"]
         if message := _hold_minimum_soc_without_charge_source(
-            payload, _pv_surplus_wh(inputs, step)
+            payload,
+            _pv_surplus_wh(inputs, step),
+            native_nocharge_waiver=_below_min_soc_waiver_supported(inputs.backend_version),
         ):
             warnings.append(message)
 
@@ -2161,6 +2178,12 @@ def _soc_floor_supported(version: str | None) -> bool:
     if not version:
         return False
     return version_at_least(version, MIN_EMHASS_VERSION_SOC_FLOOR)
+
+
+def _below_min_soc_waiver_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    return version_at_least(version, MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER)
 
 
 def _with_outdoor_forecast(
