@@ -22,8 +22,8 @@ EMHASS Companion → Add deferrable load**.
 ![The Add a deferrable load dialog](../assets/deferrable-add-load.png)
 
 - **Name**
-- **Runs** — decides which questions come next, and which settings the load
-  ends up with:
+- **Runs** — the starting mode for the load (decides which questions come
+  next and which settings are active):
     - **Every day** — it needs a set number of hours every day, and the
       optimiser picks when.
     - **On demand** — it only runs when something arms it, for a set number
@@ -34,6 +34,10 @@ EMHASS Companion → Add deferrable load**.
       the plan. This mode is a Companion feature; EMHASS has none of its
       own, so there's nothing to set up for it on the EMHASS side. See
       **[Surplus loads](surplus_loads.md)** for the extra sensors this adds.
+
+You aren't locked into this choice — you can switch **10. Recurrence** between
+*Every day*, *On demand* and *On spare solar* at any time on the load's device
+page or from an automation (see the [EV charging example](surplus_loads.md#example-ev-charging-on-spare-solar-or-on-demand)).
 
 ## Load settings
 

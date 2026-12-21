@@ -89,3 +89,111 @@ Once any load is set to *On spare solar*, these sensors appear:
 - **Spare solar threshold** (number) — what counts as "spare" for these
   reporting sensors. This is display-only — it doesn't change what any load
   actually gets; each load uses its own headroom setting for that.
+
+## Example: EV charging on spare solar or on demand
+
+If you want to charge an electric car on spare solar when the sun is out, and
+fall back to cheap grid charging when there isn't enough sun, you only need
+**one** deferrable load for the car. A single automation can switch that load's
+**10. Recurrence** between *On spare solar* (`surplus`) and *On demand*
+(`on_demand`).
+
+The example below uses only standard triggers, conditions and actions, so it
+opens cleanly in Home Assistant's visual automation editor:
+
+1. Go to **Settings → Automations & scenes → Create automation → Create new
+   automation**.
+2. Open the **⋮** menu (top right) and choose **Edit in YAML**, paste the
+   automation below, then switch back to **Edit in visual editor**.
+3. Replace `binary_sensor.car_plugged_in`, `sensor.car_battery_level`, and the
+   `ev_charger` entities with your own, and adjust the thresholds (60% battery,
+   10 kWh spare solar, 3 h runtime, 12 h deadline).
+
+```yaml
+alias: "EV: spare solar or on demand"
+description: >-
+  Charge on spare solar when plugged in. If the battery is below 60% and less
+  than 10 kWh of spare solar is ahead, switch to on demand so EMHASS schedules
+  the cheapest hours instead.
+mode: single
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.car_plugged_in
+    to: "on"
+    id: plugged_in
+  - trigger: state
+    entity_id: binary_sensor.car_plugged_in
+    to: "off"
+    id: unplugged
+  - trigger: time
+    at: "18:00:00"
+    id: evening_check
+conditions: []
+actions:
+  - choose:
+      - alias: Car unplugged — stop charging request
+        conditions:
+          - condition: trigger
+            id: unplugged
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.ev_charger_requested
+      - alias: Low battery and not enough spare solar — charge on demand
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.car_plugged_in
+            state: "on"
+          - condition: numeric_state
+            entity_id: sensor.car_battery_level
+            below: 60
+          - condition: numeric_state
+            entity_id: sensor.emhass_companion_spare_solar_energy
+            below: 10
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: select.ev_charger_10_recurrence
+            data:
+              option: on_demand
+          - action: number.set_value
+            target:
+              entity_id: number.ev_charger_02_hours_needed_per_day
+            data:
+              value: 3
+          - action: number.set_value
+            target:
+              entity_id: number.ev_charger_07_run_within
+            data:
+              value: 12
+          - action: switch.turn_on
+            target:
+              entity_id: switch.ev_charger_requested
+      - alias: Otherwise — charge on spare solar
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.car_plugged_in
+            state: "on"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: select.ev_charger_10_recurrence
+            data:
+              option: surplus
+          - action: switch.turn_on
+            target:
+              entity_id: switch.ev_charger_requested
+```
+
+A few details worth knowing:
+
+- **Set recurrence before turning Requested on.** Changing **10. Recurrence**
+  cancels any active request and makes **02. Hours needed per day** and
+  **07. Run within** available for *On demand*.
+- **One solve per switch.** Because settings changes wait three seconds before
+  requesting a new plan, updating recurrence, hours, deadline and *Requested*
+  in one sequence triggers a single optimisation run.
+- **Safe to re-run at 18:00.** If the car is already armed in the right mode,
+  selecting the same recurrence and turning *Requested* on again is a no-op —
+  it won't reset an active run's progress or deadline.
+
