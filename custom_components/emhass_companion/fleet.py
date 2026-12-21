@@ -325,7 +325,7 @@ class Battery:
         capacity_wh: float = 0.0,
         charge_power_max_w: float = 0.0,
         discharge_power_max_w: float = 0.0,
-        self_discharge_power_w: float | None = None,
+        self_discharge_power_w: float = DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
         soc_entity: str | None = None,
         defaults_from: Battery | None = None,
         power_entity: str | None = None,
@@ -354,15 +354,7 @@ class Battery:
             capacity_wh=capacity_wh,
             charge_power_max_w=charge_power_max_w,
             discharge_power_max_w=discharge_power_max_w,
-            self_discharge_power_w=(
-                self_discharge_power_w
-                if self_discharge_power_w is not None
-                else (
-                    base.self_discharge_power_w
-                    if base is not None
-                    else DEFAULT_BATTERY_SELF_DISCHARGE_POWER
-                )
-            ),
+            self_discharge_power_w=self_discharge_power_w,
             soc_entity=soc_entity or None,
             power_entity=power_entity or None,
             power_invert=power_invert,
@@ -484,12 +476,7 @@ class Battery:
         reward = None if reward_raw is None else parse_soc_final_reward_factor(reward_raw)
         derating_raw = raw.get(CONF_CHARGE_POWER_DERATING)
         derating = None if derating_raw is None else parse_charge_power_derating(derating_raw)
-        self_discharge_raw = raw.get(CONF_BATTERY_SELF_DISCHARGE_POWER)
-        self_discharge = (
-            None
-            if self_discharge_raw is None
-            else parse_self_discharge_power(self_discharge_raw)
-        )
+        self_discharge = parse_self_discharge_power(raw.get(CONF_BATTERY_SELF_DISCHARGE_POWER))
 
         return cls.with_defaults(
             id=id,

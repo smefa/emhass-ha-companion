@@ -1646,6 +1646,168 @@ def test_a_minimum_power_above_nominal_is_clamped():
 
 
 @pytest.mark.usefixtures("stockholm_timezone")
+def test_overhead_power_and_power_change_cost_sent_on_0_21_0():
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=11000,
+            minimum_power_w=1380,
+            overhead_power_w=250,
+            operating_hours=3,
+            semi_continuous=False,
+            power_change_cost=0.05,
+        ),
+        DeferrableLoad(
+            subentry_id="washer",
+            name="Washer",
+            nominal_power_w=2000,
+            minimum_power_w=500,
+            overhead_power_w=100,
+            operating_hours=2,
+            semi_continuous=True,
+            power_change_cost=0.2,
+        ),
+        DeferrableLoad(
+            subentry_id="parked",
+            name="Parked",
+            nominal_power_w=7000,
+            minimum_power_w=1400,
+            overhead_power_w=200,
+            operating_hours=2,
+            semi_continuous=False,
+            power_change_cost=0.1,
+            wants_to_run=False,
+        ),
+    ]
+    result = build_payload(_inputs(loads=loads, backend_version="0.21.0"))
+
+    assert result.payload["overhead_power_of_deferrable_loads"] == [250.0, 0.0, 0.0]
+    assert result.payload["deferrable_power_change_cost"] == [0.05, 0.0, 0.0]
+    assert not any("overhead" in w.lower() or "power change" in w.lower() for w in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+@pytest.mark.parametrize("version", [None, "0.20.0"])
+def test_overhead_power_and_power_change_cost_omitted_below_0_21_0(version):
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=11000,
+            minimum_power_w=1380,
+            overhead_power_w=250,
+            operating_hours=3,
+            semi_continuous=False,
+            power_change_cost=0.05,
+        )
+    ]
+    result = build_payload(_inputs(loads=loads, backend_version=version))
+
+    assert "overhead_power_of_deferrable_loads" not in result.payload
+    assert "deferrable_power_change_cost" not in result.payload
+    assert any("Overhead power" in warning and "0.21.0" in warning for warning in result.warnings)
+    assert any("Power change cost" in warning and "0.21.0" in warning for warning in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_overhead_power_not_below_minimum_power_is_ignored_with_warning():
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=11000,
+            minimum_power_w=250,
+            overhead_power_w=250,
+            operating_hours=2,
+            semi_continuous=False,
+        )
+    ]
+    result = build_payload(_inputs(loads=loads, backend_version="0.21.0"))
+
+    assert result.payload["overhead_power_of_deferrable_loads"] == [0.0]
+    assert any("overhead power" in warning for warning in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_availability_fit_check_accounts_for_overhead_on_capped_steps():
+    """With 4 kW nominal, 1 kW overhead, and two 30-min slots capped at 2 kW,
+    gross availability sums to 1.0 step, but net energy delivery is only 2/3 of
+    a step. Companion must park the load on 0.21.0+ rather than sending an
+    infeasible MPC problem to EMHASS."""
+    from custom_components.emhass_companion.load_availability import WeeklyAvailability
+
+    # _inputs() starts at 2026-07-28 10:00 UTC = 12:00 Stockholm (Tuesday).
+    # Allow only 12:00-13:00 (two 30-min slots) capped at 2000 W.
+    schedule = WeeklyAvailability.parse(
+        {"tuesday": [{"from": "12:00", "to": "13:00", "data": {"max_power_w": 2000.0}}]},
+        nominal=4000.0,
+    )
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=4000,
+            minimum_power_w=1500,
+            overhead_power_w=1000,
+            operating_hours=0.5,  # 1 step
+            semi_continuous=False,
+        )
+    ]
+    base_inputs = _inputs(
+        loads=loads,
+        backend_version="0.21.0",
+        load_availability={"car": schedule},
+        load_power_controls={"car"},
+    )
+    result = build_payload(base_inputs)
+
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [0]
+    assert result.payload["def_availability"][0][:2] == [0.5, 0.5]
+    assert any("cannot fit" in warning for warning in result.warnings)
+
+    # Below 0.21.0, overhead is not sent so gross 0.5 + 0.5 = 1.0 step still fits.
+    legacy = build_payload(
+        _inputs(
+            loads=loads,
+            backend_version="0.20.0",
+            load_availability={"car": schedule},
+            load_power_controls={"car"},
+        )
+    )
+    assert legacy.payload["operating_timesteps_of_each_deferrable_load"] == [1]
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_repeat_window_row_surfaces_invalid_overhead_warning_when_today_is_parked():
+    """When today's window has already closed (parking row 0 before overhead
+    validation), tomorrow's emitted repeat row must still warn about invalid
+    overhead."""
+    # _inputs() starts at 12:00 Stockholm; 11:00-12:30 leaves only 30 min today
+    # (< 1 h needed, so row 0 parks before overhead validation), while tomorrow's
+    # full 90-min window emits a second row.
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=11000,
+            minimum_power_w=250,
+            overhead_power_w=250,
+            operating_hours=1,
+            earliest_start=time(11, 0),
+            latest_end=time(12, 30),
+            semi_continuous=False,
+            repeats_daily=True,
+        )
+    ]
+    result = build_payload(_inputs(loads=loads, backend_version="0.21.0", horizon_steps=72))
+
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [0, 2]
+    assert result.payload["overhead_power_of_deferrable_loads"] == [0.0, 0.0]
+    assert sum("overhead power" in warning for warning in result.warnings) == 1
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
 def test_max_startups_is_sent_per_load():
     loads = [
         DeferrableLoad(

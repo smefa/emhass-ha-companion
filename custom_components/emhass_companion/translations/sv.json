@@ -1548,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Lägsta effekt när den kör"
       },
+      "overhead_power": {
+        "name": "23. Egenförbrukning när den kör"
+      },
       "startup_penalty": {
         "name": "09. Kostnad för att starta"
+      },
+      "power_change_cost": {
+        "name": "24. Kostnad för effektändring"
       },
       "max_startups": {
         "name": "08. Högsta antal starter per plan"
@@ -1962,8 +1968,10 @@
               "description": "Minimieffekt, gränser för start och stopp samt överskottsinställningar. Standardvärdena passar de flesta laster.",
               "data": {
                 "minimum_power_w": "Lägsta effekt när den kör",
+                "overhead_power_w": "Egenförbrukning när den kör",
                 "semi_continuous": "Kör bara på full effekt",
                 "startup_penalty": "Kostnad för att starta",
+                "power_change_cost": "Kostnad för effektändring",
                 "single_constant": "Måste köra i ett sammanhängande block",
                 "max_startups": "Högsta antal starter per plan",
                 "minimum_on_time_minutes": "Minsta tid på",
@@ -1975,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Används bara när \"Kör bara på full effekt\" är av.",
+                "overhead_power_w": "Fast effekt som dras när lasten är på men inte räknas mot dess energimål (t.ex. billaddarens elektronik). Kräver EMHASS 0.21.0 eller nyare, \"Kör bara på full effekt\" av och lägsta effekt över detta värde.",
                 "semi_continuous": "På för en diskmaskin eller pump, som antingen är på eller av. Av för något vars effekt kan varieras, som en billaddare.",
                 "startup_penalty": "Motverkar att den slås på och av upprepade gånger. Lämna på noll om det inte är ett problem. På solöverskott är detta rätt sätt att hindra korta cykler -- det prissätter en omstart i stället för att förbjuda ett avbrott, så lasten kör i ett block en klar dag men kan delas över två toppar en molnig.",
+                "power_change_cost": "Avgift per kW effektändring mellan på varandra följande tidssteg för variabla laster, för att jämna ut snabba effektsvängningar. Kräver EMHASS 0.21.0 eller nyare och \"Kör bara på full effekt\" av. Lämna på noll om det inte behövs.",
                 "single_constant": "På om det vore ett problem att avbryta den, som ett tvättprogram.",
                 "minimum_on_time_minutes": "När lasten slås på måste den vara på minst så här länge. Skyddar kompressordrivna laster (värmepumpar, frysar) mot korta cykler. Noll betyder ingen minimigräns.",
                 "minimum_off_time_minutes": "När lasten stängs av måste den vara av minst så här länge. Noll betyder ingen minimigräns.",

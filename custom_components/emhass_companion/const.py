@@ -319,12 +319,23 @@ CONF_NOMINAL_POWER: Final = "nominal_power_w"
 # semi-continuous: semi-cont pins the power to `nominal * binary`, leaving
 # nothing for a floor to constrain.
 CONF_MINIMUM_POWER: Final = "minimum_power_w"
+# Fixed on-state overhead power (W) drawn while a modulating load is active
+# that does not count toward its energy target (EMHASS 0.21.0+
+# `overhead_power_of_deferrable_loads`, e.g. EV charger electronics). Must be
+# strictly below `minimum_power_w` and `nominal_power_w`.
+CONF_OVERHEAD_POWER: Final = "overhead_power_w"
 CONF_OPERATING_HOURS: Final = "operating_hours"
 CONF_EARLIEST_START: Final = "earliest_start"
 CONF_LATEST_END: Final = "latest_end"
 CONF_SEMI_CONTINUOUS: Final = "semi_continuous"
 CONF_SINGLE_CONSTANT: Final = "single_constant"
 CONF_STARTUP_PENALTY: Final = "startup_penalty"
+# Soft penalty per kW of power change between consecutive timesteps for a
+# modulating deferrable load (EMHASS 0.21.0+ `deferrable_power_change_cost`).
+# 0 means no penalty.
+CONF_POWER_CHANGE_COST: Final = "power_change_cost"
+MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD: Final = "0.21.0"
+MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST: Final = "0.21.0"
 # Hard cap on how many times a load may be switched on across the horizon,
 # sent as EMHASS's `set_deferrable_max_startups`. 0 means no cap; unlike the
 # startup penalty this is a constraint, not a cost, so a too-low value makes

@@ -643,6 +643,7 @@ def test_inverter_subentries_reproduce_the_issue_33_topology():
 def test_subentry_battery_inherits_tuning_and_ac_coupled_efficiency_is_lossy():
     legacy_opts = _legacy_single_site_options()
     legacy_opts["battery"]["weight_battery_discharge"] = 0.07
+    legacy_opts["battery"]["self_discharge_power_w"] = 40.0
     topology = build_topology(
         legacy_opts,
         inverter_subentries=(
@@ -655,7 +656,9 @@ def test_subentry_battery_inherits_tuning_and_ac_coupled_efficiency_is_lossy():
         ),
     )
 
-    second = topology.batteries[1]
+    first, second = topology.batteries[0], topology.batteries[1]
+    assert first.self_discharge_power_w == 40.0
+    assert second.self_discharge_power_w == 0.0
     assert second.weight_battery_discharge == 0.07
     assert second.soc_entity == "sensor.growatt2_soc"
     ac_coupled, hybrid = topology.inverters[1:]

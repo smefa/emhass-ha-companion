@@ -1548,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Laagste vermogen tijdens bedrijf"
       },
+      "overhead_power": {
+        "name": "23. Vast eigen verbruik tijdens bedrijf"
+      },
       "startup_penalty": {
         "name": "09. Kosten van starten"
+      },
+      "power_change_cost": {
+        "name": "24. Kosten van vermogenswijziging"
       },
       "max_startups": {
         "name": "08. Maximaal aantal starts per planning"
@@ -1962,8 +1968,10 @@
               "description": "Minimaal vermogen, start- en stoplimieten en afstemming van het overschot. De standaardwaarden passen bij de meeste verbruikers.",
               "data": {
                 "minimum_power_w": "Laagste vermogen tijdens bedrijf",
+                "overhead_power_w": "Vast eigen verbruik tijdens bedrijf",
                 "semi_continuous": "Draait alleen op vol vermogen",
                 "startup_penalty": "Kosten van starten",
+                "power_change_cost": "Kosten van vermogenswijziging",
                 "single_constant": "Moet in één ononderbroken blok draaien",
                 "max_startups": "Maximaal aantal starts per planning",
                 "minimum_on_time_minutes": "Minimale inschakeltijd",
@@ -1975,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Alleen gebruikt als \"Draait alleen op vol vermogen\" uit staat.",
+                "overhead_power_w": "Vast vermogen tijdens bedrijf dat niet meetelt voor het energiedoel van de verbruiker (bijv. elektronica van een autolader). Vereist EMHASS 0.21.0 of nieuwer, \"Draait alleen op vol vermogen\" uit en een laagste vermogen boven deze waarde.",
                 "semi_continuous": "Aan voor een vaatwasser of pomp, die alleen aan of uit zijn. Uit voor iets waarvan het vermogen kan variëren, zoals een autolader.",
                 "startup_penalty": "Ontmoedigt herhaaldelijk aan- en uitschakelen. Laat op nul staan tenzij dat een probleem is. Bij overtollige zonne-energie is dit de juiste manier om korte cycli te voorkomen -- het geeft een herstart een prijs in plaats van een pauze te verbieden, zodat de verbruiker op een heldere dag nog in één blok draait maar op een bewolkte dag over twee pieken kan worden verdeeld.",
+                "power_change_cost": "Boete per kW vermogenswijziging tussen opeenvolgende tijdstappen voor variabele verbruikers, om snelle schommelingen te dempen. Vereist EMHASS 0.21.0 of nieuwer en \"Draait alleen op vol vermogen\" uit. Laat op nul staan tenzij nodig.",
                 "single_constant": "Aan als onderbreken een probleem zou zijn, zoals bij een wasprogramma.",
                 "minimum_on_time_minutes": "Eenmaal ingeschakeld moet de verbruiker minstens zo lang aan blijven. Beschermt compressorgedreven verbruikers (warmtepompen, vriezers) tegen korte cycli. Nul betekent geen minimum.",
                 "minimum_off_time_minutes": "Eenmaal uitgeschakeld moet de verbruiker minstens zo lang uit blijven. Nul betekent geen minimum.",
