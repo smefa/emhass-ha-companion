@@ -26,6 +26,9 @@ from .const import (
     DEFAULT_COST_FUN,
     MAX_EMHASS_LOAD_STEPS,
     MIN_EMHASS_VERSION,
+    MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER,
+    MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD,
+    MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
@@ -1317,21 +1320,29 @@ def _pv_surplus_wh(inputs: PayloadInputs, step: timedelta) -> float | None:
 
 
 def _hold_minimum_soc_without_charge_source(
-    payload: dict[str, Any], pv_surplus_wh: float | None
+    payload: dict[str, Any],
+    pv_surplus_wh: float | None,
+    *,
+    native_nocharge_waiver: bool = False,
 ) -> str | None:
     """Lower this run's minimum SOC to ``soc_init`` when the battery cannot recover.
 
-    TEMPORARY workaround for an EMHASS 0.19.0 gap (emhass#1443, reported via
-    Companion issue #28): a battery starting below
+    TEMPORARY workaround for an EMHASS < 0.21.0 gap (emhass#1443, reported via
+    Companion issue #28, fixed upstream in EMHASS 0.21.0 / PR #1457 for
+    ``set_nocharge_from_grid``): a battery starting below
     ``battery_minimum_state_of_charge`` must get back into band before the
-    horizon ends, and EMHASS only checks whether that is reachable for a partly
-    available battery. With grid charging off and no PV (snow) the whole plan
-    goes infeasible. Sending the current SOC as the minimum gives the same plan
-    EMHASS's own waiver would: no discharge below the measured SOC, PV charging
-    still allowed. Skipped when the PV surplus forecast covers the recovery, so
-    EMHASS still steers the battery back into band then. The measured
-    ``soc_init`` and the configured minimum are untouched; only this request
-    changes. Remove once the upstream fix ships.
+    horizon ends, and older EMHASS only checks whether that is reachable for a
+    partly available battery. With grid charging off and no PV (snow) the whole
+    plan goes infeasible. Sending the current SOC as the minimum gives the same
+    plan EMHASS's own waiver would: no discharge below the measured SOC, PV
+    charging still allowed. Skipped when the PV surplus forecast covers the
+    recovery, so EMHASS still steers the battery back into band then. The
+    measured ``soc_init`` and the configured minimum are untouched; only this
+    request changes. On EMHASS 0.21.0+ (``native_nocharge_waiver=True``), the
+    ``set_nocharge_from_grid`` case is left to EMHASS, while a hybrid inverter
+    with zero AC input and ``set_nocharge_from_grid`` off still uses this
+    workaround because EMHASS's native waiver only checks
+    ``set_nocharge_from_grid``.
     """
     if not payload.get("set_use_battery"):
         return None
@@ -1339,12 +1350,15 @@ def _hold_minimum_soc_without_charge_source(
     soc_min = payload.get("battery_minimum_state_of_charge")
     if soc_init is None or soc_min is None or soc_init >= soc_min:
         return None
-    grid_charging_blocked = bool(payload.get("set_nocharge_from_grid")) or (
+    no_charge_from_grid = bool(payload.get("set_nocharge_from_grid"))
+    if native_nocharge_waiver and no_charge_from_grid:
+        return None
+    hybrid_no_ac_input = (
         bool(payload.get("inverter_is_hybrid"))
         and not isinstance(payload.get("inverter_ac_input_max"), list)
         and (payload.get("inverter_ac_input_max") or 0) <= 0
     )
-    if not grid_charging_blocked:
+    if not (no_charge_from_grid or hybrid_no_ac_input):
         return None
     capacity = payload.get("battery_nominal_energy_capacity") or 0.0
     efficiency = max(payload.get("battery_charge_efficiency") or 1.0, 0.1)
@@ -1825,7 +1839,10 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
 
     if fleet is not None:
         payload.update(_fleet_soc_settings(inputs, fleet[0]))
-        warnings.extend(_hold_minimum_soc_per_battery(payload, fleet[0], inverter_pv, inputs, step))
+        if not _below_min_soc_waiver_supported(inputs.backend_version):
+            warnings.extend(
+                _hold_minimum_soc_per_battery(payload, fleet[0], inverter_pv, inputs, step)
+            )
     elif inputs.soc_init is not None:
         # A fraction in [0, 1]; the percentage form belongs only to display.
         payload["soc_init"] = round(inputs.soc_init, 4)
@@ -1842,7 +1859,9 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         else:
             payload["soc_final"] = payload["soc_init"]
         if message := _hold_minimum_soc_without_charge_source(
-            payload, _pv_surplus_wh(inputs, step)
+            payload,
+            _pv_surplus_wh(inputs, step),
+            native_nocharge_waiver=_below_min_soc_waiver_supported(inputs.backend_version),
         ):
             warnings.append(message)
 
@@ -2163,6 +2182,12 @@ def _soc_floor_supported(version: str | None) -> bool:
     return version_at_least(version, MIN_EMHASS_VERSION_SOC_FLOOR)
 
 
+def _below_min_soc_waiver_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    return version_at_least(version, MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER)
+
+
 def _with_outdoor_forecast(
     thermal: ThermalConfig | WaterTankConfig | HeatPumpRoomConfig,
     name: str,
@@ -2288,6 +2313,7 @@ class _LoadSettings:
 
     nominal_power_w: float | list[float]
     minimum_power_w: float
+    overhead_power_w: float
     hours: float
     timesteps: int
     start_index: int
@@ -2295,6 +2321,7 @@ class _LoadSettings:
     semi_continuous: bool
     single_constant: bool
     startup_penalty: float
+    power_change_cost: float
     max_startups: int
     on_time_steps: int
     off_time_steps: int
@@ -2329,6 +2356,7 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
     return _LoadSettings(
         nominal_power_w=load.nominal_power_w,
         minimum_power_w=0.0,
+        overhead_power_w=0.0,
         hours=0.0,
         timesteps=0,
         start_index=0,
@@ -2336,6 +2364,7 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
         semi_continuous=True,
         single_constant=False,
         startup_penalty=0.0,
+        power_change_cost=0.0,
         max_startups=0,
         on_time_steps=0,
         off_time_steps=0,
@@ -2546,9 +2575,41 @@ def _describe(
         )
         minimum_power_w = load.nominal_power_w
 
+    modulating_electric = (
+        not load.semi_continuous
+        and not load.single_constant
+        and not load.power_sequence
+        and load.thermal is None
+    )
+    raw_overhead = (
+        float(load.overhead_power_w)
+        if math.isfinite(load.overhead_power_w) and load.overhead_power_w > 0
+        else 0.0
+    )
+    if raw_overhead > 0.0 and modulating_electric:
+        if raw_overhead >= load.nominal_power_w or minimum_power_w <= raw_overhead:
+            warnings.append(
+                f"{load.name}: overhead power {raw_overhead:g} W must be below minimum power "
+                f"({minimum_power_w:g} W) and nominal power ({load.nominal_power_w:g} W); "
+                "ignoring overhead."
+            )
+            overhead_power_w = 0.0
+        else:
+            overhead_power_w = raw_overhead
+    else:
+        overhead_power_w = 0.0
+
+    raw_change_cost = (
+        float(load.power_change_cost)
+        if math.isfinite(load.power_change_cost) and load.power_change_cost > 0
+        else 0.0
+    )
+    power_change_cost = raw_change_cost if modulating_electric else 0.0
+
     return _LoadSettings(
         nominal_power_w=load.nominal_power_w,
         minimum_power_w=minimum_power_w,
+        overhead_power_w=overhead_power_w,
         hours=quantised,
         timesteps=steps,
         start_index=window.start_index,
@@ -2556,6 +2617,7 @@ def _describe(
         semi_continuous=load.semi_continuous,
         single_constant=load.single_constant,
         startup_penalty=load.startup_penalty,
+        power_change_cost=power_change_cost,
         max_startups=load.max_startups,
         on_time_steps=operating_timesteps(
             load.minimum_on_time_minutes / 60, inputs.time_step_minutes
@@ -2606,9 +2668,20 @@ def _deferrable_settings(
     ]
     # Rows for later windows of daily loads go after every real load, so no real
     # load's P_deferrable{k} ever moves. Ordered by occurrence, then by load.
-    extras = _extra_window_rows(loads, inputs, step)
+    extras = _extra_window_rows(loads, inputs, step, warnings)
     extra_rows = [ExtraRow(parent, name) for _n, parent, name, _row in extras]
     described = [*real, *(row for _n, _parent, _name, row in extras)]
+
+    overhead_supported = bool(
+        inputs.backend_version
+        and version_at_least(inputs.backend_version, MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD)
+    )
+    power_change_cost_supported = bool(
+        inputs.backend_version
+        and version_at_least(
+            inputs.backend_version, MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST
+        )
+    )
 
     masks = None
     if inputs.load_availability:
@@ -2657,7 +2730,24 @@ def _deferrable_settings(
                     longest = max(longest, current)
                 fits = longest >= remaining
             else:
-                fits = sum(available) + 1e-9 >= remaining
+                if (
+                    overhead_supported
+                    and row.overhead_power_w > 0
+                    and nominal > row.overhead_power_w
+                ):
+                    effective = [
+                        max(
+                            0.0,
+                            (fraction * nominal - row.overhead_power_w)
+                            / (nominal - row.overhead_power_w),
+                        )
+                        if fraction > 0
+                        else 0.0
+                        for fraction in available
+                    ]
+                    fits = sum(effective) + 1e-9 >= remaining
+                else:
+                    fits = sum(available) + 1e-9 >= remaining
             if not fits and row.timesteps:
                 described[row_index] = _park(load)
                 warnings.append(
@@ -2703,6 +2793,22 @@ def _deferrable_settings(
         # key's absence would, but immune to whatever is on disk.
         "deferrable_load_max_cost": [0.0 for _ in described],
     }
+
+    if overhead_supported:
+        settings["overhead_power_of_deferrable_loads"] = [row.overhead_power_w for row in described]
+    elif any(row.overhead_power_w > 0 for row in described):
+        warnings.append(
+            f"Overhead power while running requires EMHASS "
+            f"{MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD} or newer; ignored."
+        )
+
+    if power_change_cost_supported:
+        settings["deferrable_power_change_cost"] = [row.power_change_cost for row in described]
+    elif any(row.power_change_cost > 0 for row in described):
+        warnings.append(
+            f"Power change cost requires EMHASS "
+            f"{MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST} or newer; ignored."
+        )
 
     if masks is not None:
         settings["def_availability"] = masks
@@ -2863,6 +2969,7 @@ def _extra_window_rows(
     loads: list[DeferrableLoad],
     inputs: PayloadInputs,
     step: timedelta,
+    warnings: list[str] | None = None,
 ) -> list[tuple[int, int, str, _LoadSettings]]:
     """Rows for the later windows (or days) of daily loads, as ``(n, parent, name, row)``.
 
@@ -2887,6 +2994,7 @@ def _extra_window_rows(
         # day's own indices. Today's window parks the load when it has closed
         # or has too little room left for a sequence block, which says nothing
         # about tomorrow's. Zero hours from this is a load with nothing to run.
+        repeat_warnings: list[str] = []
         full = _describe(
             replace(
                 load,
@@ -2904,10 +3012,11 @@ def _extra_window_rows(
             ),
             inputs,
             step,
-            [],
+            repeat_warnings,
         )
         if full.hours <= 0:
             continue
+        emitted = False
         for n, (start_index, end_index) in enumerate(occurrences[1:], start=2):
             if (
                 load.power_sequence
@@ -2917,6 +3026,7 @@ def _extra_window_rows(
                 # makes the whole problem infeasible; today's row parks for the
                 # same reason.
                 continue
+            emitted = True
             extras.append(
                 (
                     n,
@@ -2942,6 +3052,10 @@ def _extra_window_rows(
                     ),
                 )
             )
+        if emitted and warnings is not None:
+            for message in repeat_warnings:
+                if "overhead power" in message and message not in warnings:
+                    warnings.append(message)
     extras.sort(key=lambda item: (item[0], item[1]))
     return extras
 

@@ -131,6 +131,9 @@ CONF_USE_BATTERY: Final = "use_battery"
 CONF_CAPACITY_WH: Final = "capacity_wh"
 CONF_CHARGE_POWER_MAX: Final = "charge_power_max_w"
 CONF_DISCHARGE_POWER_MAX: Final = "discharge_power_max_w"
+# Constant battery-side DC standby drain in W, sent as EMHASS's
+# `battery_self_discharge_power` (v0.21.0+, PR #1467). Zero disables it.
+CONF_BATTERY_SELF_DISCHARGE_POWER: Final = "self_discharge_power_w"
 # Optional SOC-dependent charge-power ceiling, sent as EMHASS's
 # `battery_charge_power_derating` (v0.18.3+, PR #1107). Stored as
 # [[soc_threshold, fraction_of_max], ...] with both values in 0-1; empty
@@ -316,12 +319,23 @@ CONF_NOMINAL_POWER: Final = "nominal_power_w"
 # semi-continuous: semi-cont pins the power to `nominal * binary`, leaving
 # nothing for a floor to constrain.
 CONF_MINIMUM_POWER: Final = "minimum_power_w"
+# Fixed on-state overhead power (W) drawn while a modulating load is active
+# that does not count toward its energy target (EMHASS 0.21.0+
+# `overhead_power_of_deferrable_loads`, e.g. EV charger electronics). Must be
+# strictly below `minimum_power_w` and `nominal_power_w`.
+CONF_OVERHEAD_POWER: Final = "overhead_power_w"
 CONF_OPERATING_HOURS: Final = "operating_hours"
 CONF_EARLIEST_START: Final = "earliest_start"
 CONF_LATEST_END: Final = "latest_end"
 CONF_SEMI_CONTINUOUS: Final = "semi_continuous"
 CONF_SINGLE_CONSTANT: Final = "single_constant"
 CONF_STARTUP_PENALTY: Final = "startup_penalty"
+# Soft penalty per kW of power change between consecutive timesteps for a
+# modulating deferrable load (EMHASS 0.21.0+ `deferrable_power_change_cost`).
+# 0 means no penalty.
+CONF_POWER_CHANGE_COST: Final = "power_change_cost"
+MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD: Final = "0.21.0"
+MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST: Final = "0.21.0"
 # Hard cap on how many times a load may be switched on across the horizon,
 # sent as EMHASS's `set_deferrable_max_startups`. 0 means no cap; unlike the
 # startup penalty this is a constraint, not a cost, so a too-low value makes
@@ -487,6 +501,7 @@ DEFAULT_BATTERY_SOC_DEFICIT_COST: Final = 0.05
 DEFAULT_BATTERY_SOC_SURPLUS_THRESHOLD: Final = 0.90
 DEFAULT_BATTERY_SOC_SURPLUS_COST: Final = 0.0
 DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR: Final = 0.0
+DEFAULT_BATTERY_SELF_DISCHARGE_POWER: Final = 0.0
 DEFAULT_BATTERY_STRESS_COST: Final = 0.0
 # 10 piecewise-linear pieces per quadratic curve. More tracks the curve closer
 # at the cost of two extra solver constraints each; EMHASS's own default.
@@ -1029,6 +1044,16 @@ MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE: Final = "0.19.0"
 # shipped in (PR #1397). Below this a configured battery reserve is stored
 # but omitted from MPC payloads with a warning.
 MIN_EMHASS_VERSION_SOC_FLOOR: Final = "0.19.0"
+
+# The EMHASS release that natively waives below-minimum SOC recovery when
+# grid charging is blocked and PV cannot cover the gap (EMHASS #1443 / PR
+# #1457). Below this, Companion's temporary payload workaround lowers
+# ``battery_minimum_state_of_charge`` to ``soc_init`` for the run.
+MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER: Final = "0.21.0"
+
+# The EMHASS release ``battery_self_discharge_power`` shipped in (PR #1467).
+# Below this the value is stored but omitted from payloads and static exports.
+MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE: Final = "0.21.0"
 
 # The EMHASS release that accepts ``number_of_inverters`` above 1 with the
 # per-inverter index lists and the nested ``pv_power_forecast`` (EMHASS #1150).

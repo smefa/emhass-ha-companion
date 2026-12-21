@@ -89,6 +89,7 @@ def test_unknown_and_minimum_versions_do_not_receive_newer_settings(version):
     for name in (
         "number_of_batteries",
         "battery_charge_power_derating",
+        "battery_self_discharge_power",
         "battery_soc_final_reward_factor",
         "inverter_power_curve_dc_ac",
         "shared_thermal_tanks",
@@ -109,6 +110,7 @@ def test_unknown_and_minimum_versions_do_not_receive_newer_settings(version):
         ("0.18.5", "tariff_schedule_time_zone"),
         ("0.18.6", "shared_thermal_tanks"),
         ("0.18.6", "cop_solver"),
+        ("0.21.0", "battery_self_discharge_power"),
     ],
 )
 def test_capabilities_start_at_the_verified_version(version, name):

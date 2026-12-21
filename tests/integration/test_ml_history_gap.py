@@ -38,6 +38,7 @@ from custom_components.emhass_companion.coordinator import (
     EmhassCoordinator,
     MlHistoryGap,
     ml_history_gap,
+    ml_model_unusable,
 )
 from custom_components.emhass_companion.deferrable import DeferrableRegistry
 from custom_components.emhass_companion.profiles import async_load_profiles
@@ -242,3 +243,136 @@ async def test_the_repair_clears_when_mlforecaster_is_switched_off(
         )
 
     assert _issue(hass) is None
+
+
+# --- unusable saved ML model (skforecast upgrade / unsigned / missing) ------
+
+SKFORECAST_MISMATCH = (
+    "POST /action/naive-mpc-optim returned 400: load_forecast_mlf.pkl was saved with "
+    "another version of skforecast and cannot be loaded (No module named "
+    "'skforecast.ForecasterAutoreg'). Run forecast-model-fit to fit it again"
+)
+MISSING_MODEL = (
+    "POST /action/naive-mpc-optim returned 400: The ML forecaster file was not found, "
+    "please run a model fit method before this predict method"
+)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        SKFORECAST_MISMATCH,
+        "Untrusted pickle load_forecast_mlf.pkl. Run forecast-model-fit to fit it again",
+        MISSING_MODEL,
+    ],
+)
+def test_unusable_ml_model_messages_are_recognised(message: str) -> None:
+    assert ml_model_unusable(message) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        REFUSAL,
+        "POST /action/naive-mpc-optim returned 400: bad horizon",
+        "Copy the long_train_data.pkl that ships with EMHASS into the data folder",
+    ],
+)
+def test_other_errors_are_not_unusable_ml_model(message: str) -> None:
+    assert ml_model_unusable(message) is False
+
+
+async def test_unusable_ml_model_clears_trained_state_and_retries(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass)
+    coordinator._ml_trained_settings = {"var_model": LOAD_SENSOR}
+    coordinator._ml_trained_at = dt_util.utcnow()
+    coordinator._ml_last_attempt = dt_util.utcnow()
+
+    # Phrase present only in raw body (simulating a long error truncated in summary).
+    err = EmhassApiError(
+        "POST /action/naive-mpc-optim returned 400: load_forecast_mlf.pkl was saved...",
+        status=400,
+        body=SKFORECAST_MISMATCH,
+    )
+    run = _runs(coordinator, (False, err), (False, None))
+
+    with (
+        patch.object(coordinator, "_run", run),
+        patch.object(coordinator, "_async_save_ml_state", AsyncMock()) as save_state,
+    ):
+        data = await coordinator.async_run(ACTION_MPC, notify=False)
+
+    assert data is coordinator.data
+    assert run.await_count == 2
+    assert coordinator._ml_trained_settings is None
+    assert coordinator._ml_trained_at is None
+    assert coordinator._ml_last_attempt is None
+    # Must NOT arm the no-list cooldown, otherwise the retry would skip auto-fit.
+    assert coordinator._no_list_run_failed_at is None
+    save_state.assert_awaited_once()
+    assert _issue(hass, ISSUE_RUN_FAILED) is None
+    assert _issue(hass) is None
+
+
+async def test_unusable_ml_model_is_not_retried_when_own_series_was_sent(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = await _coordinator(hass)
+    coordinator._ml_trained_settings = {"var_model": LOAD_SENSOR}
+    run = _runs(coordinator, (True, EmhassApiError(SKFORECAST_MISMATCH, status=400)))
+
+    with patch.object(coordinator, "_run", run), pytest.raises(UpdateFailed):
+        await coordinator.async_run(ACTION_MPC, notify=False)
+
+    assert run.await_count == 1
+    assert coordinator._ml_trained_settings == {"var_model": LOAD_SENSOR}
+
+
+async def test_unusable_ml_model_failing_retry_surfaces_run_failure(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = await _coordinator(hass)
+    coordinator._ml_trained_settings = {"var_model": LOAD_SENSOR}
+    run = _runs(
+        coordinator,
+        (False, EmhassApiError(SKFORECAST_MISMATCH, status=400)),
+        (False, EmhassApiError(SKFORECAST_MISMATCH, status=400)),
+    )
+
+    with (
+        patch.object(coordinator, "_run", run),
+        patch.object(coordinator, "_async_save_ml_state", AsyncMock()),
+        pytest.raises(UpdateFailed),
+    ):
+        await coordinator.async_run(ACTION_MPC, notify=False)
+
+    assert run.await_count == 2
+    assert _issue(hass, ISSUE_RUN_FAILED) is not None
+
+
+async def test_unusable_ml_model_retry_still_falls_back_on_history_gap(
+    hass: HomeAssistant,
+) -> None:
+    """After clearing a stale model and refitting, a gap in the latest window
+    still falls back to Companion's load series instead of failing the cycle."""
+    coordinator = await _coordinator(hass)
+    coordinator._ml_trained_settings = {"var_model": LOAD_SENSOR}
+    run = _runs(
+        coordinator,
+        (False, EmhassApiError(SKFORECAST_MISMATCH, status=400)),
+        (False, EmhassApiError(REFUSAL, status=400)),
+        (True, None),
+    )
+
+    with (
+        patch.object(coordinator, "_run", run),
+        patch.object(coordinator, "_async_save_ml_state", AsyncMock()) as save_state,
+    ):
+        data = await coordinator.async_run(ACTION_MPC, notify=False)
+
+    assert data is coordinator.data
+    assert run.await_count == 3
+    save_state.assert_awaited_once()
+    assert coordinator._no_list_run_failed_at is not None
+    assert _issue(hass, ISSUE_RUN_FAILED) is None
+    assert _issue(hass) is not None

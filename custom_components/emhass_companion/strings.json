@@ -269,6 +269,7 @@
               "charge_power_derating": "Charge slower as the battery fills",
               "charge_efficiency": "Battery charge efficiency",
               "discharge_efficiency": "Battery discharge efficiency",
+              "self_discharge_power_w": "Battery self-discharge power",
               "weight_battery_discharge": "Discharge cycle cost",
               "weight_battery_charge": "Charge cycle cost",
               "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -289,6 +290,7 @@
             },
             "data_description": {
               "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
+              "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
               "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
               "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
               "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
@@ -679,6 +681,7 @@
               "charge_power_derating": "Charge slower as the battery fills",
               "charge_efficiency": "Battery charge efficiency",
               "discharge_efficiency": "Battery discharge efficiency",
+              "self_discharge_power_w": "Battery self-discharge power",
               "weight_battery_discharge": "Discharge cycle cost",
               "weight_battery_charge": "Charge cycle cost",
               "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -699,6 +702,7 @@
             },
             "data_description": {
               "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
+              "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
               "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
               "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
               "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
@@ -1544,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Lowest power while running"
       },
+      "overhead_power": {
+        "name": "23. Overhead power while running"
+      },
       "startup_penalty": {
         "name": "09. Cost of starting"
+      },
+      "power_change_cost": {
+        "name": "24. Power change cost"
       },
       "max_startups": {
         "name": "08. Most starts per plan"
@@ -1958,8 +1968,10 @@
               "description": "Minimum power, start and stop limits, and surplus tuning. The defaults suit most loads.",
               "data": {
                 "minimum_power_w": "Lowest power while running",
+                "overhead_power_w": "Overhead power while running",
                 "semi_continuous": "Runs at full power only",
                 "startup_penalty": "Cost of starting",
+                "power_change_cost": "Power change cost",
                 "single_constant": "Must run in one unbroken block",
                 "max_startups": "Most starts per plan",
                 "minimum_on_time_minutes": "Minimum time on",
@@ -1971,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Only used when \"Runs at full power only\" is off.",
+                "overhead_power_w": "Fixed power drawn while on that does not count toward the load's energy target (e.g. EV charger electronics). Requires EMHASS 0.21.0 or newer, \"Runs at full power only\" off, and a lowest power above this value.",
                 "semi_continuous": "On for a dishwasher or pump, which are either on or off. Off for something whose power can be varied, such as a car charger.",
                 "startup_penalty": "Discourages switching on and off repeatedly. Leave at zero unless that is a problem. On spare solar this is the right way to keep a load from short-cycling -- it prices a restart rather than forbidding a break, so the load still runs in one block on a clear day but may split across two peaks on a cloudy one.",
+                "power_change_cost": "Penalty per kW of power change between consecutive timesteps for variable-power loads, smoothing out rapid power swings. Requires EMHASS 0.21.0 or newer and \"Runs at full power only\" off. Leave at zero unless needed.",
                 "single_constant": "On if interrupting it would be a problem, such as a wash cycle.",
                 "minimum_on_time_minutes": "Once switched on, the load must stay on at least this long. Protects compressor-driven loads (heat pumps, freezers) from short-cycling. Zero means no minimum.",
                 "minimum_off_time_minutes": "Once switched off, the load must stay off at least this long. Zero means no minimum.",
@@ -2351,6 +2365,29 @@
             "use_primary_pv": "On for a solar-only inverter that carries the solar array you already configured, instead of the first inverter."
           }
         },
+        "reconfigure": {
+          "title": "Edit inverter",
+          "menu_options": {
+            "details": "Name and equipment",
+            "battery": "Battery",
+            "solar": "Solar forecast",
+            "limits": "Inverter limits",
+            "control": "Inverter profile"
+          }
+        },
+        "details": {
+          "title": "Name and equipment",
+          "data": {
+            "name": "Name",
+            "has_battery": "There is a battery on this inverter",
+            "has_solar": "There is solar on this inverter",
+            "use_primary_pv": "Move the existing solar array to this inverter"
+          },
+          "data_description": {
+            "has_solar": "Add a new solar array that feeds this inverter. You pick its forecast source next.",
+            "use_primary_pv": "On for a solar-only inverter that carries the solar array you already configured, instead of the first inverter."
+          }
+        },
         "battery": {
           "title": "Battery on this inverter",
           "description": "Enter this battery's capacity, power and sensors. The tuning options below start from the first battery's values. Settings EMHASS applies to every battery at once (grid charging, export rules, dynamic limits) stay on the main Battery form.",
@@ -2376,6 +2413,7 @@
                 "soc_target": "Target charge level",
                 "charge_efficiency": "Battery charge efficiency",
                 "discharge_efficiency": "Battery discharge efficiency",
+                "self_discharge_power_w": "Battery self-discharge power",
                 "weight_battery_discharge": "Discharge cycle cost",
                 "weight_battery_charge": "Charge cycle cost",
                 "battery_soc_surplus_threshold": "High charge comfort level",
@@ -2387,6 +2425,7 @@
               },
               "data_description": {
                 "soc_target": "Where the optimiser aims to leave the battery at the end of the horizon. With End SOC set to \"Optimized\" this is instead the reserve floor the computed target never plans below; with \"Fixed % slider\" this is the exact level it aims for.",
+                "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
                 "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
                 "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
                 "battery_soc_surplus_threshold": "The level above which the battery is charged a holding cost, if one is set below. Sitting at full charge ages a lithium battery faster, so this discourages parking there for hours.",
@@ -2533,6 +2572,7 @@
                 "charge_power_derating": "Charge slower as the battery fills",
                 "charge_efficiency": "Battery charge efficiency",
                 "discharge_efficiency": "Battery discharge efficiency",
+                "self_discharge_power_w": "Battery self-discharge power",
                 "weight_battery_discharge": "Discharge cycle cost",
                 "weight_battery_charge": "Charge cycle cost",
                 "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -2553,6 +2593,7 @@
               },
               "data_description": {
                 "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
+                "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
                 "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
                 "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
                 "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",

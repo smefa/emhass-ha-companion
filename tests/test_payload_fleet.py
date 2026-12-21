@@ -358,7 +358,7 @@ def _with_batteries(*batteries: Battery) -> Topology:
 
 
 def test_every_battery_key_is_a_full_length_list_even_when_batteries_are_equal():
-    payload = build_payload(_inputs(_tester_topology())).payload
+    payload = build_payload(_inputs(_tester_topology(), backend_version="0.21.0")).payload
 
     for key in PER_BATTERY_LIST_KEYS:
         assert isinstance(payload[key], list), key
@@ -689,6 +689,21 @@ def test_two_deficient_batteries_share_one_pv_surplus():
     assert len([w for w in result.warnings if "nothing can charge it back" in w]) == 2
 
 
+def test_a_battery_below_its_minimum_is_left_to_emhass_on_0_21_0_or_newer():
+    result = build_payload(
+        _inputs(
+            _tester_topology(),
+            pv=_series([0.0] * STEPS),
+            battery=_NO_GRID_CHARGE,
+            battery_soc={"battery_0": 0.02, "battery_1": 0.5},
+            backend_version="0.21.0",
+        )
+    )
+
+    assert result.payload["battery_minimum_state_of_charge"][0] > 0.02
+    assert not any("nothing can charge it back" in warning for warning in result.warnings)
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [
@@ -805,3 +820,24 @@ def test_fleet_reserve_is_applied_when_primary_battery_is_disabled():
 
     assert len(result.payload["soc_floor"]) == 2
     assert any("applies to every battery individually" in warning for warning in result.warnings)
+
+
+def test_fleet_self_discharge_power_sends_per_battery_list_on_0_21_0():
+    first = replace(_battery("battery_0", "inverter_0"), self_discharge_power_w=30.0)
+    second = replace(_battery("battery_1", "inverter_1"), self_discharge_power_w=55.0)
+    topology = _with_batteries(first, second)
+
+    payload = build_payload(_inputs(topology, backend_version="0.21.0")).payload
+
+    assert payload["battery_self_discharge_power"] == [30.0, 55.0]
+
+
+@pytest.mark.parametrize("version", ["0.19.0", "0.20.0"])
+def test_fleet_self_discharge_power_is_omitted_below_0_21_0(version):
+    first = replace(_battery("battery_0", "inverter_0"), self_discharge_power_w=30.0)
+    second = replace(_battery("battery_1", "inverter_1"), self_discharge_power_w=55.0)
+    topology = _with_batteries(first, second)
+
+    payload = build_payload(_inputs(topology, backend_version=version)).payload
+
+    assert "battery_self_discharge_power" not in payload

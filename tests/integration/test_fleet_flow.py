@@ -153,7 +153,7 @@ async def test_adding_an_inverter_builds_the_topology_and_reloads(hass: HomeAssi
         assert topology.batteries[1].soc_entity == "sensor.growatt2_soc"
         assert topology.inverters[1].efficiency_dc_ac == 0.95
 
-        # Editing in place reloads too: the topology feeds every request.
+        # Editing one section from the menu reloads too and leaves the rest intact.
         reloaded = entry.runtime_data
         subentry_id = next(
             sid
@@ -164,11 +164,14 @@ async def test_adding_an_inverter_builds_the_topology_and_reloads(hass: HomeAssi
             (entry.entry_id, SUBENTRY_TYPE_INVERTER),
             context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
         )
-        assert flow["step_id"] == "user"
+        assert flow["type"] == "menu"
+        assert flow["step_id"] == "reconfigure"
+        assert flow["menu_options"] == ["details", "battery", "limits", "control"]
+
         flow = await hass.config_entries.subentries.async_configure(
-            flow["flow_id"],
-            {"name": "Growatt B", "has_battery": True, "has_solar": False},
+            flow["flow_id"], {"next_step_id": "battery"}
         )
+        assert flow["step_id"] == "battery"
         flow = await hass.config_entries.subentries.async_configure(
             flow["flow_id"],
             {
@@ -178,16 +181,15 @@ async def test_adding_an_inverter_builds_the_topology_and_reloads(hass: HomeAssi
                 "advanced": {},
             },
         )
-        assert flow["step_id"] == "control"
-        flow = await hass.config_entries.subentries.async_configure(flow["flow_id"], {})
-        flow = await hass.config_entries.subentries.async_configure(
-            flow["flow_id"], {"inverter_ac_output_max_w": 3000, "advanced": {}}
-        )
         assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
         await hass.async_block_till_done()
 
         assert entry.runtime_data is not reloaded
-        assert build_topology_from_entry(entry).batteries[1].capacity_wh == 9000
+        updated = build_topology_from_entry(entry)
+        assert updated.batteries[1].capacity_wh == 9000
+        assert updated.inverters[1].ac_output_max_w == 3000
+        assert updated.inverters[1].ac_input_max_w == 3000
 
 
 async def test_the_inverter_type_stays_for_existing_inverters_after_the_toggle_goes_off(
@@ -371,3 +373,338 @@ async def test_fleet_site_hides_emhass_native_from_the_solar_picker(hass: HomeAs
     }
     assert offered
     assert "pv/emhass_native" not in offered
+
+
+async def test_reconfigure_menu_edits_each_section_independently(hass: HomeAssistant) -> None:
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+        await _add_battery_inverter(
+            hass,
+            entry,
+            name="SPA2",
+            control={
+                "profile": "inverter/generic_script",
+                "options": {"self_consume_script": "script.spa2_self"},
+            },
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        subentry_id = next(
+            sid
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_TYPE_INVERTER
+        )
+
+        # 1. Rename via details without stepping through battery/control/limits.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        assert flow["type"] == "menu"
+        assert flow["menu_options"] == ["details", "battery", "limits", "control"]
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "details"}
+        )
+        assert flow["step_id"] == "details"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"name": "SPA2 Renamed", "has_battery": True, "has_solar": False},
+        )
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        assert entry.subentries[subentry_id].title == "SPA2 Renamed"
+        topo = build_topology_from_entry(entry)
+        assert topo.batteries[1].capacity_wh == 8000
+        assert topo.inverters[1].control_profile == "inverter/generic_script"
+
+        # 2. Edit inverter limits alone.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "limits"}
+        )
+        assert flow["step_id"] == "limits"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"inverter_ac_output_max_w": 3600, "inverter_ac_input_max_w": 2500, "advanced": {}},
+        )
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        topo = build_topology_from_entry(entry)
+        assert topo.inverters[1].ac_output_max_w == 3600
+        assert topo.inverters[1].ac_input_max_w == 2500
+        assert topo.batteries[1].capacity_wh == 8000
+        assert topo.inverters[1].control_profile == "inverter/generic_script"
+
+        # 3. Clear inverter profile (advisory only) without touching battery or limits.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "control"}
+        )
+        assert flow["step_id"] == "control"
+        flow = await hass.config_entries.subentries.async_configure(flow["flow_id"], {})
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        topo = build_topology_from_entry(entry)
+        assert topo.inverters[1].control_profile is None
+        assert topo.inverters[1].ac_output_max_w == 3600
+        assert topo.batteries[1].capacity_wh == 8000
+
+
+async def test_reconfigure_menu_adapts_to_inverter_equipment_and_newly_enabled_parts(
+    hass: HomeAssistant,
+) -> None:
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+
+        # Add a solar-only inverter that takes over the primary PV array.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER), context={"source": SOURCE_USER}
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"name": "Solis", "has_battery": False, "has_solar": True, "use_primary_pv": True},
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"inverter_ac_output_max_w": 5000, "advanced": {}}
+        )
+        assert flow["type"] == "create_entry"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        subentry_id = next(
+            sid
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_TYPE_INVERTER
+        )
+
+        # Solar-only using primary PV only shows details and limits.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        assert flow["type"] == "menu"
+        assert flow["menu_options"] == ["details", "limits"]
+
+        # Enabling a battery on it prompts only the newly needed battery + control steps.
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "details"}
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {
+                "name": "Solis Hybrid",
+                "has_battery": True,
+                "has_solar": True,
+                "use_primary_pv": True,
+            },
+        )
+        assert flow["step_id"] == "battery"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {
+                "capacity_wh": 10000,
+                "charge_power_max_w": 3000,
+                "discharge_power_max_w": 3000,
+                "soc_entity": "sensor.solis_soc",
+                "advanced": {},
+            },
+        )
+        assert flow["step_id"] == "control"
+        flow = await hass.config_entries.subentries.async_configure(flow["flow_id"], {})
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        topo = build_topology_from_entry(entry)
+        assert topo.batteries[1].capacity_wh == 10000
+        assert topo.inverters[1].ac_output_max_w == 5000
+
+        # Now the menu includes battery and control, and disabling battery clears them immediately.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        assert flow["menu_options"] == ["details", "battery", "limits", "control"]
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "details"}
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"name": "Solis", "has_battery": False, "has_solar": True, "use_primary_pv": True},
+        )
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        assert len(build_topology_from_entry(entry).batteries) == 1
+        assert "battery" not in entry.subentries[subentry_id].data
+        assert "control" not in entry.subentries[subentry_id].data
+
+
+async def test_reconfigure_menu_edits_dedicated_solar_forecast_directly(
+    hass: HomeAssistant,
+) -> None:
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+
+        # Add a hybrid inverter with its own PV forecast source.
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER), context={"source": SOURCE_USER}
+        )
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"name": "Hybrid 2", "has_battery": True, "has_solar": True, "use_primary_pv": False},
+        )
+        assert flow["step_id"] == "battery"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {
+                "capacity_wh": 10000,
+                "charge_power_max_w": 3000,
+                "discharge_power_max_w": 3000,
+                "soc_entity": "sensor.hybrid2_soc",
+                "advanced": {},
+            },
+        )
+        assert flow["step_id"] == "solar"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"profile": "pv/generic_attribute"}
+        )
+        assert flow["step_id"] == "solar_options"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {"entities": ["sensor.pv2_forecast"], "attribute": "detailedForecast", "advanced": {}},
+        )
+        assert flow["step_id"] == "control"
+        flow = await hass.config_entries.subentries.async_configure(flow["flow_id"], {})
+        assert flow["step_id"] == "limits"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"inverter_ac_output_max_w": 5000, "advanced": {}}
+        )
+        assert flow["type"] == "create_entry"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        subentry_id = next(
+            sid
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_TYPE_INVERTER
+        )
+
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        assert flow["type"] == "menu"
+        assert flow["menu_options"] == ["details", "battery", "solar", "limits", "control"]
+
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": "solar"}
+        )
+        assert flow["step_id"] == "solar"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"profile": "pv/generic_attribute"}
+        )
+        assert flow["step_id"] == "solar_options"
+        flow = await hass.config_entries.subentries.async_configure(
+            flow["flow_id"],
+            {
+                "entities": ["sensor.pv2_forecast_v2"],
+                "attribute": "detailedForecast",
+                "advanced": {},
+            },
+        )
+        assert flow["type"] == "abort"
+        assert flow["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        assert entry.subentries[subentry_id].data["pv"]["profile_options"]["entities"] == [
+            "sensor.pv2_forecast_v2"
+        ]
+        topo = build_topology_from_entry(entry)
+        assert topo.batteries[1].capacity_wh == 10000
+        assert topo.inverters[1].ac_output_max_w == 5000
+
+
+async def test_reconfigure_merges_into_latest_subentry_data_on_save(
+    hass: HomeAssistant,
+) -> None:
+    """Opening two sections before saving either must not clobber the first save."""
+    with (
+        patch("custom_components.emhass_companion.EmhassClient", return_value=_client()),
+        _no_startup_run(),
+    ):
+        entry = await _setup(hass, {**OPTIONS, CONF_FLEET_ENABLED: True})
+        await _add_battery_inverter(hass, entry, name="SPA2")
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        subentry_id = next(
+            sid
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_TYPE_INVERTER
+        )
+
+        # Open Battery in one flow and Inverter limits in another before saving either.
+        battery_flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        battery_flow = await hass.config_entries.subentries.async_configure(
+            battery_flow["flow_id"], {"next_step_id": "battery"}
+        )
+        assert battery_flow["step_id"] == "battery"
+
+        limits_flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_INVERTER),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+        )
+        limits_flow = await hass.config_entries.subentries.async_configure(
+            limits_flow["flow_id"], {"next_step_id": "limits"}
+        )
+        assert limits_flow["step_id"] == "limits"
+
+        # Save limits first, then save battery.
+        limits_done = await hass.config_entries.subentries.async_configure(
+            limits_flow["flow_id"],
+            {"inverter_ac_output_max_w": 3600, "inverter_ac_input_max_w": 2400, "advanced": {}},
+        )
+        assert limits_done["type"] == "abort"
+        assert limits_done["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        battery_done = await hass.config_entries.subentries.async_configure(
+            battery_flow["flow_id"],
+            {
+                "capacity_wh": 12000,
+                "charge_power_max_w": 3000,
+                "discharge_power_max_w": 3000,
+                "advanced": {},
+            },
+        )
+        assert battery_done["type"] == "abort"
+        assert battery_done["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        topo = build_topology_from_entry(entry)
+        assert topo.batteries[1].capacity_wh == 12000
+        assert topo.inverters[1].ac_output_max_w == 3600
+        assert topo.inverters[1].ac_input_max_w == 2400
