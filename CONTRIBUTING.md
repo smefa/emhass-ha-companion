@@ -140,14 +140,15 @@ are wanted next.
 ## Issue triage bot
 
 The **Issue triage** workflow uses Copilot to suggest a type, area, priority
-(P1 highest to P4 lowest), effort (XS to XL), and summary. It runs on opened,
-edited, and reopened issues and updates one comment as `github-actions[bot]`.
+(P1 highest to P4 lowest), effort (XS to XL), and summary. It runs on opened
+and reopened issues and updates one comment as `github-actions[bot]`.
 It adds an existing `bug`, `enhancement`, `question`, or `documentation` label
 only when no type label is already present. It never removes labels, closes
 issues, or changes code. Area, priority, and effort remain comment-only suggestions.
 
-The default model is `gpt-6-luna`, suitable for focused classification and summaries.
-To use another model available to your Copilot account, set the repository Actions
+The default model is `gpt-6.2-sol` (requires Copilot Pro+ or higher), suitable for
+focused classification and summaries. To use another model available to your Copilot
+account (for example `gpt-6-luna` on Copilot Pro), set the repository Actions
 variable `ISSUE_TRIAGE_MODEL` to its Copilot CLI model ID. Model access depends on
 the token owner's subscription and model policies. Do not use `gpt-4.1`: GitHub
 retired it from Copilot on June 1, 2026.
@@ -170,14 +171,16 @@ One-time setup after merging the workflow:
    and enter its issue number (for example, `5`).
 
 Copilot usage is charged to the token owner's subscription. Public issue authors
-can trigger runs, including by editing their issues. Disable the workflow from
+can trigger runs by opening or reopening issues. Disable the workflow from
 Actions if you need to stop usage. Each run has a five-minute timeout, and
 overlapping runs for the same issue are cancelled.
 
 Issue text is treated as untrusted input. Copilot is granted no tools, receives
 only the title and first 12,000 body characters, and does not inspect code or
-attachments. Invalid model output fails the run without publishing it; stale
-results are skipped if the issue changed or closed. Closed issues, pull requests,
+attachments. Invalid model output fails the run without publishing it; stale results are
+skipped if the issue changed or closed during classification (if an author edits
+a new issue while triage is running, re-run it manually via **Actions > Issue
+triage > Run workflow**). Closed issues, pull requests,
 and bot-authored issues are skipped. Missing credentials fail with a setup message.
 
 Run the bot's dependency-free tests with:
