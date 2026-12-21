@@ -17,6 +17,7 @@ import math
 from typing import TYPE_CHECKING, Any, Self
 
 from .const import (
+    CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_BATTERY_SOC_DEFICIT_COST,
     CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
     CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -44,6 +45,7 @@ from .const import (
     CONF_WEIGHT_BATTERY_DISCHARGE,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
+    DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
     DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
     DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -418,6 +420,17 @@ def parse_soc_final_reward_factor(raw: Any) -> float:
     return min(1.0, max(0.0, value))
 
 
+def parse_self_discharge_power(raw: Any) -> float:
+    """Read the stored battery self-discharge power in W, clamped to >= 0."""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+    if not math.isfinite(value):
+        return DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+    return max(0.0, value)
+
+
 def parse_charge_power_derating(raw: Any) -> tuple[tuple[float, float], ...]:
     """Normalise a charge-taper table to ``((soc, fraction), ...)``.
 
@@ -468,6 +481,9 @@ class BatteryConfig:
     capacity_wh: float = 0.0
     charge_power_max_w: float = 0.0
     discharge_power_max_w: float = 0.0
+    self_discharge_power_w: float = DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+    """Constant battery-side DC self-discharge drain in W (EMHASS 0.21.0+).
+    Zero disables the drain term."""
     charge_power_derating: tuple[tuple[float, float], ...] = ()
     """SOC-dependent charge-power ceiling, as ``(soc_threshold, fraction)``
     pairs ascending by SOC. Empty keeps the flat ``charge_power_max_w``.
@@ -578,6 +594,9 @@ class BatteryConfig:
             capacity_wh=float(data.get("capacity_wh", 0) or 0),
             charge_power_max_w=float(data.get("charge_power_max_w", 0) or 0),
             discharge_power_max_w=float(data.get("discharge_power_max_w", 0) or 0),
+            self_discharge_power_w=parse_self_discharge_power(
+                data.get(CONF_BATTERY_SELF_DISCHARGE_POWER, DEFAULT_BATTERY_SELF_DISCHARGE_POWER)
+            ),
             charge_power_derating=parse_charge_power_derating(data.get(CONF_CHARGE_POWER_DERATING)),
             soc_min=float(data.get("soc_min", DEFAULT_SOC_MIN)),
             soc_max=float(data.get("soc_max", DEFAULT_SOC_MAX)),

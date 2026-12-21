@@ -269,6 +269,7 @@
               "charge_power_derating": "Ladda långsammare när batteriet fylls",
               "charge_efficiency": "Batteriets laddningsverkningsgrad",
               "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
+              "self_discharge_power_w": "Batteriets självurladdningseffekt",
               "weight_battery_discharge": "Cykelkostnad urladdning",
               "weight_battery_charge": "Cykelkostnad laddning",
               "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -289,6 +290,7 @@
             },
             "data_description": {
               "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
+              "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
               "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
               "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
               "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
@@ -825,6 +827,7 @@
               "charge_power_derating": "Ladda långsammare när batteriet fylls",
               "charge_efficiency": "Batteriets laddningsverkningsgrad",
               "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
+              "self_discharge_power_w": "Batteriets självurladdningseffekt",
               "weight_battery_discharge": "Cykelkostnad urladdning",
               "weight_battery_charge": "Cykelkostnad laddning",
               "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -845,6 +848,7 @@
             },
             "data_description": {
               "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
+              "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
               "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
               "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
               "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
@@ -2399,6 +2403,7 @@
                 "soc_target": "Önskad laddningsnivå",
                 "charge_efficiency": "Batteriets laddningsverkningsgrad",
                 "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
+                "self_discharge_power_w": "Batteriets självurladdningseffekt",
                 "weight_battery_discharge": "Cykelkostnad urladdning",
                 "weight_battery_charge": "Cykelkostnad laddning",
                 "battery_soc_surplus_threshold": "Bekväm högsta laddningsnivå",
@@ -2410,6 +2415,7 @@
               },
               "data_description": {
                 "soc_target": "Där optimeringen siktar på att lämna batteriet vid horisontens slut. Med slutladdningsnivå \"Optimerad\" är detta i stället reservgolvet som det beräknade målet aldrig planerar under; med \"Fast %-reglage\" är detta exakt den nivå den siktar på.",
+                "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
                 "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
                 "battery_soc_surplus_threshold": "Nivån över vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Att stå fulladdat åldrar ett litiumbatteri snabbare, så detta motverkar att det parkeras där i timmar.",
@@ -2556,6 +2562,7 @@
                 "charge_power_derating": "Ladda långsammare när batteriet fylls",
                 "charge_efficiency": "Batteriets laddningsverkningsgrad",
                 "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
+                "self_discharge_power_w": "Batteriets självurladdningseffekt",
                 "weight_battery_discharge": "Cykelkostnad urladdning",
                 "weight_battery_charge": "Cykelkostnad laddning",
                 "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -2576,6 +2583,7 @@
               },
               "data_description": {
                 "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
+                "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
                 "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
                 "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
