@@ -2,7 +2,7 @@ name: Issue triage
 
 on:
   issues:
-    types: [opened, edited, reopened]
+    types: [opened, reopened]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -46,7 +46,7 @@ jobs:
 
       - name: Install Copilot CLI
         if: steps.prepare.outputs.ready == 'true'
-        run: npm install --global @github/copilot@1.0.105
+        run: npm install --global @github/copilot@1.0.129
 
       - name: Classify issue
         if: steps.prepare.outputs.ready == 'true'
@@ -57,8 +57,8 @@ jobs:
         with:
           prompt-file: ${{ runner.temp }}/issue-triage-prompt.txt
           # No tools are granted: issue text is input, never executable instructions.
-          # Use a currently supported small model; allow account-specific overrides.
-          model: ${{ vars.ISSUE_TRIAGE_MODEL || 'gpt-6-luna' }}
+          # Use a currently supported model; allow account-specific overrides.
+          model: ${{ vars.ISSUE_TRIAGE_MODEL || 'gpt-6.2-sol' }}
 
       - name: Update triage comment and label
         if: steps.prepare.outputs.ready == 'true'
