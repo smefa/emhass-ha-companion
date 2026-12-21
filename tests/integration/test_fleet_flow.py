@@ -508,7 +508,12 @@ async def test_reconfigure_menu_adapts_to_inverter_equipment_and_newly_enabled_p
         )
         flow = await hass.config_entries.subentries.async_configure(
             flow["flow_id"],
-            {"name": "Solis Hybrid", "has_battery": True, "has_solar": True, "use_primary_pv": True},
+            {
+                "name": "Solis Hybrid",
+                "has_battery": True,
+                "has_solar": True,
+                "use_primary_pv": True,
+            },
         )
         assert flow["step_id"] == "battery"
         flow = await hass.config_entries.subentries.async_configure(

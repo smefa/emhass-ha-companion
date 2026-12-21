@@ -1707,7 +1707,9 @@ def test_overhead_power_and_power_change_cost_omitted_below_0_21_0(version):
     assert "overhead_power_of_deferrable_loads" not in result.payload
     assert "deferrable_power_change_cost" not in result.payload
     assert any("Overhead power" in warning and "0.21.0" in warning for warning in result.warnings)
-    assert any("Power change cost" in warning and "0.21.0" in warning for warning in result.warnings)
+    assert any(
+        "Power change cost" in warning and "0.21.0" in warning for warning in result.warnings
+    )
 
 
 @pytest.mark.usefixtures("stockholm_timezone")
@@ -2902,13 +2904,17 @@ def test_soc_final_reward_factor_is_static_without_a_battery():
 
 def test_battery_self_discharge_power_is_sent_on_emhass_0_21_0_or_newer():
     battery = BatteryConfig(enabled=True, capacity_wh=25600, self_discharge_power_w=45.0)
-    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")).payload
+    payload = build_payload(
+        _inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")
+    ).payload
     assert payload["battery_self_discharge_power"] == 45.0
 
 
 def test_battery_self_discharge_power_zero_is_sent_explicitly_on_0_21_0():
     battery = BatteryConfig(enabled=True, capacity_wh=25600)
-    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")).payload
+    payload = build_payload(
+        _inputs(battery=battery, soc_init=0.5, backend_version="0.21.0")
+    ).payload
     assert payload["battery_self_discharge_power"] == 0.0
 
 
