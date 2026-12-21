@@ -76,6 +76,9 @@ actions:
 **Cancel** is the same call with `switch.turn_off` — turning the switch off
 mid-run clears the request.
 
+**Switch one EV load between spare solar and on demand** — see the visual
+automation example in [Surplus loads](guide/surplus_loads.md#example-ev-charging-on-spare-solar-or-on-demand).
+
 ## Deadlines: "run within N hours"
 
 Two different kinds of constraint apply to a load, and it's worth keeping
