@@ -800,6 +800,7 @@ class DeferrableLoad:
     cycle_anchor: datetime | None = None
     sequence_done: bool = False
     minimum_power_w: float = 0.0
+    overhead_power_w: float = 0.0
     earliest_start: time | None = None
     latest_end: time | None = None
     strict_time_window: bool = False
@@ -810,6 +811,7 @@ class DeferrableLoad:
     semi_continuous: bool = True
     single_constant: bool = False
     startup_penalty: float = 0.0
+    power_change_cost: float = 0.0
     max_startups: int = 0
     minimum_on_time_minutes: float = 0.0
     minimum_off_time_minutes: float = 0.0

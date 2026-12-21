@@ -129,11 +129,13 @@ from .const import (
     CONF_NOMINAL_POWER,
     CONF_NOMINAL_POWER_EDITED_AT,
     CONF_OPERATING_HOURS,
+    CONF_OVERHEAD_POWER,
     CONF_PHASE_ENTITIES,
     CONF_PHASE_LIMIT_WINDOW_MIN,
     CONF_PHASE_MARGIN_A,
     CONF_PHASE_VOLTAGE_ENTITY,
     CONF_PHASE_VOLTAGE_V,
+    CONF_POWER_CHANGE_COST,
     CONF_POWER_CONTROL_ENTITY,
     CONF_POWER_SENSOR,
     CONF_POWER_SEQUENCE,
@@ -2129,8 +2131,10 @@ def deferrable_kind_schema(defaults: dict[str, Any]) -> dict[Any, Any]:
 DEFERRABLE_ADVANCED_KEYS: Final = frozenset(
     {
         CONF_MINIMUM_POWER,
+        CONF_OVERHEAD_POWER,
         CONF_SEMI_CONTINUOUS,
         CONF_STARTUP_PENALTY,
+        CONF_POWER_CHANGE_COST,
         CONF_SINGLE_CONSTANT,
         CONF_MAX_STARTUPS,
         CONF_MINIMUM_ON_TIME,
@@ -2218,11 +2222,23 @@ def deferrable_schema(
                         min=0, max=100000, step=10, unit_of_measurement="W", mode="box"
                     )
                 ),
+                vol.Optional(
+                    CONF_OVERHEAD_POWER, default=defaults.get(CONF_OVERHEAD_POWER, 0)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=100000, step=10, unit_of_measurement="W", mode="box"
+                    )
+                ),
                 vol.Required(
                     CONF_SEMI_CONTINUOUS, default=defaults.get(CONF_SEMI_CONTINUOUS, True)
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_STARTUP_PENALTY, default=defaults.get(CONF_STARTUP_PENALTY, 0)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0, max=100, step="any", mode="box")
+                ),
+                vol.Optional(
+                    CONF_POWER_CHANGE_COST, default=defaults.get(CONF_POWER_CHANGE_COST, 0)
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(min=0, max=100, step="any", mode="box")
                 ),
@@ -3515,7 +3531,12 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         return {
             key: primary[key]
             for key in FLEET_BATTERY_ADVANCED_KEYS
-            if key in primary and key != CONF_BATTERY_SOC_FINAL_REWARD_FACTOR
+            if key in primary
+            and key
+            not in (
+                CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
+                CONF_BATTERY_SELF_DISCHARGE_POWER,
+            )
         }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:

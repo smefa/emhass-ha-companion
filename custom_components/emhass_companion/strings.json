@@ -1548,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Lowest power while running"
       },
+      "overhead_power": {
+        "name": "23. Overhead power while running"
+      },
       "startup_penalty": {
         "name": "09. Cost of starting"
+      },
+      "power_change_cost": {
+        "name": "24. Power change cost"
       },
       "max_startups": {
         "name": "08. Most starts per plan"
@@ -1962,8 +1968,10 @@
               "description": "Minimum power, start and stop limits, and surplus tuning. The defaults suit most loads.",
               "data": {
                 "minimum_power_w": "Lowest power while running",
+                "overhead_power_w": "Overhead power while running",
                 "semi_continuous": "Runs at full power only",
                 "startup_penalty": "Cost of starting",
+                "power_change_cost": "Power change cost",
                 "single_constant": "Must run in one unbroken block",
                 "max_startups": "Most starts per plan",
                 "minimum_on_time_minutes": "Minimum time on",
@@ -1975,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Only used when \"Runs at full power only\" is off.",
+                "overhead_power_w": "Fixed power drawn while on that does not count toward the load's energy target (e.g. EV charger electronics). Requires EMHASS 0.21.0 or newer, \"Runs at full power only\" off, and a lowest power above this value.",
                 "semi_continuous": "On for a dishwasher or pump, which are either on or off. Off for something whose power can be varied, such as a car charger.",
                 "startup_penalty": "Discourages switching on and off repeatedly. Leave at zero unless that is a problem. On spare solar this is the right way to keep a load from short-cycling -- it prices a restart rather than forbidding a break, so the load still runs in one block on a clear day but may split across two peaks on a cloudy one.",
+                "power_change_cost": "Penalty per kW of power change between consecutive timesteps for variable-power loads, smoothing out rapid power swings. Requires EMHASS 0.21.0 or newer and \"Runs at full power only\" off. Leave at zero unless needed.",
                 "single_constant": "On if interrupting it would be a problem, such as a wash cycle.",
                 "minimum_on_time_minutes": "Once switched on, the load must stay on at least this long. Protects compressor-driven loads (heat pumps, freezers) from short-cycling. Zero means no minimum.",
                 "minimum_off_time_minutes": "Once switched off, the load must stay off at least this long. Zero means no minimum.",

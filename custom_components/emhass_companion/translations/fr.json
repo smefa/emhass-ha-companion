@@ -1548,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Puissance minimale en fonctionnement"
       },
+      "overhead_power": {
+        "name": "23. Puissance de veille en fonctionnement"
+      },
       "startup_penalty": {
         "name": "09. Coût de démarrage"
+      },
+      "power_change_cost": {
+        "name": "24. Coût de variation de puissance"
       },
       "max_startups": {
         "name": "08. Nombre maximal de démarrages par plan"
@@ -1962,8 +1968,10 @@
               "description": "Puissance minimale, limites de démarrage et d'arrêt, et réglage du surplus. Les valeurs par défaut conviennent à la plupart des charges.",
               "data": {
                 "minimum_power_w": "Puissance minimale en fonctionnement",
+                "overhead_power_w": "Puissance de veille en fonctionnement",
                 "semi_continuous": "Fonctionne uniquement à pleine puissance",
                 "startup_penalty": "Coût de démarrage",
+                "power_change_cost": "Coût de variation de puissance",
                 "single_constant": "Doit fonctionner en un seul bloc continu",
                 "max_startups": "Nombre maximal de démarrages par plan",
                 "minimum_on_time_minutes": "Durée minimale de marche",
@@ -1975,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Utilisé uniquement quand « Fonctionne uniquement à pleine puissance » est désactivé.",
+                "overhead_power_w": "Puissance fixe consommée en marche qui ne compte pas dans l'objectif énergétique de la charge (p. ex. électronique d'un chargeur VE). Nécessite EMHASS 0.21.0 ou plus récent, « Fonctionne uniquement à pleine puissance » désactivé et une puissance minimale supérieure à cette valeur.",
                 "semi_continuous": "Activé pour un lave-vaisselle ou une pompe, qui sont soit allumés soit éteints. Désactivé pour ce dont la puissance peut varier, comme un chargeur de voiture.",
                 "startup_penalty": "Décourage les allumages et extinctions répétés. Laissez à zéro sauf si c'est un problème. Sur surplus solaire, c'est la bonne façon d'éviter les cycles courts d'une charge -- cela tarife un redémarrage plutôt que d'interdire une pause, donc la charge fonctionne toujours en un seul bloc par temps dégagé mais peut se répartir sur deux pics par temps nuageux.",
+                "power_change_cost": "Pénalité par kW de variation de puissance entre pas de temps consécutifs pour les charges à puissance variable, afin de lisser les variations brusques. Nécessite EMHASS 0.21.0 ou plus récent et « Fonctionne uniquement à pleine puissance » désactivé. Laissez à zéro si inutile.",
                 "single_constant": "Activé si l'interrompre poserait problème, comme un cycle de lavage.",
                 "minimum_on_time_minutes": "Une fois allumée, la charge doit rester allumée au moins aussi longtemps. Protège les charges à compresseur (pompes à chaleur, congélateurs) des cycles courts. Zéro signifie aucun minimum.",
                 "minimum_off_time_minutes": "Une fois éteinte, la charge doit rester éteinte au moins aussi longtemps. Zéro signifie aucun minimum.",

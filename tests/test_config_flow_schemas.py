@@ -1180,3 +1180,16 @@ def test_deferrable_offers_strict_time_window_in_advanced_at_setup_and_flat_on_r
     assert "strict_time_window" not in {str(key) for key in surplus_adv.schema.schema}
 
     assert "strict_time_window" in {str(key) for key in deferrable_schema({}, initial=False)}
+
+
+def test_deferrable_offers_overhead_and_power_change_cost_in_advanced_at_setup():
+    setup = deferrable_schema({}, initial=True)
+    advanced = next(value for key, value in setup.items() if str(key) == ADVANCED_SECTION)
+    adv_keys = {str(key) for key in advanced.schema.schema}
+    assert {"overhead_power_w", "power_change_cost"} <= adv_keys
+    assert "overhead_power_w" not in {str(key) for key in setup}
+    assert "power_change_cost" not in {str(key) for key in setup}
+
+    reconfigure_keys = {str(key) for key in deferrable_schema({}, initial=False)}
+    assert "overhead_power_w" not in reconfigure_keys
+    assert "power_change_cost" not in reconfigure_keys

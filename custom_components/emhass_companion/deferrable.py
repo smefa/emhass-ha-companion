@@ -72,6 +72,8 @@ from .const import (
     CONF_NOMINAL_POWER,
     CONF_NOMINAL_POWER_EDITED_AT,
     CONF_OPERATING_HOURS,
+    CONF_OVERHEAD_POWER,
+    CONF_POWER_CHANGE_COST,
     CONF_POWER_CONTROL_ENTITY,
     CONF_POWER_SENSOR,
     CONF_POWER_SEQUENCE,
@@ -367,6 +369,7 @@ class DeferrableRuntime:
     enabled: bool = True
     nominal_power_w: float = 0.0
     minimum_power_w: float = 0.0
+    overhead_power_w: float = 0.0
     operating_hours: float = 0.0
     use_time_window: bool = False
     earliest_start: time | None = None
@@ -374,6 +377,7 @@ class DeferrableRuntime:
     semi_continuous: bool = True
     single_constant: bool = False
     startup_penalty: float = 0.0
+    power_change_cost: float = 0.0
     max_startups: int = 0
     minimum_on_time_minutes: float = 0.0
     minimum_off_time_minutes: float = 0.0
@@ -1588,6 +1592,7 @@ class DeferrableRuntime:
             cycle_anchor=self.sequence_cycle.anchor if self.sequence_cycle else None,
             sequence_done=self.is_sequence and not self.sequence_owes(now),
             minimum_power_w=self.minimum_power_w,
+            overhead_power_w=self.overhead_power_w,
             # A surplus load's run time is not a setting; it is however many
             # hours the exported power in the last plan can actually feed.
             operating_hours=operating_hours,
@@ -1631,6 +1636,7 @@ class DeferrableRuntime:
             semi_continuous=self.semi_continuous,
             single_constant=self.single_constant,
             startup_penalty=self.startup_penalty,
+            power_change_cost=self.power_change_cost,
             max_startups=self.max_startups,
             minimum_on_time_minutes=self.minimum_on_time_minutes,
             minimum_off_time_minutes=self.minimum_off_time_minutes,
@@ -2352,12 +2358,14 @@ SEEDED_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     (CONF_RECURRENCE, "recurrence"),
     (CONF_NOMINAL_POWER, "nominal_power_w"),
     (CONF_MINIMUM_POWER, "minimum_power_w"),
+    (CONF_OVERHEAD_POWER, "overhead_power_w"),
     (CONF_OPERATING_HOURS, "operating_hours"),
     (CONF_EARLIEST_START, "earliest_start"),
     (CONF_LATEST_END, "latest_end"),
     (CONF_SEMI_CONTINUOUS, "semi_continuous"),
     (CONF_SINGLE_CONSTANT, "single_constant"),
     (CONF_STARTUP_PENALTY, "startup_penalty"),
+    (CONF_POWER_CHANGE_COST, "power_change_cost"),
     (CONF_MAX_STARTUPS, "max_startups"),
     (CONF_MINIMUM_ON_TIME, "minimum_on_time_minutes"),
     (CONF_MINIMUM_OFF_TIME, "minimum_off_time_minutes"),
@@ -2416,6 +2424,7 @@ def _from_subentry(
     # Seed the entity-owned values; a restored entity overwrites these on start.
     load.nominal_power_w = float(data.get(CONF_NOMINAL_POWER, 0) or 0)
     load.minimum_power_w = float(data.get(CONF_MINIMUM_POWER, 0) or 0)
+    load.overhead_power_w = max(0.0, float(data.get(CONF_OVERHEAD_POWER, 0) or 0))
     load.operating_hours = float(data.get(CONF_OPERATING_HOURS, 0) or 0)
     load.earliest_start = _parse_time(
         hass, data.get(CONF_EARLIEST_START), load=title, field="earliest start"
@@ -2425,6 +2434,7 @@ def _from_subentry(
     load.semi_continuous = bool(data.get(CONF_SEMI_CONTINUOUS, True))
     load.single_constant = bool(data.get(CONF_SINGLE_CONSTANT, False))
     load.startup_penalty = float(data.get(CONF_STARTUP_PENALTY, 0) or 0)
+    load.power_change_cost = max(0.0, float(data.get(CONF_POWER_CHANGE_COST, 0) or 0))
     load.max_startups = int(data.get(CONF_MAX_STARTUPS, 0) or 0)
     load.minimum_on_time_minutes = float(data.get(CONF_MINIMUM_ON_TIME, 0) or 0)
     load.minimum_off_time_minutes = float(data.get(CONF_MINIMUM_OFF_TIME, 0) or 0)

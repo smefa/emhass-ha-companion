@@ -27,6 +27,8 @@ from .const import (
     MAX_EMHASS_LOAD_STEPS,
     MIN_EMHASS_VERSION,
     MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER,
+    MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD,
+    MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
@@ -2311,6 +2313,7 @@ class _LoadSettings:
 
     nominal_power_w: float | list[float]
     minimum_power_w: float
+    overhead_power_w: float
     hours: float
     timesteps: int
     start_index: int
@@ -2318,6 +2321,7 @@ class _LoadSettings:
     semi_continuous: bool
     single_constant: bool
     startup_penalty: float
+    power_change_cost: float
     max_startups: int
     on_time_steps: int
     off_time_steps: int
@@ -2352,6 +2356,7 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
     return _LoadSettings(
         nominal_power_w=load.nominal_power_w,
         minimum_power_w=0.0,
+        overhead_power_w=0.0,
         hours=0.0,
         timesteps=0,
         start_index=0,
@@ -2359,6 +2364,7 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
         semi_continuous=True,
         single_constant=False,
         startup_penalty=0.0,
+        power_change_cost=0.0,
         max_startups=0,
         on_time_steps=0,
         off_time_steps=0,
@@ -2569,9 +2575,41 @@ def _describe(
         )
         minimum_power_w = load.nominal_power_w
 
+    modulating_electric = (
+        not load.semi_continuous
+        and not load.single_constant
+        and not load.power_sequence
+        and load.thermal is None
+    )
+    raw_overhead = (
+        float(load.overhead_power_w)
+        if math.isfinite(load.overhead_power_w) and load.overhead_power_w > 0
+        else 0.0
+    )
+    if raw_overhead > 0.0 and modulating_electric:
+        if raw_overhead >= load.nominal_power_w or minimum_power_w <= raw_overhead:
+            warnings.append(
+                f"{load.name}: overhead power {raw_overhead:g} W must be below minimum power "
+                f"({minimum_power_w:g} W) and nominal power ({load.nominal_power_w:g} W); "
+                "ignoring overhead."
+            )
+            overhead_power_w = 0.0
+        else:
+            overhead_power_w = raw_overhead
+    else:
+        overhead_power_w = 0.0
+
+    raw_change_cost = (
+        float(load.power_change_cost)
+        if math.isfinite(load.power_change_cost) and load.power_change_cost > 0
+        else 0.0
+    )
+    power_change_cost = raw_change_cost if modulating_electric else 0.0
+
     return _LoadSettings(
         nominal_power_w=load.nominal_power_w,
         minimum_power_w=minimum_power_w,
+        overhead_power_w=overhead_power_w,
         hours=quantised,
         timesteps=steps,
         start_index=window.start_index,
@@ -2579,6 +2617,7 @@ def _describe(
         semi_continuous=load.semi_continuous,
         single_constant=load.single_constant,
         startup_penalty=load.startup_penalty,
+        power_change_cost=power_change_cost,
         max_startups=load.max_startups,
         on_time_steps=operating_timesteps(
             load.minimum_on_time_minutes / 60, inputs.time_step_minutes
@@ -2629,9 +2668,20 @@ def _deferrable_settings(
     ]
     # Rows for later windows of daily loads go after every real load, so no real
     # load's P_deferrable{k} ever moves. Ordered by occurrence, then by load.
-    extras = _extra_window_rows(loads, inputs, step)
+    extras = _extra_window_rows(loads, inputs, step, warnings)
     extra_rows = [ExtraRow(parent, name) for _n, parent, name, _row in extras]
     described = [*real, *(row for _n, _parent, _name, row in extras)]
+
+    overhead_supported = bool(
+        inputs.backend_version
+        and version_at_least(inputs.backend_version, MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD)
+    )
+    power_change_cost_supported = bool(
+        inputs.backend_version
+        and version_at_least(
+            inputs.backend_version, MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST
+        )
+    )
 
     masks = None
     if inputs.load_availability:
@@ -2680,7 +2730,20 @@ def _deferrable_settings(
                     longest = max(longest, current)
                 fits = longest >= remaining
             else:
-                fits = sum(available) + 1e-9 >= remaining
+                if overhead_supported and row.overhead_power_w > 0 and nominal > row.overhead_power_w:
+                    effective = [
+                        max(
+                            0.0,
+                            (fraction * nominal - row.overhead_power_w)
+                            / (nominal - row.overhead_power_w),
+                        )
+                        if fraction > 0
+                        else 0.0
+                        for fraction in available
+                    ]
+                    fits = sum(effective) + 1e-9 >= remaining
+                else:
+                    fits = sum(available) + 1e-9 >= remaining
             if not fits and row.timesteps:
                 described[row_index] = _park(load)
                 warnings.append(
@@ -2726,6 +2789,24 @@ def _deferrable_settings(
         # key's absence would, but immune to whatever is on disk.
         "deferrable_load_max_cost": [0.0 for _ in described],
     }
+
+    if overhead_supported:
+        settings["overhead_power_of_deferrable_loads"] = [
+            row.overhead_power_w for row in described
+        ]
+    elif any(row.overhead_power_w > 0 for row in described):
+        warnings.append(
+            f"Overhead power while running requires EMHASS "
+            f"{MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD} or newer; ignored."
+        )
+
+    if power_change_cost_supported:
+        settings["deferrable_power_change_cost"] = [row.power_change_cost for row in described]
+    elif any(row.power_change_cost > 0 for row in described):
+        warnings.append(
+            f"Power change cost requires EMHASS "
+            f"{MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST} or newer; ignored."
+        )
 
     if masks is not None:
         settings["def_availability"] = masks
@@ -2886,6 +2967,7 @@ def _extra_window_rows(
     loads: list[DeferrableLoad],
     inputs: PayloadInputs,
     step: timedelta,
+    warnings: list[str] | None = None,
 ) -> list[tuple[int, int, str, _LoadSettings]]:
     """Rows for the later windows (or days) of daily loads, as ``(n, parent, name, row)``.
 
@@ -2910,6 +2992,7 @@ def _extra_window_rows(
         # day's own indices. Today's window parks the load when it has closed
         # or has too little room left for a sequence block, which says nothing
         # about tomorrow's. Zero hours from this is a load with nothing to run.
+        repeat_warnings: list[str] = []
         full = _describe(
             replace(
                 load,
@@ -2927,10 +3010,11 @@ def _extra_window_rows(
             ),
             inputs,
             step,
-            [],
+            repeat_warnings,
         )
         if full.hours <= 0:
             continue
+        emitted = False
         for n, (start_index, end_index) in enumerate(occurrences[1:], start=2):
             if (
                 load.power_sequence
@@ -2940,6 +3024,7 @@ def _extra_window_rows(
                 # makes the whole problem infeasible; today's row parks for the
                 # same reason.
                 continue
+            emitted = True
             extras.append(
                 (
                     n,
@@ -2965,6 +3050,10 @@ def _extra_window_rows(
                     ),
                 )
             )
+        if emitted and warnings is not None:
+            for message in repeat_warnings:
+                if "overhead power" in message and message not in warnings:
+                    warnings.append(message)
     extras.sort(key=lambda item: (item[0], item[1]))
     return extras
 

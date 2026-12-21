@@ -79,6 +79,10 @@ def _set_minimum_power(load: DeferrableRuntime, value: float) -> None:
     load.minimum_power_w = value
 
 
+def _set_overhead_power(load: DeferrableRuntime, value: float) -> None:
+    load.overhead_power_w = value
+
+
 def _set_run_within(load: DeferrableRuntime, value: float) -> None:
     load.run_within_hours = value
 
@@ -105,6 +109,10 @@ def _set_surplus_priority(load: DeferrableRuntime, value: float) -> None:
 
 def _set_startup_penalty(load: DeferrableRuntime, value: float) -> None:
     load.startup_penalty = value
+
+
+def _set_power_change_cost(load: DeferrableRuntime, value: float) -> None:
+    load.power_change_cost = value
 
 
 def _set_max_startups(load: DeferrableRuntime, value: float) -> None:
@@ -223,6 +231,23 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         # Only bites for a load that may modulate; a semi-continuous load is
         # either off or at its nominal power, and the floor is never read.
         available_fn=lambda load: not load.semi_continuous,
+    ),
+    LoadNumberDescription(
+        key="overhead_power",
+        translation_key="overhead_power",
+        device_class=NumberDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        native_min_value=0,
+        native_max_value=100000,
+        native_step=10,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        get_fn=lambda load: load.overhead_power_w,
+        set_fn=_set_overhead_power,
+        applies_fn=_is_standard,
+        available_fn=lambda load: (
+            not load.semi_continuous and not load.single_constant and not load.is_sequence
+        ),
     ),
     LoadNumberDescription(
         key="run_within",
@@ -452,6 +477,21 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         get_fn=lambda load: load.startup_penalty,
         set_fn=_set_startup_penalty,
+    ),
+    LoadNumberDescription(
+        key="power_change_cost",
+        translation_key="power_change_cost",
+        native_min_value=0,
+        native_max_value=100,
+        native_step=0.01,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        get_fn=lambda load: load.power_change_cost,
+        set_fn=_set_power_change_cost,
+        applies_fn=_is_standard,
+        available_fn=lambda load: (
+            not load.semi_continuous and not load.single_constant and not load.is_sequence
+        ),
     ),
     LoadNumberDescription(
         key="max_startups",
