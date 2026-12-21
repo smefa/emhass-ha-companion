@@ -22,6 +22,8 @@ from custom_components.emhass_companion.const import (
     CONF_MINIMUM_ON_TIME,
     CONF_MINIMUM_POWER,
     CONF_NOMINAL_POWER,
+    CONF_OVERHEAD_POWER,
+    CONF_POWER_CHANGE_COST,
     CONF_STARTUP_PENALTY,
     CONF_TIME_STEP,
     DOMAIN,
@@ -45,7 +47,9 @@ def _numbers(hass: HomeAssistant, step_minutes: int) -> dict[str, LoadNumber]:
                 "data": {
                     CONF_NOMINAL_POWER: 11000,
                     CONF_MINIMUM_POWER: 1380,
+                    CONF_OVERHEAD_POWER: 250,
                     CONF_STARTUP_PENALTY: 0.5,
+                    CONF_POWER_CHANGE_COST: 0.05,
                     CONF_MAX_STARTUPS: 2,
                     CONF_MINIMUM_ON_TIME: 20,
                     CONF_MINIMUM_OFF_TIME: 10,
@@ -93,10 +97,36 @@ async def test_the_new_numbers_are_seeded_from_the_subentry(hass: HomeAssistant)
     """The subentry holds what a load starts from; the entity owns it after that."""
     numbers = _numbers(hass, 15)
     assert numbers["minimum_power"].native_value == 1380
+    assert numbers["overhead_power"].native_value == 250
     assert numbers["startup_penalty"].native_value == 0.5
+    assert numbers["power_change_cost"].native_value == 0.05
     assert numbers["max_startups"].native_value == 2
     assert numbers["minimum_on_time"].native_value == 20
     assert numbers["minimum_off_time"].native_value == 10
+
+
+async def test_overhead_and_power_change_cost_availability_follows_modulating_flags(
+    hass: HomeAssistant,
+) -> None:
+    numbers = _numbers(hass, 15)
+    load = numbers["overhead_power"].load
+
+    # Default semi_continuous=True -> unavailable.
+    assert not numbers["overhead_power"].available
+    assert not numbers["power_change_cost"].available
+
+    load.semi_continuous = False
+    assert numbers["overhead_power"].available
+    assert numbers["power_change_cost"].available
+
+    load.single_constant = True
+    assert not numbers["overhead_power"].available
+    assert not numbers["power_change_cost"].available
+
+    load.single_constant = False
+    load.power_sequence = (1000.0, 2000.0)
+    assert not numbers["overhead_power"].available
+    assert not numbers["power_change_cost"].available
 
 
 async def test_setting_a_number_reaches_the_live_load(hass: HomeAssistant) -> None:
@@ -106,11 +136,15 @@ async def test_setting_a_number_reaches_the_live_load(hass: HomeAssistant) -> No
     load = numbers["minimum_power"].load
 
     await numbers["minimum_power"].async_set_native_value(6000)
+    await numbers["overhead_power"].async_set_native_value(300)
+    await numbers["power_change_cost"].async_set_native_value(0.15)
     await numbers["max_startups"].async_set_native_value(3)
     await numbers["minimum_on_time"].async_set_native_value(30)
     await numbers["minimum_off_time"].async_set_native_value(15)
 
     assert load.minimum_power_w == 6000
+    assert load.overhead_power_w == 300
+    assert load.power_change_cost == 0.15
     # An int, because EMHASS treats this as a count of startups.
     assert load.max_startups == 3
     assert isinstance(load.max_startups, int)
@@ -119,6 +153,8 @@ async def test_setting_a_number_reaches_the_live_load(hass: HomeAssistant) -> No
 
     projected = load.to_load(datetime(2026, 7, 28, 10, 0, tzinfo=UTC), 15)
     assert projected.minimum_power_w == 6000
+    assert projected.overhead_power_w == 300
+    assert projected.power_change_cost == 0.15
     assert projected.max_startups == 3
     assert projected.minimum_on_time_minutes == 30
     assert projected.minimum_off_time_minutes == 15

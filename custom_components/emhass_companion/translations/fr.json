@@ -269,6 +269,7 @@
               "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
+              "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -289,6 +290,7 @@
             },
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+              "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -679,6 +681,7 @@
               "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
+              "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -699,6 +702,7 @@
             },
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+              "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -1544,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Puissance minimale en fonctionnement"
       },
+      "overhead_power": {
+        "name": "23. Puissance de veille en fonctionnement"
+      },
       "startup_penalty": {
         "name": "09. Coût de démarrage"
+      },
+      "power_change_cost": {
+        "name": "24. Coût de variation de puissance"
       },
       "max_startups": {
         "name": "08. Nombre maximal de démarrages par plan"
@@ -1958,8 +1968,10 @@
               "description": "Puissance minimale, limites de démarrage et d'arrêt, et réglage du surplus. Les valeurs par défaut conviennent à la plupart des charges.",
               "data": {
                 "minimum_power_w": "Puissance minimale en fonctionnement",
+                "overhead_power_w": "Puissance de veille en fonctionnement",
                 "semi_continuous": "Fonctionne uniquement à pleine puissance",
                 "startup_penalty": "Coût de démarrage",
+                "power_change_cost": "Coût de variation de puissance",
                 "single_constant": "Doit fonctionner en un seul bloc continu",
                 "max_startups": "Nombre maximal de démarrages par plan",
                 "minimum_on_time_minutes": "Durée minimale de marche",
@@ -1971,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Utilisé uniquement quand « Fonctionne uniquement à pleine puissance » est désactivé.",
+                "overhead_power_w": "Puissance fixe consommée en marche qui ne compte pas dans l'objectif énergétique de la charge (p. ex. électronique d'un chargeur VE). Nécessite EMHASS 0.21.0 ou plus récent, « Fonctionne uniquement à pleine puissance » désactivé et une puissance minimale supérieure à cette valeur.",
                 "semi_continuous": "Activé pour un lave-vaisselle ou une pompe, qui sont soit allumés soit éteints. Désactivé pour ce dont la puissance peut varier, comme un chargeur de voiture.",
                 "startup_penalty": "Décourage les allumages et extinctions répétés. Laissez à zéro sauf si c'est un problème. Sur surplus solaire, c'est la bonne façon d'éviter les cycles courts d'une charge -- cela tarife un redémarrage plutôt que d'interdire une pause, donc la charge fonctionne toujours en un seul bloc par temps dégagé mais peut se répartir sur deux pics par temps nuageux.",
+                "power_change_cost": "Pénalité par kW de variation de puissance entre pas de temps consécutifs pour les charges à puissance variable, afin de lisser les variations brusques. Nécessite EMHASS 0.21.0 ou plus récent et « Fonctionne uniquement à pleine puissance » désactivé. Laissez à zéro si inutile.",
                 "single_constant": "Activé si l'interrompre poserait problème, comme un cycle de lavage.",
                 "minimum_on_time_minutes": "Une fois allumée, la charge doit rester allumée au moins aussi longtemps. Protège les charges à compresseur (pompes à chaleur, congélateurs) des cycles courts. Zéro signifie aucun minimum.",
                 "minimum_off_time_minutes": "Une fois éteinte, la charge doit rester éteinte au moins aussi longtemps. Zéro signifie aucun minimum.",
@@ -2351,6 +2365,29 @@
             "use_primary_pv": "Activé pour un onduleur uniquement solaire qui porte l'installation solaire déjà configurée, à la place du premier onduleur."
           }
         },
+        "reconfigure": {
+          "title": "Modifier l'onduleur",
+          "menu_options": {
+            "details": "Nom et équipements",
+            "battery": "Batterie",
+            "solar": "Prévision solaire",
+            "limits": "Limites de l'onduleur",
+            "control": "Profil d'onduleur"
+          }
+        },
+        "details": {
+          "title": "Nom et équipements",
+          "data": {
+            "name": "Nom",
+            "has_battery": "Il y a une batterie sur cet onduleur",
+            "has_solar": "Il y a du solaire sur cet onduleur",
+            "use_primary_pv": "Déplacer l'installation solaire existante vers cet onduleur"
+          },
+          "data_description": {
+            "has_solar": "Ajoute une nouvelle installation solaire qui alimente cet onduleur. Vous choisirez ensuite sa source de prévision.",
+            "use_primary_pv": "Activé pour un onduleur uniquement solaire qui porte l'installation solaire déjà configurée, à la place du premier onduleur."
+          }
+        },
         "battery": {
           "title": "Batterie de cet onduleur",
           "description": "Saisissez la capacité, la puissance et les capteurs de cette batterie. Les options de réglage ci-dessous partent des valeurs de la première batterie. Les paramètres qu'EMHASS applique à toutes les batteries à la fois (charge depuis le réseau, règles d'export, limites dynamiques) restent dans le formulaire Batterie principal.",
@@ -2376,6 +2413,7 @@
                 "soc_target": "Niveau de charge cible",
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
+                "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_surplus_threshold": "Niveau de charge de confort haut",
@@ -2387,6 +2425,7 @@
               },
               "data_description": {
                 "soc_target": "Le niveau auquel l'optimiseur vise à laisser la batterie à la fin de l'horizon. Avec SOC final réglé sur « Optimisé », c'est plutôt le plancher de réserve sous lequel la cible calculée ne descend jamais ; avec « Curseur % fixe », c'est le niveau exact visé.",
+                "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_surplus_threshold": "Le niveau au-dessus duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Rester à pleine charge fait vieillir plus vite une batterie au lithium ; cela décourage donc de rester à ce niveau pendant des heures.",
@@ -2533,6 +2572,7 @@
                 "charge_power_derating": "Charger plus lentement à mesure que la batterie se remplit",
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
+                "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -2553,6 +2593,7 @@
               },
               "data_description": {
                 "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
+                "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",

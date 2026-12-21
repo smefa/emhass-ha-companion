@@ -269,6 +269,7 @@
               "charge_power_derating": "Langzamer laden naarmate de batterij vol raakt",
               "charge_efficiency": "Laadrendement van de batterij",
               "discharge_efficiency": "Ontlaadrendement van de batterij",
+              "self_discharge_power_w": "Zelfontladingsvermogen van de batterij",
               "weight_battery_discharge": "Kosten per ontlaadcyclus",
               "weight_battery_charge": "Kosten per laadcyclus",
               "battery_soc_deficit_threshold": "Comfortniveau lage lading",
@@ -289,6 +290,7 @@
             },
             "data_description": {
               "charge_power_derating": "Optioneel. Een BMS verlaagt vaak de toegestane laadstroom naarmate de batterij vol raakt, dus een planning die de hele tijd van vol vermogen uitgaat, begint te laat en haalt het doel niet. Elke rij betekent \"vanaf dit laadniveau, laad met maximaal dit percentage van het Maximaal laadvermogen\". Laat leeg om het vaste maximum aan te houden. Vereist EMHASS 0.18.3 of nieuwer; bij een oudere add-on wordt de tabel bewaard maar niet verstuurd.",
+              "self_discharge_power_w": "Optioneel. Constant DC-vermogen dat verloren gaat door zelfontlading van de batterij en stand-byverbruik van het BMS, in watt. EMHASS trekt dit af van de laadstatusbalans en laadt bij waar nodig om boven het minimale laadniveau te blijven. 0 schakelt dit uit, wat de standaard is. Vereist EMHASS 0.21.0 of nieuwer; bij een oudere add-on wordt de waarde bewaard maar niet verstuurd.",
               "weight_battery_discharge": "Wat een kWh uit de batterij je aan slijtage kost, in dezelfde valuta als je prijzen. De optimalisatie telt dit bij elke ontlading op, dus de batterij wordt alleen geleegd als het prijsverschil dat hij najaagt de kosten overtreft. 0 betekent vrij cycleren; een ruwe richtlijn is de prijs van de batterij gedeeld door de gegarandeerde totale doorvoer, vaak 0,02-0,10 per kWh.",
               "weight_battery_charge": "Dezelfde kosten toegepast op een kWh de batterij in. Laat op 0 staan als je de hele heen-en-terugweg al in de ontlaadkosten hierboven hebt verwerkt -- bij beide instellingen wordt elke opgeslagen kWh twee keer gerekend.",
               "battery_soc_deficit_threshold": "Het niveau waaronder de batterij een stallingskost krijgt, als hieronder een kost is ingesteld. In tegenstelling tot Minimaal laadniveau is dit een voorkeur, geen limiet -- de planning kan er toch onder komen als dat duidelijk de moeite waard is.",
@@ -679,6 +681,7 @@
               "charge_power_derating": "Langzamer laden naarmate de batterij vol raakt",
               "charge_efficiency": "Laadrendement van de batterij",
               "discharge_efficiency": "Ontlaadrendement van de batterij",
+              "self_discharge_power_w": "Zelfontladingsvermogen van de batterij",
               "weight_battery_discharge": "Kosten per ontlaadcyclus",
               "weight_battery_charge": "Kosten per laadcyclus",
               "battery_soc_deficit_threshold": "Comfortniveau lage lading",
@@ -699,6 +702,7 @@
             },
             "data_description": {
               "charge_power_derating": "Optioneel. Een BMS verlaagt vaak de toegestane laadstroom naarmate de batterij vol raakt, dus een planning die de hele tijd van vol vermogen uitgaat, begint te laat en haalt het doel niet. Elke rij betekent \"vanaf dit laadniveau, laad met maximaal dit percentage van het Maximaal laadvermogen\". Laat leeg om het vaste maximum aan te houden. Vereist EMHASS 0.18.3 of nieuwer; bij een oudere add-on wordt de tabel bewaard maar niet verstuurd.",
+              "self_discharge_power_w": "Optioneel. Constant DC-vermogen dat verloren gaat door zelfontlading van de batterij en stand-byverbruik van het BMS, in watt. EMHASS trekt dit af van de laadstatusbalans en laadt bij waar nodig om boven het minimale laadniveau te blijven. 0 schakelt dit uit, wat de standaard is. Vereist EMHASS 0.21.0 of nieuwer; bij een oudere add-on wordt de waarde bewaard maar niet verstuurd.",
               "weight_battery_discharge": "Wat een kWh uit de batterij je aan slijtage kost, in dezelfde valuta als je prijzen. De optimalisatie telt dit bij elke ontlading op, dus de batterij wordt alleen geleegd als het prijsverschil dat hij najaagt de kosten overtreft. 0 betekent vrij cycleren; een ruwe richtlijn is de prijs van de batterij gedeeld door de gegarandeerde totale doorvoer, vaak 0,02-0,10 per kWh.",
               "weight_battery_charge": "Dezelfde kosten toegepast op een kWh de batterij in. Laat op 0 staan als je de hele heen-en-terugweg al in de ontlaadkosten hierboven hebt verwerkt -- bij beide instellingen wordt elke opgeslagen kWh twee keer gerekend.",
               "battery_soc_deficit_threshold": "Het niveau waaronder de batterij een stallingskost krijgt, als hieronder een kost is ingesteld. In tegenstelling tot Minimaal laadniveau is dit een voorkeur, geen limiet -- de planning kan er toch onder komen als dat duidelijk de moeite waard is.",
@@ -1544,8 +1548,14 @@
       "minimum_power": {
         "name": "04. Laagste vermogen tijdens bedrijf"
       },
+      "overhead_power": {
+        "name": "23. Vast eigen verbruik tijdens bedrijf"
+      },
       "startup_penalty": {
         "name": "09. Kosten van starten"
+      },
+      "power_change_cost": {
+        "name": "24. Kosten van vermogenswijziging"
       },
       "max_startups": {
         "name": "08. Maximaal aantal starts per planning"
@@ -1958,8 +1968,10 @@
               "description": "Minimaal vermogen, start- en stoplimieten en afstemming van het overschot. De standaardwaarden passen bij de meeste verbruikers.",
               "data": {
                 "minimum_power_w": "Laagste vermogen tijdens bedrijf",
+                "overhead_power_w": "Vast eigen verbruik tijdens bedrijf",
                 "semi_continuous": "Draait alleen op vol vermogen",
                 "startup_penalty": "Kosten van starten",
+                "power_change_cost": "Kosten van vermogenswijziging",
                 "single_constant": "Moet in één ononderbroken blok draaien",
                 "max_startups": "Maximaal aantal starts per planning",
                 "minimum_on_time_minutes": "Minimale inschakeltijd",
@@ -1971,8 +1983,10 @@
               },
               "data_description": {
                 "minimum_power_w": "Alleen gebruikt als \"Draait alleen op vol vermogen\" uit staat.",
+                "overhead_power_w": "Vast vermogen tijdens bedrijf dat niet meetelt voor het energiedoel van de verbruiker (bijv. elektronica van een autolader). Vereist EMHASS 0.21.0 of nieuwer, \"Draait alleen op vol vermogen\" uit en een laagste vermogen boven deze waarde.",
                 "semi_continuous": "Aan voor een vaatwasser of pomp, die alleen aan of uit zijn. Uit voor iets waarvan het vermogen kan variëren, zoals een autolader.",
                 "startup_penalty": "Ontmoedigt herhaaldelijk aan- en uitschakelen. Laat op nul staan tenzij dat een probleem is. Bij overtollige zonne-energie is dit de juiste manier om korte cycli te voorkomen -- het geeft een herstart een prijs in plaats van een pauze te verbieden, zodat de verbruiker op een heldere dag nog in één blok draait maar op een bewolkte dag over twee pieken kan worden verdeeld.",
+                "power_change_cost": "Boete per kW vermogenswijziging tussen opeenvolgende tijdstappen voor variabele verbruikers, om snelle schommelingen te dempen. Vereist EMHASS 0.21.0 of nieuwer en \"Draait alleen op vol vermogen\" uit. Laat op nul staan tenzij nodig.",
                 "single_constant": "Aan als onderbreken een probleem zou zijn, zoals bij een wasprogramma.",
                 "minimum_on_time_minutes": "Eenmaal ingeschakeld moet de verbruiker minstens zo lang aan blijven. Beschermt compressorgedreven verbruikers (warmtepompen, vriezers) tegen korte cycli. Nul betekent geen minimum.",
                 "minimum_off_time_minutes": "Eenmaal uitgeschakeld moet de verbruiker minstens zo lang uit blijven. Nul betekent geen minimum.",
@@ -2351,6 +2365,29 @@
             "use_primary_pv": "Aan voor een omvormer alleen voor zon die de al ingestelde zonnepanelen draagt, in plaats van de eerste omvormer."
           }
         },
+        "reconfigure": {
+          "title": "Omvormer bewerken",
+          "menu_options": {
+            "details": "Naam en apparatuur",
+            "battery": "Batterij",
+            "solar": "Zonneprognose",
+            "limits": "Omvormerlimieten",
+            "control": "Omvormerprofiel"
+          }
+        },
+        "details": {
+          "title": "Naam en apparatuur",
+          "data": {
+            "name": "Naam",
+            "has_battery": "Er zit een batterij op deze omvormer",
+            "has_solar": "Er zitten zonnepanelen op deze omvormer",
+            "use_primary_pv": "Verplaats de bestaande zonnepanelen naar deze omvormer"
+          },
+          "data_description": {
+            "has_solar": "Voeg een nieuwe reeks zonnepanelen toe die deze omvormer voedt. Je kiest hierna de prognosebron.",
+            "use_primary_pv": "Aan voor een omvormer alleen voor zon die de al ingestelde zonnepanelen draagt, in plaats van de eerste omvormer."
+          }
+        },
         "battery": {
           "title": "Batterij op deze omvormer",
           "description": "Voer de capaciteit, het vermogen en de sensoren van deze batterij in. De afstemmingsopties hieronder beginnen met de waarden van de eerste batterij. Instellingen die EMHASS op alle batterijen tegelijk toepast (laden van het net, exportregels, dynamische limieten) blijven op het hoofdformulier Batterij.",
@@ -2376,6 +2413,7 @@
                 "soc_target": "Doellaadniveau",
                 "charge_efficiency": "Laadrendement van de batterij",
                 "discharge_efficiency": "Ontlaadrendement van de batterij",
+                "self_discharge_power_w": "Zelfontladingsvermogen van de batterij",
                 "weight_battery_discharge": "Cycluskosten ontladen",
                 "weight_battery_charge": "Cycluskosten laden",
                 "battery_soc_surplus_threshold": "Comfortniveau hoge lading",
@@ -2387,6 +2425,7 @@
               },
               "data_description": {
                 "soc_target": "Waar de optimalisator de batterij aan het einde van de horizon wil achterlaten. Met Eind-laadniveau op \"Geoptimaliseerd\" is dit in plaats daarvan de reservegrens waar het berekende doel nooit onder plant; met \"Vaste %-schuifregelaar\" is dit het exacte niveau dat wordt nagestreefd.",
+                "self_discharge_power_w": "Optioneel. Constant DC-vermogen dat verloren gaat door zelfontlading van de batterij en stand-byverbruik van het BMS, in watt. EMHASS trekt dit af van de laadstatusbalans en laadt bij waar nodig om boven het minimale laadniveau te blijven. 0 schakelt dit uit, wat de standaard is. Vereist EMHASS 0.21.0 of nieuwer; bij een oudere add-on wordt de waarde bewaard maar niet verstuurd.",
                 "weight_battery_discharge": "Wat een kWh uit de batterij je aan slijtage kost, in dezelfde valuta als je prijzen. De optimalisator voegt dit toe aan elke ontlading, dus hij leegt de batterij alleen als het prijsverschil dat hij najaagt de kosten overtreft. 0 betekent vrij cyclen; een ruw uitgangspunt is de prijs van de batterij gedeeld door de gegarandeerde totale doorvoer, vaak 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Dezelfde kosten toegepast op een kWh de batterij in. Laat op 0 als je de hele heen-en-terugweg al in de ontlaadkosten hierboven hebt verwerkt -- beide instellen rekent elke opgeslagen kWh dubbel.",
                 "battery_soc_surplus_threshold": "Het niveau waarboven de batterij een aanhoudingskost krijgt, als hieronder een kost is ingesteld. Op vol blijven staan veroudert een lithiumbatterij sneller, dus dit ontmoedigt urenlang daar blijven.",
@@ -2533,6 +2572,7 @@
                 "charge_power_derating": "Langzamer laden naarmate de batterij vol raakt",
                 "charge_efficiency": "Laadrendement van de batterij",
                 "discharge_efficiency": "Ontlaadrendement van de batterij",
+                "self_discharge_power_w": "Zelfontladingsvermogen van de batterij",
                 "weight_battery_discharge": "Cycluskosten ontladen",
                 "weight_battery_charge": "Cycluskosten laden",
                 "battery_soc_deficit_threshold": "Comfortniveau lage lading",
@@ -2553,6 +2593,7 @@
               },
               "data_description": {
                 "charge_power_derating": "Optioneel. Een BMS verlaagt vaak de toegestane laadstroom naarmate de batterij vol raakt, dus een planning die de hele weg volle kracht aanneemt begint te laat en komt tekort. Elke rij is \"vanaf dit laadniveau, laad met maximaal dit percentage van het Maximale laadvermogen\". Leeg laten behoudt het vaste maximum. Vereist EMHASS 0.18.3 of nieuwer; op een oudere add-on blijft de tabel bewaard maar wordt niet verzonden.",
+                "self_discharge_power_w": "Optioneel. Constant DC-vermogen dat verloren gaat door zelfontlading van de batterij en stand-byverbruik van het BMS, in watt. EMHASS trekt dit af van de laadstatusbalans en laadt bij waar nodig om boven het minimale laadniveau te blijven. 0 schakelt dit uit, wat de standaard is. Vereist EMHASS 0.21.0 of nieuwer; bij een oudere add-on wordt de waarde bewaard maar niet verstuurd.",
                 "weight_battery_discharge": "Wat een kWh uit de batterij je aan slijtage kost, in dezelfde valuta als je prijzen. De optimalisator voegt dit toe aan elke ontlading, dus hij leegt de batterij alleen als het prijsverschil dat hij najaagt de kosten overtreft. 0 betekent vrij cyclen; een ruw uitgangspunt is de prijs van de batterij gedeeld door de gegarandeerde totale doorvoer, vaak 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Dezelfde kosten toegepast op een kWh de batterij in. Laat op 0 als je de hele heen-en-terugweg al in de ontlaadkosten hierboven hebt verwerkt -- beide instellen rekent elke opgeslagen kWh dubbel.",
                 "battery_soc_deficit_threshold": "Het niveau waaronder de batterij een aanhoudingskost krijgt, als hieronder een kost is ingesteld. In tegenstelling tot Minimaal laadniveau is dit een voorkeur, geen limiet -- de planning kan er nog onder gaan als dat duidelijk de moeite waard is.",

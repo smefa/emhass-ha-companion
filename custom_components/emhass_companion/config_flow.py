@@ -48,6 +48,7 @@ from .const import (
     CONF_BATTERY_DISCHARGE_ENERGY_ENTITY,
     CONF_BATTERY_POWER_ENTITY,
     CONF_BATTERY_POWER_INVERT,
+    CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_BATTERY_SOC_DEFICIT_COST,
     CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
     CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -107,7 +108,6 @@ from .const import (
     CONF_INVERTER_AC_OUTPUT_MAX,
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
-    CONF_INVERTER_ENABLED,
     CONF_INVERTER_PHASE,
     CONF_LATEST_END,
     CONF_LOAD,
@@ -128,11 +128,13 @@ from .const import (
     CONF_NOMINAL_POWER,
     CONF_NOMINAL_POWER_EDITED_AT,
     CONF_OPERATING_HOURS,
+    CONF_OVERHEAD_POWER,
     CONF_PHASE_ENTITIES,
     CONF_PHASE_LIMIT_WINDOW_MIN,
     CONF_PHASE_MARGIN_A,
     CONF_PHASE_VOLTAGE_ENTITY,
     CONF_PHASE_VOLTAGE_V,
+    CONF_POWER_CHANGE_COST,
     CONF_POWER_CONTROL_ENTITY,
     CONF_POWER_SENSOR,
     CONF_POWER_SEQUENCE,
@@ -180,6 +182,7 @@ from .const import (
     DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
+    DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
     DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
     DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR,
@@ -2127,8 +2130,10 @@ def deferrable_kind_schema(defaults: dict[str, Any]) -> dict[Any, Any]:
 DEFERRABLE_ADVANCED_KEYS: Final = frozenset(
     {
         CONF_MINIMUM_POWER,
+        CONF_OVERHEAD_POWER,
         CONF_SEMI_CONTINUOUS,
         CONF_STARTUP_PENALTY,
+        CONF_POWER_CHANGE_COST,
         CONF_SINGLE_CONSTANT,
         CONF_MAX_STARTUPS,
         CONF_MINIMUM_ON_TIME,
@@ -2216,11 +2221,23 @@ def deferrable_schema(
                         min=0, max=100000, step=10, unit_of_measurement="W", mode="box"
                     )
                 ),
+                vol.Optional(
+                    CONF_OVERHEAD_POWER, default=defaults.get(CONF_OVERHEAD_POWER, 0)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=100000, step=10, unit_of_measurement="W", mode="box"
+                    )
+                ),
                 vol.Required(
                     CONF_SEMI_CONTINUOUS, default=defaults.get(CONF_SEMI_CONTINUOUS, True)
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_STARTUP_PENALTY, default=defaults.get(CONF_STARTUP_PENALTY, 0)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0, max=100, step="any", mode="box")
+                ),
+                vol.Optional(
+                    CONF_POWER_CHANGE_COST, default=defaults.get(CONF_POWER_CHANGE_COST, 0)
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(min=0, max=100, step="any", mode="box")
                 ),
@@ -3374,6 +3391,7 @@ FLEET_BATTERY_ADVANCED_KEYS: Final = (
     "soc_target",
     CONF_CHARGE_EFFICIENCY,
     CONF_DISCHARGE_EFFICIENCY,
+    CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
@@ -3464,6 +3482,8 @@ class InverterSubentryFlow(ConfigSubentryFlow):
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
+        self._removed_keys: set[str] = set()
+        self._pending_steps: list[str] = []
         self._pv_key: str = ""
         self._pv_profiles: dict[str, Profile] = {}
         self._control_key: str = ""
@@ -3510,7 +3530,12 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         return {
             key: primary[key]
             for key in FLEET_BATTERY_ADVANCED_KEYS
-            if key in primary and key != CONF_BATTERY_SOC_FINAL_REWARD_FACTOR
+            if key in primary
+            and key
+            not in (
+                CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
+                CONF_BATTERY_SELF_DISCHARGE_POWER,
+            )
         }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -3528,26 +3553,88 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         ):
             return self.async_abort(reason="primary_pv_native")
 
+        return await self._async_step_kind("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        version = self._backend_version()
+        if version and not version_at_least(version, MIN_EMHASS_VERSION_FLEET):
+            return self.async_abort(
+                reason="emhass_too_old",
+                description_placeholders={"min_version": MIN_EMHASS_VERSION_FLEET},
+            )
+
+        stored = self._stored
+        self._data = {}
+        self._removed_keys = set()
+        self._pending_steps = []
+
+        menu_options = ["details"]
+        if stored.get(CONF_HAS_BATTERY):
+            menu_options.append("battery")
+        if stored.get(CONF_HAS_SOLAR) and not stored.get(CONF_USE_PRIMARY_PV):
+            menu_options.append("solar")
+        menu_options.append("limits")
+        if stored.get(CONF_HAS_BATTERY):
+            menu_options.append("control")
+        return self.async_show_menu(step_id="reconfigure", menu_options=menu_options)
+
+    async def async_step_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step_kind("details", user_input)
+
+    async def _async_step_kind(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
         pv0 = self._pv0_available()
         errors: dict[str, str] = {}
         if user_input is not None:
             solar = bool(user_input.get(CONF_HAS_SOLAR)) or bool(
                 user_input.get(CONF_USE_PRIMARY_PV)
             )
-            if not user_input.get(CONF_HAS_BATTERY) and not solar:
+            has_battery = bool(user_input.get(CONF_HAS_BATTERY))
+            use_primary_pv = bool(user_input.get(CONF_USE_PRIMARY_PV)) and pv0
+            if not has_battery and not solar:
                 errors["base"] = "nothing_attached"
             else:
-                self._data = {
-                    CONF_NAME: user_input[CONF_NAME].strip(),
-                    CONF_HAS_BATTERY: bool(user_input.get(CONF_HAS_BATTERY)),
+                name = user_input[CONF_NAME].strip()
+                if self.source == SOURCE_RECONFIGURE:
+                    name = name or self._get_reconfigure_subentry().title
+                kind_data = {
+                    CONF_NAME: name,
+                    CONF_HAS_BATTERY: has_battery,
                     CONF_HAS_SOLAR: solar,
-                    CONF_USE_PRIMARY_PV: bool(user_input.get(CONF_USE_PRIMARY_PV)) and pv0,
+                    CONF_USE_PRIMARY_PV: use_primary_pv,
                 }
+                if self.source == SOURCE_RECONFIGURE:
+                    stored = self._stored
+                    self._data.update(kind_data)
+                    self._removed_keys = set()
+                    if not has_battery:
+                        self._data.pop(CONF_FLEET_BATTERY, None)
+                        self._data.pop(CONF_FLEET_CONTROL, None)
+                        self._removed_keys.update({CONF_FLEET_BATTERY, CONF_FLEET_CONTROL})
+                    if not (solar and not use_primary_pv):
+                        self._data.pop(CONF_FLEET_PV, None)
+                        self._removed_keys.add(CONF_FLEET_PV)
+                    self._pending_steps = []
+                    if has_battery and not stored.get(CONF_FLEET_BATTERY):
+                        self._pending_steps.append("battery")
+                    if solar and not use_primary_pv and not stored.get(CONF_FLEET_PV):
+                        self._pending_steps.append("solar")
+                    if has_battery and not stored.get(CONF_FLEET_BATTERY):
+                        self._pending_steps.append("control")
+                    if not stored.get(CONF_FLEET_LIMITS):
+                        self._pending_steps.append("limits")
+                else:
+                    self._data = kind_data
                 return await self._async_next("kind")
 
         return self.async_show_form(
-            last_step=False,
-            step_id="user",
+            last_step=self.source == SOURCE_RECONFIGURE,
+            step_id=step_id,
             data_schema=vol.Schema(
                 fleet_kind_schema(
                     user_input or self._stored or {CONF_HAS_BATTERY: True}, pv0_available=pv0
@@ -3557,20 +3644,26 @@ class InverterSubentryFlow(ConfigSubentryFlow):
             description_placeholders={"min_version": MIN_EMHASS_VERSION_FLEET},
         )
 
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        return await self.async_step_user(user_input)
-
     async def _async_next(self, after: str) -> SubentryFlowResult:
         """Skip the steps this inverter's answers make irrelevant."""
+        if self.source == SOURCE_RECONFIGURE:
+            if not self._pending_steps:
+                return self._finish()
+            step = self._pending_steps.pop(0)
+            if step == "battery":
+                return await self.async_step_battery()
+            if step == "solar":
+                return await self.async_step_solar()
+            if step == "control":
+                return await self.async_step_control()
+            return await self.async_step_limits()
         if after == "kind" and self._data[CONF_HAS_BATTERY]:
             return await self.async_step_battery()
         if after in ("kind", "battery") and (
             self._data[CONF_HAS_SOLAR] and not self._data[CONF_USE_PRIMARY_PV]
         ):
             return await self.async_step_solar()
-        if self._data[CONF_HAS_BATTERY]:
+        if after != "control" and self._data[CONF_HAS_BATTERY]:
             return await self.async_step_control()
         return await self.async_step_limits()
 
@@ -3589,7 +3682,8 @@ class InverterSubentryFlow(ConfigSubentryFlow):
                 self._control_key = key
                 self._control_profiles = profiles
                 return await self.async_step_control_options()
-            return await self.async_step_limits()
+            self._removed_keys.add(CONF_FLEET_CONTROL)
+            return await self._async_next("control")
 
         return self.async_show_form(
             last_step=False,
@@ -3606,11 +3700,12 @@ class InverterSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         profile = self._control_profiles[self._control_key]
         if user_input is not None or not profile.options:
+            self._removed_keys.discard(CONF_FLEET_CONTROL)
             self._data[CONF_FLEET_CONTROL] = {
                 CONF_PROFILE: self._control_key,
                 CONF_PROFILE_OPTIONS: _flatten_sections(user_input) if user_input else {},
             }
-            return await self.async_step_limits()
+            return await self._async_next("control")
 
         stored = self._stored.get(CONF_FLEET_CONTROL) or {}
         suggested = (
@@ -3619,7 +3714,7 @@ class InverterSubentryFlow(ConfigSubentryFlow):
             else _suggested_entities(self.hass, profile)
         )
         return self.async_show_form(
-            last_step=False,
+            last_step=self.source == SOURCE_RECONFIGURE and not self._pending_steps,
             step_id="control_options",
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(profile.selector_schema(hass=self.hass)),
@@ -3651,7 +3746,7 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         else:
             defaults = self._battery_defaults()
         return self.async_show_form(
-            last_step=False,
+            last_step=self.source == SOURCE_RECONFIGURE and not self._pending_steps,
             step_id="battery",
             data_schema=vol.Schema(fleet_battery_schema(defaults, advanced_open=bool(errors))),
             errors=errors,
@@ -3713,7 +3808,7 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         if stored.get(CONF_PROFILE) != self._pv_key:
             suggested = {}
         return self.async_show_form(
-            last_step=False,
+            last_step=self.source == SOURCE_RECONFIGURE and not self._pending_steps,
             step_id="solar_options",
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(profile.selector_schema(hass=self.hass)),
@@ -3746,7 +3841,10 @@ class InverterSubentryFlow(ConfigSubentryFlow):
             if not defaults:
                 # A battery-only inverter is AC-coupled: lossless conversion in
                 # both directions would let EMHASS cycle energy for free.
-                lossy = self._data[CONF_HAS_BATTERY] and not self._data[CONF_HAS_SOLAR]
+                current = {**self._stored, **self._data}
+                lossy = bool(current.get(CONF_HAS_BATTERY)) and not bool(
+                    current.get(CONF_HAS_SOLAR)
+                )
                 if lossy:
                     defaults = {
                         CONF_INVERTER_EFFICIENCY_DC_AC: DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
@@ -3759,17 +3857,20 @@ class InverterSubentryFlow(ConfigSubentryFlow):
         )
 
     def _finish(self) -> SubentryFlowResult:
-        data = dict(self._data)
         if self.source == SOURCE_RECONFIGURE:
-            enabled = self._get_reconfigure_subentry().data.get(CONF_INVERTER_ENABLED)
-            if enabled is not None:
-                data[CONF_INVERTER_ENABLED] = enabled
+            subentry = self._get_reconfigure_subentry()
+            data = dict(subentry.data)
+            for key in self._removed_keys:
+                data.pop(key, None)
+            data.update(self._data)
+            title = data.get(CONF_NAME) or subentry.title
             return self.async_update_and_abort(
                 self._get_entry(),
-                self._get_reconfigure_subentry(),
-                title=data[CONF_NAME],
+                subentry,
+                title=title,
                 data=data,
             )
+        data = dict(self._data)
         return self.async_create_entry(title=data[CONF_NAME], data=data)
 
 
@@ -3934,6 +4035,7 @@ def _battery_efficiency_note(defaults: dict[str, Any]) -> str:
 BATTERY_ADVANCED_KEYS: Final = frozenset(
     {
         CONF_CHARGE_POWER_DERATING,
+        CONF_BATTERY_SELF_DISCHARGE_POWER,
         CONF_CHARGE_EFFICIENCY,
         CONF_DISCHARGE_EFFICIENCY,
         CONF_WEIGHT_BATTERY_DISCHARGE,
@@ -3996,6 +4098,16 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
                 min=0, max=100000, step=100, unit_of_measurement="W", mode="box"
+            )
+        ),
+        vol.Optional(
+            CONF_BATTERY_SELF_DISCHARGE_POWER,
+            default=defaults.get(
+                CONF_BATTERY_SELF_DISCHARGE_POWER, DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+            ),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0, max=5000, step=1, unit_of_measurement="W", mode="box"
             )
         ),
         # SOC-dependent charge ceiling (EMHASS 0.18.3+). Repeating rows of

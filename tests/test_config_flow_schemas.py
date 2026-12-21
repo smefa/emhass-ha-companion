@@ -1129,6 +1129,22 @@ def test_a_basic_only_save_keeps_the_stored_end_soc_reward_factor():
     assert section["battery_soc_final_reward_factor"] == 0.6
 
 
+def test_self_discharge_power_lives_in_advanced_for_primary_and_fleet_batteries():
+    from custom_components.emhass_companion.config_flow import fleet_battery_schema
+    from custom_components.emhass_companion.const import CONF_BATTERY_SELF_DISCHARGE_POWER
+
+    for schema in (battery_schema({}), fleet_battery_schema({})):
+        top = {str(k) for k in schema} - {ADVANCED_SECTION}
+        advanced = {str(k) for k in _advanced_keys(schema)}
+        assert CONF_BATTERY_SELF_DISCHARGE_POWER in advanced
+        assert CONF_BATTERY_SELF_DISCHARGE_POWER not in top
+
+    section = vol.Schema(battery_schema({"self_discharge_power_w": 40}))(
+        {"use_battery": True, ADVANCED_SECTION: {}}
+    )[ADVANCED_SECTION]
+    assert section["self_discharge_power_w"] == 40
+
+
 def test_room_offers_the_cop_curve_in_advanced_at_setup_and_flat_on_reconfigure():
     setup = thermal_schema({}, initial=True)
     advanced = next(value for key, value in setup.items() if str(key) == "advanced")
@@ -1164,3 +1180,16 @@ def test_deferrable_offers_strict_time_window_in_advanced_at_setup_and_flat_on_r
     assert "strict_time_window" not in {str(key) for key in surplus_adv.schema.schema}
 
     assert "strict_time_window" in {str(key) for key in deferrable_schema({}, initial=False)}
+
+
+def test_deferrable_offers_overhead_and_power_change_cost_in_advanced_at_setup():
+    setup = deferrable_schema({}, initial=True)
+    advanced = next(value for key, value in setup.items() if str(key) == ADVANCED_SECTION)
+    adv_keys = {str(key) for key in advanced.schema.schema}
+    assert {"overhead_power_w", "power_change_cost"} <= adv_keys
+    assert "overhead_power_w" not in {str(key) for key in setup}
+    assert "power_change_cost" not in {str(key) for key in setup}
+
+    reconfigure_keys = {str(key) for key in deferrable_schema({}, initial=False)}
+    assert "overhead_power_w" not in reconfigure_keys
+    assert "power_change_cost" not in reconfigure_keys

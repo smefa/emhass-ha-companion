@@ -787,9 +787,11 @@ def check_array_lengths(payload: dict, report: Report) -> None:
         per_load_keys = [
             "nominal_power_of_deferrable_loads",
             "minimum_power_of_deferrable_loads",
+            "overhead_power_of_deferrable_loads",
             "operating_hours_of_each_deferrable_load",
             "start_timesteps_of_each_deferrable_load",
             "end_timesteps_of_each_deferrable_load",
+            "deferrable_power_change_cost",
             "deferrable_load_max_cost",
         ]
         for key in per_load_keys:
