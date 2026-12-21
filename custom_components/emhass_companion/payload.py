@@ -2730,7 +2730,11 @@ def _deferrable_settings(
                     longest = max(longest, current)
                 fits = longest >= remaining
             else:
-                if overhead_supported and row.overhead_power_w > 0 and nominal > row.overhead_power_w:
+                if (
+                    overhead_supported
+                    and row.overhead_power_w > 0
+                    and nominal > row.overhead_power_w
+                ):
                     effective = [
                         max(
                             0.0,
@@ -2791,9 +2795,7 @@ def _deferrable_settings(
     }
 
     if overhead_supported:
-        settings["overhead_power_of_deferrable_loads"] = [
-            row.overhead_power_w for row in described
-        ]
+        settings["overhead_power_of_deferrable_loads"] = [row.overhead_power_w for row in described]
     elif any(row.overhead_power_w > 0 for row in described):
         warnings.append(
             f"Overhead power while running requires EMHASS "
