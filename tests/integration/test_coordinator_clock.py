@@ -41,10 +41,7 @@ def _plan_from_rows(generated_at: datetime, rows: list[tuple[datetime, float]]) 
             "status": "ok",
             "generated_at": generated_at.isoformat(),
             "emhass_schema_version": "1.0",
-            "plan": [
-                {"timestamp": ts.isoformat(), "P_deferrable0": power}
-                for ts, power in rows
-            ],
+            "plan": [{"timestamp": ts.isoformat(), "P_deferrable0": power} for ts, power in rows],
         }
     )
     assert plan is not None
@@ -70,9 +67,7 @@ class _PublishedState:
     def record(self) -> None:
         self.writes += 1
         self.value = (
-            self.entity.is_on
-            if hasattr(self.entity, "is_on")
-            else self.entity.native_value
+            self.entity.is_on if hasattr(self.entity, "is_on") else self.entity.native_value
         )
         self.attributes = self.entity.extra_state_attributes
 
@@ -245,9 +240,7 @@ async def test_replacing_plan_cancels_old_boundary_on_both_publish_paths(
             coordinator,
             "_async_update_data",
             new=AsyncMock(
-                return_value=EmhassData(
-                    plan=plan_c, last_success=t_old, load_order=[subentry_id]
-                )
+                return_value=EmhassData(plan=plan_c, last_success=t_old, load_order=[subentry_id])
             ),
         ):
             await coordinator.async_refresh()
@@ -294,9 +287,7 @@ async def test_stale_deadline_fires_between_plan_rows(
     t_publish = datetime(2026, 12, 22, 14, 44, 48, tzinfo=UTC)
     freezer.move_to(t_publish)
 
-    coordinator, subentry_id, _ = make_coordinator(
-        time_step_minutes=15, mpc_interval_minutes=7
-    )
+    coordinator, subentry_id, _ = make_coordinator(time_step_minutes=15, mpc_interval_minutes=7)
     t_stale = t_publish + coordinator.config.stale_after
     t_row0 = datetime(2026, 12, 22, 14, 45, 0, tzinfo=UTC)
     rows = [(t_row0 + timedelta(minutes=15 * i), 0.0) for i in range(6)]

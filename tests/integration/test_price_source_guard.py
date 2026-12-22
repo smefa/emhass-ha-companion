@@ -40,7 +40,9 @@ PRICE_ENTITY = "sensor.octopus_cosy_forecast"
 SELL_ENTITY = "sensor.export_forecast"
 
 
-def _slots(start: datetime, count: int, step_minutes: int = 30, value: float = 0.135944) -> list[dict]:
+def _slots(
+    start: datetime, count: int, step_minutes: int = 30, value: float = 0.135944
+) -> list[dict]:
     return [
         {
             "start": (start + timedelta(minutes=step_minutes * i)).isoformat(),
@@ -264,7 +266,7 @@ async def test_expired_independent_sell_price_is_rejected(hass: HomeAssistant) -
 
     with (
         patch("custom_components.emhass_companion.coordinator.dt_util.utcnow", return_value=NOW),
-        pytest.raises(ProfileError, match="sell price profile .* has expired"),
+        pytest.raises(ProfileError, match=r"sell price profile .* has expired"),
     ):
         await coordinator._build(ACTION_MPC)
 
@@ -458,4 +460,3 @@ async def test_overlapping_failed_dayahead_runs_do_not_arm_cooldown(
     assert results == [False, False]
     assert scheduler._dayahead_in_flight == 0
     assert scheduler._last_dayahead is None
-

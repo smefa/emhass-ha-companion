@@ -936,9 +936,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         if self._unsub_tick is not None:
             self._unsub_tick()
         self._clock_scheduled_at = target
-        self._unsub_tick = async_track_point_in_utc_time(
-            self.hass, self._async_tick, target
-        )
+        self._unsub_tick = async_track_point_in_utc_time(self.hass, self._async_tick, target)
 
     @callback
     def async_start_pv_live_tracking(self) -> None:
