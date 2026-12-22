@@ -40,6 +40,12 @@ async def async_set_plan(coordinator, load, data: Any) -> None:
     if not load.is_water_tank or load.hot_water_periods is None:
         raise ValueError("This load does not have a hot-water period plan")
     plan = canonical_plan(data)
+    try:
+        current = canonical_plan(load.hot_water_periods)
+    except (TypeError, ValueError):
+        current = None
+    if current == plan:
+        return
     entry = coordinator.config_entry
     subentry = entry.subentries[load.subentry_id]
     # Config entry notifications may run synchronously. Publish the runtime

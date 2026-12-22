@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import timedelta
+import math
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -46,6 +47,8 @@ from .hot_water_plan import PeriodEnergy, async_setup_period_entities
 from .thermal import MAX_THERMAL_TEMPERATURE, MIN_THERMAL_TEMPERATURE
 
 PARALLEL_UPDATES = 0
+
+_INT_NUMBER_KEYS = frozenset({"surplus_priority", "max_startups"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -841,6 +844,15 @@ class LoadNumber(EmhassLoadEntity, RestoreNumber):
                     if self.load.is_water_tank
                     else "Temperatures must satisfy setback <= comfort <= maximum"
                 )
+        current = self.entity_description.get_fn(self.load)
+        if self.entity_description.key in _INT_NUMBER_KEYS:
+            unchanged = int(value) == current
+        else:
+            unchanged = math.isclose(value, current, rel_tol=1e-9, abs_tol=1e-9)
+        if unchanged:
+            if self.load.is_measured_room:
+                self._check_thermal_reachability()
+            return
         self.entity_description.set_fn(self.load, value)
         self.load.invalidate_battery_lockout()
         self.load.notify()
