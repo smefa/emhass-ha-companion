@@ -187,6 +187,7 @@ def resolve_load_window(
     start_at: datetime | None = None,
     end_at: datetime | None = None,
     strict_time_window: bool = False,
+    roll_to_next_window: bool = False,
 ) -> LoadWindow:
     """Combine every kind of "when may this run" into timestep indices.
 
@@ -211,7 +212,6 @@ def resolve_load_window(
     is "may begin immediately", an end of 0 "may run to the end of the
     horizon".
     """
-    warnings: list[str] = []
     local_start = dt_util.as_local(grid_start)
     step_seconds = step.total_seconds()
 
@@ -226,212 +226,273 @@ def resolve_load_window(
         """
         return (moment.astimezone(UTC) - local_start.astimezone(UTC)).total_seconds() / step_seconds
 
-    opens_at, closes_at = _resolve_wall_clock(earliest, latest, local_start)
+    def _resolve_occurrence(
+        opens_at: datetime | None,
+        closes_at: datetime | None,
+        *,
+        check_horizon_fit: bool,
+    ) -> LoadWindow:
+        warnings: list[str] = []
 
-    # A derived window narrows a standing one, never widens it: both are hard,
-    # so the intersection is the only safe reading. Deliberately folded in
-    # before the deadline logic below, so a deadline still measures itself
-    # against whatever the two windows leave.
-    opens_at_is_hard = strict_time_window
-    if start_at is not None and (opens_at is None or start_at > opens_at):
-        opens_at = start_at
-        opens_at_is_hard = True
-    if end_at is not None and (closes_at is None or end_at < closes_at):
-        closes_at = end_at
+        # A derived window narrows a standing one, never widens it: both are hard,
+        # so the intersection is the only safe reading. Deliberately folded in
+        # before the deadline logic below, so a deadline still measures itself
+        # against whatever the two windows leave.
+        opens_at_is_hard = strict_time_window
+        if start_at is not None and (opens_at is None or start_at > opens_at):
+            opens_at = start_at
+            opens_at_is_hard = True
+        if end_at is not None and (closes_at is None or end_at < closes_at):
+            closes_at = end_at
 
-    ends_at = closes_at
-    end_is_deadline = False
-    if deadline is not None:
-        if closes_at is None or deadline < closes_at:
-            ends_at = deadline
-            end_is_deadline = True
+        ends_at = closes_at
+        end_is_deadline = False
+        if deadline is not None:
+            if closes_at is None or deadline < closes_at:
+                ends_at = deadline
+                end_is_deadline = True
 
-        # An explicit, dated request beats a standing preference: a deadline
-        # that expires before the window even opens would otherwise leave the
-        # load unable to run at all, and a request that silently does nothing
-        # for hours is worse than one that breaks quiet hours audibly. But a
-        # window opened by start_at is not a preference -- it is a surplus
-        # load's "only while the sun is actually spare" (see
-        # DeferrableLoad.start_at), and running outside it means importing
-        # grid power, the one thing such a load must never do. So only the
-        # soft, wall-clock case gets relaxed; a hard start stays put and the
-        # deadline is simply missed, same as any other window too narrow to
-        # meet it.
-        if opens_at is not None and deadline <= opens_at and not opens_at_is_hard:
-            local_opens_at = dt_util.as_local(opens_at)
-            warnings.append(
-                f"{name}: the requested deadline falls before its time window opens "
-                f"({local_opens_at:%H:%M}); running as soon as possible instead."
-            )
-            opens_at = None
-            ends_at = deadline
-            end_is_deadline = True
-
-    # Rounded, not ceiled. ``opens_at`` is almost always a clean boundary --
-    # a wall-clock time, or a surplus window derived from plan rows on their
-    # own grid -- while ``grid_start`` is the literal instant this run
-    # happened to launch, essentially never exactly on that grid. Ceiling
-    # treats *any* fractional remainder as a full step still to wait out, so
-    # a run that starts mere seconds before its own window opens would be
-    # told to wait a whole extra step regardless -- silently discarding
-    # nearly all of a real, already-open timestep, every single run. Rounding
-    # only pushes the start out when opens_at is genuinely closer to the next
-    # step than this one, which is the case an index is coarse enough to
-    # actually get wrong.
-    start_index = 0 if opens_at is None else max(round(elapsed_steps(opens_at)), 0)
-    opens_beyond_horizon = False
-    if start_index >= horizon_steps:
-        # EMHASS has no index meaning "not this cycle" -- 0 is "may begin
-        # immediately", the opposite of what a window that hasn't opened yet
-        # needs to say. Clamping to 0 would tell EMHASS the load is free to
-        # run right now, e.g. scheduling a quiet-hours-only load mid-day on a
-        # short-horizon MPC run that can't see as far as its window. The flag
-        # lets the caller park the load's hours instead of trusting this index.
-        warnings.append(
-            f"{name}: its time window opens beyond the {horizon_steps}-step horizon, "
-            f"so it will not be scheduled to run this cycle."
-        )
-        start_index = 0
-        opens_beyond_horizon = True
-
-    closed = False
-    horizon_too_short = False
-    if ends_at is None:
-        end_index = 0
-    else:
-        end_index = math.floor(elapsed_steps(ends_at))
-        if not end_is_deadline and end_index <= 0:
-            # Floored to the current step: what is left of the window is less
-            # than a step. Sent as-is, 0 would mean "run whenever", lifting the
-            # very end the window exists for; the window has simply closed for
-            # this cycle. (A deadline gets the earliest-opportunity relaxation
-            # below instead -- it was asked for explicitly.)
-            closed = True
-            end_index = 0
-        elif end_index >= horizon_steps:
-            # Beyond the horizon is the same as unconstrained, and saying so
-            # keeps EMHASS from clamping a nonsensical index. A deadline that
-            # starts out here becomes binding on its own as later runs advance
-            # the horizon towards it.
-            end_index = 0
-        elif (
-            not opens_beyond_horizon
-            and end_is_deadline
-            and end_index - start_index < operating_steps
-        ):
-            # The deadline can no longer be met -- either it has passed, or the
-            # run no longer fits in what is left of it, which is the ordinary
-            # outcome of an anchored deadline as the clock advances towards it.
-            #
-            # Both must be relaxed rather than sent as-is. Asking EMHASS to fit
-            # a run into a window too small for it makes the *whole problem*
-            # infeasible, taking the battery and every other load down with it;
-            # and falling through to 0 would turn a missed deadline into
-            # "whenever", the one answer the user definitely did not ask for.
-            # Scheduling it as soon as it physically fits misses the deadline
-            # by as little as possible, which is the nearest thing to what was
-            # actually requested.
-            needed = max(operating_steps, 1)
-            if strict_time_window:
-                soonest = start_index + needed
-                closes_index = (
-                    math.floor(elapsed_steps(closes_at)) if closes_at is not None else None
+            # An explicit, dated request beats a standing preference: a deadline
+            # that expires before the window even opens would otherwise leave the
+            # load unable to run at all, and a request that silently does nothing
+            # for hours is worse than one that breaks quiet hours audibly. But a
+            # window opened by start_at is not a preference -- it is a surplus
+            # load's "only while the sun is actually spare" (see
+            # DeferrableLoad.start_at), and running outside it means importing
+            # grid power, the one thing such a load must never do. So only the
+            # soft, wall-clock case gets relaxed; a hard start stays put and the
+            # deadline is simply missed, same as any other window too narrow to
+            # meet it.
+            if opens_at is not None and deadline <= opens_at and not opens_at_is_hard:
+                local_opens_at = dt_util.as_local(opens_at)
+                warnings.append(
+                    f"{name}: the requested deadline falls before its time window opens "
+                    f"({local_opens_at:%H:%M}); running as soon as possible instead."
                 )
-                if closes_index is not None and closes_index <= 0:
-                    closed = True
-                    end_index = 0
-                elif (
-                    closes_index is not None
-                    and closes_index < horizon_steps
-                    and soonest > closes_index
-                ):
-                    # A strict window closes before the run can finish: never
-                    # stretch past latest_end; fall through to too_narrow so
-                    # the caller skips this occurrence cleanly.
-                    end_index = closes_index
-                    end_is_deadline = False
-                elif soonest > horizon_steps:
-                    # The strict window opens inside the horizon, but not
-                    # enough steps remain before the horizon ends for the full
-                    # run. Park until the horizon advances far enough.
-                    horizon_too_short = True
-                    end_index = 0
-                    warnings.append(
-                        f"{name}: needs {operating_steps} steps; only "
-                        f"{max(horizon_steps - start_index, 0)} remain in the "
-                        f"{horizon_steps}-step horizon after its time window opens; "
-                        f"skipped for this plan."
+                opens_at = None
+                ends_at = deadline
+                end_is_deadline = True
+
+        # Rounded, not ceiled. ``opens_at`` is almost always a clean boundary --
+        # a wall-clock time, or a surplus window derived from plan rows on their
+        # own grid -- while ``grid_start`` is the literal instant this run
+        # happened to launch, essentially never exactly on that grid. Ceiling
+        # treats *any* fractional remainder as a full step still to wait out, so
+        # a run that starts mere seconds before its own window opens would be
+        # told to wait a whole extra step regardless -- silently discarding
+        # nearly all of a real, already-open timestep, every single run. Rounding
+        # only pushes the start out when opens_at is genuinely closer to the next
+        # step than this one, which is the case an index is coarse enough to
+        # actually get wrong.
+        start_index = 0 if opens_at is None else max(round(elapsed_steps(opens_at)), 0)
+        opens_beyond_horizon = False
+        if start_index >= horizon_steps:
+            # EMHASS has no index meaning "not this cycle" -- 0 is "may begin
+            # immediately", the opposite of what a window that hasn't opened yet
+            # needs to say. Clamping to 0 would tell EMHASS the load is free to
+            # run right now, e.g. scheduling a quiet-hours-only load mid-day on a
+            # short-horizon MPC run that can't see as far as its window. The flag
+            # lets the caller park the load's hours instead of trusting this index.
+            warnings.append(
+                f"{name}: its time window opens beyond the {horizon_steps}-step horizon, "
+                f"so it will not be scheduled to run this cycle."
+            )
+            start_index = 0
+            opens_beyond_horizon = True
+
+        closed = False
+        horizon_too_short = False
+        if ends_at is None:
+            end_index = 0
+        else:
+            end_index = math.floor(elapsed_steps(ends_at))
+            if not end_is_deadline and end_index <= 0:
+                # Floored to the current step: what is left of the window is less
+                # than a step. Sent as-is, 0 would mean "run whenever", lifting the
+                # very end the window exists for; the window has simply closed for
+                # this cycle. (A deadline gets the earliest-opportunity relaxation
+                # below instead -- it was asked for explicitly.)
+                closed = True
+                end_index = 0
+            elif end_index >= horizon_steps:
+                # Beyond the horizon is the same as unconstrained, and saying so
+                # keeps EMHASS from clamping a nonsensical index. A deadline that
+                # starts out here becomes binding on its own as later runs advance
+                # the horizon towards it.
+                end_index = 0
+            elif (
+                not opens_beyond_horizon
+                and end_is_deadline
+                and end_index - start_index < operating_steps
+            ):
+                # The deadline can no longer be met -- either it has passed, or the
+                # run no longer fits in what is left of it, which is the ordinary
+                # outcome of an anchored deadline as the clock advances towards it.
+                #
+                # Both must be relaxed rather than sent as-is. Asking EMHASS to fit
+                # a run into a window too small for it makes the *whole problem*
+                # infeasible, taking the battery and every other load down with it;
+                # and falling through to 0 would turn a missed deadline into
+                # "whenever", the one answer the user definitely did not ask for.
+                # Scheduling it as soon as it physically fits misses the deadline
+                # by as little as possible, which is the nearest thing to what was
+                # actually requested.
+                needed = max(operating_steps, 1)
+                if strict_time_window:
+                    soonest = start_index + needed
+                    closes_index = (
+                        math.floor(elapsed_steps(closes_at)) if closes_at is not None else None
                     )
-                else:
-                    if opens_at is not None and deadline is not None and deadline <= opens_at:
-                        local_opens_at = dt_util.as_local(opens_at)
+                    if closes_index is not None and closes_index <= 0:
+                        closed = True
+                        end_index = 0
+                    elif (
+                        closes_index is not None
+                        and closes_index < horizon_steps
+                        and soonest > closes_index
+                    ):
+                        # A strict window closes before the run can finish: never
+                        # stretch past latest_end; fall through to too_narrow so
+                        # the caller skips this occurrence cleanly.
+                        end_index = closes_index
+                        end_is_deadline = False
+                    elif soonest > horizon_steps:
+                        # The strict window opens inside the horizon, but not
+                        # enough steps remain before the horizon ends for the full
+                        # run. Park until the horizon advances far enough.
+                        horizon_too_short = True
+                        end_index = 0
                         warnings.append(
-                            f"{name}: its deadline falls before its time window opens "
-                            f"({local_opens_at:%H:%M}); scheduling it at the earliest "
-                            f"opportunity from {local_opens_at:%H:%M} instead."
+                            f"{name}: needs {operating_steps} steps; only "
+                            f"{max(horizon_steps - start_index, 0)} remain in the "
+                            f"{horizon_steps}-step horizon after its time window opens; "
+                            f"skipped for this plan."
+                        )
+                    else:
+                        if opens_at is not None and deadline is not None and deadline <= opens_at:
+                            local_opens_at = dt_util.as_local(opens_at)
+                            warnings.append(
+                                f"{name}: its deadline falls before its time window opens "
+                                f"({local_opens_at:%H:%M}); scheduling it at the earliest "
+                                f"opportunity from {local_opens_at:%H:%M} instead."
+                            )
+                        else:
+                            missed = (
+                                "has already passed"
+                                if end_index <= start_index
+                                else "no longer leaves room for the full run"
+                            )
+                            warnings.append(
+                                f"{name}: its deadline {missed}; scheduling it at the earliest "
+                                f"opportunity instead."
+                            )
+                        # EMHASS's end_index == 0 means "to the end of the horizon".
+                        end_index = 0 if soonest == horizon_steps else soonest
+                else:
+                    soonest = start_index + needed
+                    if check_horizon_fit and soonest > horizon_steps:
+                        horizon_too_short = True
+                        end_index = 0
+                        warnings.append(
+                            f"{name}: needs {operating_steps} steps; only "
+                            f"{max(horizon_steps - start_index, 0)} remain in the "
+                            f"{horizon_steps}-step horizon after its time window opens; "
+                            f"skipped for this plan."
                         )
                     else:
                         missed = (
                             "has already passed"
                             if end_index <= start_index
-                            else "no longer leaves room for the full run"
+                            else ("no longer leaves room for the full run")
                         )
                         warnings.append(
-                            f"{name}: its deadline {missed}; scheduling it at the earliest "
-                            f"opportunity instead."
+                            f"{name}: its deadline {missed}; scheduling it at the earliest opportunity instead."
                         )
-                    # EMHASS's end_index == 0 means "to the end of the horizon".
-                    end_index = 0 if soonest == horizon_steps else soonest
-            else:
-                soonest = min(start_index + needed, horizon_steps - 1)
-                missed = (
-                    "has already passed"
-                    if end_index <= start_index
-                    else ("no longer leaves room for the full run")
-                )
-                warnings.append(
-                    f"{name}: its deadline {missed}; scheduling it at the earliest opportunity instead."
-                )
-                end_index = max(soonest, 0)
+                        if check_horizon_fit:
+                            end_index = 0 if soonest == horizon_steps else soonest
+                        else:
+                            end_index = max(min(soonest, horizon_steps - 1), 0)
 
+        if (
+            not horizon_too_short
+            and (strict_time_window or check_horizon_fit)
+            and not opens_beyond_horizon
+            and not closed
+            and operating_steps > 0
+            and end_index == 0
+            and horizon_steps - start_index < operating_steps
+        ):
+            horizon_too_short = True
+            warnings.append(
+                f"{name}: needs {operating_steps} steps; only "
+                f"{max(horizon_steps - start_index, 0)} remain in the "
+                f"{horizon_steps}-step horizon after its time window opens; "
+                f"skipped for this plan."
+            )
+
+        too_narrow = horizon_too_short or (
+            not opens_beyond_horizon
+            and operating_steps > 0
+            and end_index > 0
+            and not end_is_deadline
+            and end_index - start_index < operating_steps
+        )
+        if too_narrow and not horizon_too_short:
+            # Not an error in the configuration: a daily window the clock has
+            # partly consumed. The hard end is the user's rule, so it is neither
+            # widened nor is the run shortened; the caller skips this occurrence
+            # only, since EMHASS would reject the whole problem and name no load.
+            closes = dt_util.as_local(grid_start + step * end_index).strftime("%H:%M")
+            warnings.append(
+                f"{name}: needs {operating_steps} steps; only {max(end_index - start_index, 0)} "
+                f"remain before {closes}; skipped for this plan."
+            )
+
+        return LoadWindow(
+            start_index, max(end_index, 0), warnings, opens_beyond_horizon, closed, too_narrow
+        )
+
+    opens_at, closes_at = _resolve_wall_clock(earliest, latest, local_start)
+    window = _resolve_occurrence(opens_at, closes_at, check_horizon_fit=roll_to_next_window)
+
+    # An armed on-demand load inside the tail end of today's window has no
+    # separate extra row for tomorrow. When today's remaining window is already
+    # closed or too short to fit the cycle, roll forward through subsequent
+    # wall-clock occurrences in the horizon instead of parking until closes_at
+    # passes.
     if (
-        not horizon_too_short
-        and strict_time_window
-        and not opens_beyond_horizon
-        and not closed
+        roll_to_next_window
         and operating_steps > 0
-        and end_index == 0
-        and horizon_steps - start_index < operating_steps
+        and opens_at is None
+        and closes_at is not None
+        and earliest is not None
+        and latest is not None
+        and earliest != latest
+        and start_at is None
+        and end_at is None
+        and (window.closed or window.too_narrow)
+        and not window.opens_beyond_horizon
     ):
-        horizon_too_short = True
-        warnings.append(
-            f"{name}: needs {operating_steps} steps; only "
-            f"{max(horizon_steps - start_index, 0)} remain in the "
-            f"{horizon_steps}-step horizon after its time window opens; "
-            f"skipped for this plan."
-        )
+        cursor = closes_at
+        first_next: LoadWindow | None = None
+        for _ in range(horizon_steps + 2):
+            next_opens_at, next_closes_at = _resolve_wall_clock(earliest, latest, cursor)
+            candidate = _resolve_occurrence(next_opens_at, next_closes_at, check_horizon_fit=True)
+            if not (candidate.opens_beyond_horizon or candidate.closed or candidate.too_narrow):
+                return candidate
+            if first_next is None:
+                first_next = candidate
+            if (
+                candidate.opens_beyond_horizon
+                or next_closes_at is None
+                or next_closes_at <= cursor
+                or elapsed_steps(next_closes_at) >= horizon_steps
+            ):
+                break
+            cursor = next_closes_at
+        return first_next if first_next is not None else window
 
-    too_narrow = horizon_too_short or (
-        not opens_beyond_horizon
-        and operating_steps > 0
-        and end_index > 0
-        and not end_is_deadline
-        and end_index - start_index < operating_steps
-    )
-    if too_narrow and not horizon_too_short:
-        # Not an error in the configuration: a daily window the clock has
-        # partly consumed. The hard end is the user's rule, so it is neither
-        # widened nor is the run shortened; the caller skips this occurrence
-        # only, since EMHASS would reject the whole problem and name no load.
-        closes = dt_util.as_local(grid_start + step * end_index).strftime("%H:%M")
-        warnings.append(
-            f"{name}: needs {operating_steps} steps; only {max(end_index - start_index, 0)} "
-            f"remain before {closes}; skipped for this plan."
-        )
-
-    return LoadWindow(
-        start_index, max(end_index, 0), warnings, opens_beyond_horizon, closed, too_narrow
-    )
+    return window
 
 
 def window_to_timesteps(
@@ -2470,6 +2531,7 @@ def _describe(
             start_at=load.start_at,
             end_at=load.end_at,
             strict_time_window=load.strict_time_window,
+            roll_to_next_window=load.roll_to_next_window and not load.current_state,
         )
         warnings.extend(window.warnings)
         available = (window.end_index or inputs.horizon_steps) - window.start_index
@@ -2515,6 +2577,7 @@ def _describe(
         start_at=load.start_at,
         end_at=load.end_at,
         strict_time_window=load.strict_time_window,
+        roll_to_next_window=load.roll_to_next_window and not load.current_state,
     )
     warnings.extend(window.warnings)
 

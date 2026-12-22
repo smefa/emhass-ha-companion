@@ -24,7 +24,7 @@ from custom_components.emhass_companion.coordinator import EmhassCoordinator, Em
 from custom_components.emhass_companion.deferrable import DeferrableRegistry
 from custom_components.emhass_companion.metering import build_prices_callable
 from custom_components.emhass_companion.models import PlanRow, Point, Series
-from custom_components.emhass_companion.profiles import async_load_profiles
+from custom_components.emhass_companion.profiles import ProfileError, async_load_profiles
 from custom_components.emhass_companion.savings import _row_prices
 from custom_components.emhass_companion.schedule import Scheduler
 from custom_components.emhass_companion.terminal import _flatten_guesses, _PlanSlot
@@ -120,10 +120,10 @@ async def test_elcom_buy_and_sfoe_sell_compose_independently_with_negative_price
     assert min(load_values) >= 0.25
 
 
-async def test_empty_independent_sell_source_does_not_reuse_buy_prices(
+async def test_empty_independent_sell_source_fails_instead_of_fallback(
     hass: HomeAssistant,
 ) -> None:
-    """When a configured sell source returns empty, it must not silently copy buy prices."""
+    """When a configured sell source returns empty, fail instead of copying buy or falling back."""
     now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
     elcom_today = _quarter_hour_slots(now - timedelta(hours=1), 192, lambda _: 0.30)
 
@@ -148,13 +148,8 @@ async def test_empty_independent_sell_source_does_not_reuse_buy_prices(
         },
     )
 
-    inputs, built = await coordinator._build(ACTION_MPC)
-
-    assert inputs.buy_price is not None
-    assert inputs.sell_price is None
-    assert inputs.sell_price_source_end is None
-    assert "prod_price_forecast" not in built.payload
-    assert any("sell price" in warning.lower() for warning in built.warnings)
+    with pytest.raises(ProfileError, match="sell price profile 'price/sfoe'"):
+        await coordinator._build(ACTION_MPC)
 
 
 async def test_fixed_import_with_sfoe_sell_strips_fixed_sell_settings(

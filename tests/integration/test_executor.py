@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -17,7 +17,11 @@ from unittest.mock import AsyncMock
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
 
 from custom_components.emhass_companion.api import EmhassClient
 from custom_components.emhass_companion.const import (
@@ -2368,3 +2372,47 @@ async def test_an_implausible_voltage_falls_back_to_the_fixed_one(
     assert guard.voltage_v == 230
     assert guard.headroom_w == pytest.approx(2550)
     assert sum("Voltage sensor" in record.message for record in caplog.records) == 1
+
+
+async def test_cooldown_suppressed_command_reapplies_latest_plan_on_expiry(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    """A write blocked by min_write_interval_s re-evaluates the latest plan when cooldown ends."""
+    t0 = datetime(2026, 12, 22, 14, 45, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass)
+    coordinator.profiles[TEST_INVERTER_KEY].document["control"] = {"min_write_interval_s": 300}
+    coordinator.control_enabled = True
+    try:
+        # 14:45:00 boundary tick applies force-charge from the retained plan.
+        coordinator.data = EmhassData(plan=_plan(-3000), last_success=t0)
+        first = await executor.async_apply()
+        assert first.applied is True
+        assert first.action == MODE_FORCE_CHARGE
+        initial_calls = len(calls)
+
+        # 2 seconds later, fresh MPC reverses to idle: suppressed by 300 s cooldown.
+        freezer.move_to(t0 + timedelta(seconds=2))
+        coordinator.data = EmhassData(plan=_plan(0), last_success=t0 + timedelta(seconds=2))
+        second = await executor.async_apply()
+        assert second.applied is False
+        assert len(calls) == initial_calls
+
+        # Before cooldown expires, plan updates again to force-discharge.
+        freezer.move_to(t0 + timedelta(seconds=120))
+        coordinator.data = EmhassData(plan=_plan(2500), last_success=t0 + timedelta(seconds=120))
+        async_fire_time_changed(hass, t0 + timedelta(seconds=120))
+        await hass.async_block_till_done()
+        assert len(calls) == initial_calls
+
+        # At cooldown expiry (14:50:00), executor re-evaluates against the latest plan (discharge).
+        freezer.move_to(t0 + timedelta(seconds=300))
+        async_fire_time_changed(hass, t0 + timedelta(seconds=300))
+        await hass.async_block_till_done()
+        assert executor.last_decision is not None
+        assert executor.last_decision.applied is True
+        assert executor.last_decision.action == MODE_FORCE_DISCHARGE
+        assert len(calls) > initial_calls
+    finally:
+        executor.async_stop()

@@ -1600,6 +1600,14 @@ class DeferrableRuntime:
             earliest_start=self.earliest_start if windowed and not surplus else None,
             latest_end=self.latest_end if windowed and not surplus else None,
             strict_time_window=self.strict_time_window and windowed and not surplus,
+            roll_to_next_window=(
+                self.on_demand
+                and windowed
+                and not surplus
+                and not self.is_thermal
+                and self.earliest_start is not None
+                and self.latest_end is not None
+            ),
             # The window the surplus itself occupies, as absolute instants
             # rather than a recurring wall-clock pair: it is derived fresh from
             # this plan and means nothing tomorrow. Clamping to it is what keeps

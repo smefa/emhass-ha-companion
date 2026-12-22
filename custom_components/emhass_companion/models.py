@@ -383,6 +383,12 @@ class Series:
             gaps[gap] = gaps.get(gap, 0) + 1
         return max(gaps, key=lambda gap: gaps[gap])
 
+    def tail_step(self) -> timedelta | None:
+        """Spacing between the last two points, or None if fewer than two."""
+        if len(self._points) < 2:
+            return None
+        return self._points[-1].time - self._points[-2].time
+
     # -- serialisation --------------------------------------------------------
 
     def to_payload(self) -> dict[str, float]:
@@ -804,6 +810,7 @@ class DeferrableLoad:
     earliest_start: time | None = None
     latest_end: time | None = None
     strict_time_window: bool = False
+    roll_to_next_window: bool = False
     deadline_at: datetime | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
@@ -1148,6 +1155,14 @@ class Plan:
 
         position = bisect_right(timestamps, when)
         return self.rows[position - 1] if position else None
+
+    def next_timestamp_after(self, when: datetime) -> datetime | None:
+        """First row timestamp strictly after ``when``, or None."""
+        timestamps = self._cache()
+        if not timestamps:
+            return None
+        position = bisect_right(timestamps, when.astimezone(UTC))
+        return timestamps[position] if position < len(timestamps) else None
 
     def series(self, attribute: str) -> Series:
         """One column of the plan as a series, memoised per attribute.

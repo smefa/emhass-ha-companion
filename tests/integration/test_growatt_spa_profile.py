@@ -128,6 +128,20 @@ def test_forced_discharge_uses_grid_first_and_the_discharge_rate(hass: HomeAssis
     assert OPTIONS["charge_rate_number"] not in steps
 
 
+def test_forced_discharge_uses_load_first_and_skips_rate_when_export_blocked(
+    hass: HomeAssistant,
+) -> None:
+    raw = render_action(
+        hass, _profile(), OPTIONS, "force_discharge", power_w=600, no_discharge_to_grid=True
+    )
+    assert sum(step_is_skipped(step) for step in raw) == 1
+    active = [step for step in raw if not step_is_skipped(step)]
+    assert [(s["target"]["entity_id"], s["data"]["option"]) for s in active] == [
+        ("select.spa1_period_enable", "Disabled"),
+        ("select.spa1_priority_mode", "Load First"),
+    ]
+
+
 def test_a_plan_above_the_rating_is_trimmed_to_full_rate(hass: HomeAssistant) -> None:
     steps = _by_entity(render_action(hass, _profile(), OPTIONS, "force_charge", power_w=-9000))
 

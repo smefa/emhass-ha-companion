@@ -2633,6 +2633,297 @@ def test_strict_time_window_reaches_the_payload():
     assert payload["end_timesteps_of_each_deferrable_load"] == [26]
 
 
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_rolls_to_next_window_when_current_is_too_short():
+    """Issue #83: armed at 18:30 with a strict 08:00-19:00 window and 48h horizon,
+    a 4-step on-demand dishwasher rolls to tomorrow's window in a single row."""
+    now = _local(2026, 7, 28, 18, 30)
+    loads = [
+        DeferrableLoad(
+            subentry_id="dishwasher",
+            name="Dishwasher",
+            nominal_power_w=2000,
+            operating_hours=1.0,
+            earliest_start=time(8, 0),
+            latest_end=time(19, 0),
+            strict_time_window=True,
+            roll_to_next_window=True,
+        ),
+    ]
+    result = build_payload(_inputs(now=now, time_step_minutes=15, horizon_steps=192, loads=loads))
+    assert result.payload["number_of_deferrable_loads"] == 1
+    assert result.extra_rows == []
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [4]
+    # 18:30 -> tomorrow 08:00 is 13.5h = 54 steps; tomorrow 19:00 is 24.5h = 98 steps.
+    assert result.payload["start_timesteps_of_each_deferrable_load"] == [54]
+    assert result.payload["end_timesteps_of_each_deferrable_load"] == [98]
+    assert result.warnings == []
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_rolls_when_current_window_has_less_than_one_step_left():
+    """At 18:50 before 19:00 (window.closed), rolling still advances to tomorrow."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=None,
+        grid_start=_local(2026, 7, 28, 18, 50),
+        step=timedelta(minutes=15),
+        horizon_steps=192,
+        operating_steps=4,
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert not window.closed
+    assert not window.too_narrow
+    assert not window.opens_beyond_horizon
+    # 18:50 -> 08:00 is 13h10m (52.67 steps -> round 53); -> 19:00 is 24h10m (96.67 -> floor 96).
+    assert (window.start_index, window.end_index) == (53, 96)
+    assert window.warnings == []
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_preserves_explicit_deadline_inside_next_window():
+    """A one-off deadline inside tomorrow's window still caps the rolled window."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 29, 15, 0),
+        grid_start=_local(2026, 7, 28, 18, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=192,
+        operating_steps=4,
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert not window.too_narrow
+    assert (window.start_index, window.end_index) == (54, 82)  # tomorrow 08:00-15:00
+    assert window.warnings == []
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_strict_window_honours_earliest_opportunity_for_missed_deadline():
+    """With a strict window and a deadline before tomorrow's opening, rolling
+    schedules at the earliest opportunity from tomorrow's opening with a warning."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 28, 21, 0),
+        grid_start=_local(2026, 7, 28, 18, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=192,
+        operating_steps=4,
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert not window.too_narrow
+    assert (window.start_index, window.end_index) == (54, 58)  # tomorrow 08:00-09:00
+    assert any("from 08:00 instead" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+@pytest.mark.parametrize("strict_time_window", [True, False])
+def test_on_demand_roll_parks_when_next_window_too_short_in_horizon(strict_time_window: bool):
+    """If the rolled window opens near the horizon edge with fewer steps than
+    the run needs, park cleanly even when strict_time_window is False."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=None,
+        grid_start=_local(2026, 7, 28, 18, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=56,  # ends at tomorrow 08:30: only 2 steps after 08:00
+        operating_steps=4,
+        strict_time_window=strict_time_window,
+        roll_to_next_window=True,
+    )
+    assert window.too_narrow
+    assert any("remain in the 56-step horizon" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_parks_when_next_window_opens_beyond_horizon():
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=None,
+        grid_start=_local(2026, 7, 28, 18, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=48,  # ends at tomorrow 06:30, before 08:00
+        operating_steps=4,
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert window.opens_beyond_horizon
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_stops_after_one_next_window_if_standing_window_too_short():
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(8, 30),
+        deadline=None,
+        grid_start=_local(2026, 7, 28, 8, 15),
+        step=timedelta(minutes=15),
+        horizon_steps=192,
+        operating_steps=4,
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert window.too_narrow
+    assert any("needs 4 steps; only 2 remain before 08:30" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_daily_load_does_not_roll_today_into_tomorrow_window():
+    """Daily loads still skip today's missed occurrence; tomorrow stays on its extra row."""
+    now = _local(2026, 7, 28, 18, 30)
+    loads = [
+        DeferrableLoad(
+            subentry_id="cooking",
+            name="Cooking",
+            nominal_power_w=3000,
+            operating_hours=1.0,
+            earliest_start=time(8, 0),
+            latest_end=time(19, 0),
+            strict_time_window=True,
+            repeats_daily=True,
+            roll_to_next_window=False,
+        ),
+    ]
+    result = build_payload(_inputs(now=now, time_step_minutes=15, horizon_steps=192, loads=loads))
+    assert result.payload["number_of_deferrable_loads"] == 2
+    # Row 0 (today) is parked; row 1 (day 2) carries tomorrow's window.
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [0, 4]
+    assert result.payload["start_timesteps_of_each_deferrable_load"] == [0, 54]
+    assert result.payload["end_timesteps_of_each_deferrable_load"] == [0, 98]
+    assert any("only 2 remain before 19:00; skipped for this plan" in w for w in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_running_on_demand_load_does_not_roll_to_next_window():
+    now = _local(2026, 7, 28, 18, 30)
+    loads = [
+        DeferrableLoad(
+            subentry_id="dishwasher",
+            name="Dishwasher",
+            nominal_power_w=2000,
+            operating_hours=1.0,
+            earliest_start=time(8, 0),
+            latest_end=time(19, 0),
+            strict_time_window=True,
+            roll_to_next_window=True,
+            current_state=True,
+            current_power_w=2000.0,
+        ),
+    ]
+    result = build_payload(_inputs(now=now, time_step_minutes=15, horizon_steps=192, loads=loads))
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [0]
+    assert any("only 2 remain before 19:00; skipped for this plan" in w for w in result.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_parks_when_non_strict_deadline_exceeds_horizon():
+    """A rolled non-strict load whose relaxed deadline would exceed the horizon
+    must park instead of clamping end_index below start_index + operating_steps."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=_local(2026, 7, 29, 8, 15),
+        grid_start=_local(2026, 7, 28, 18, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=56,  # ends at tomorrow 08:30: only 2 steps after 08:00
+        operating_steps=4,
+        strict_time_window=False,
+        roll_to_next_window=True,
+    )
+    assert window.too_narrow
+    assert any("remain in the 56-step horizon" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_after_window_close_parks_when_horizon_too_short_non_strict():
+    """Once 19:00 has passed, the primary occurrence still guards against a
+    horizon too short for the cycle after tomorrow's opening."""
+    window = resolve_load_window(
+        name="Dishwasher",
+        earliest=time(8, 0),
+        latest=time(19, 0),
+        deadline=None,
+        grid_start=_local(2026, 7, 28, 19, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=52,  # ends at tomorrow 08:30: only 2 steps after 08:00
+        operating_steps=4,
+        strict_time_window=False,
+        roll_to_next_window=True,
+    )
+    assert window.too_narrow
+    assert any("remain in the 52-step horizon" in w for w in window.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_roll_skips_short_dst_spring_forward_night():
+    """An 8-hour overnight load rolled at 05:30 before DST spring-forward skips
+    the 7-hour spring-forward night and lands on the following 8-hour night."""
+    window = resolve_load_window(
+        name="EV",
+        earliest=time(22, 0),
+        latest=time(6, 0),
+        deadline=None,
+        grid_start=_local(2026, 3, 28, 5, 30),
+        step=timedelta(minutes=15),
+        horizon_steps=192,  # 48h real time -> 2026-03-30 06:30 CEST
+        operating_steps=32,  # 8 hours
+        strict_time_window=True,
+        roll_to_next_window=True,
+    )
+    assert not window.too_narrow
+    assert not window.closed
+    assert not window.opens_beyond_horizon
+    # 2026-03-29 22:00 CEST (39.5h = 158) to 2026-03-30 06:00 CEST (47.5h = 190).
+    assert (window.start_index, window.end_index) == (158, 190)
+    assert window.warnings == []
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_on_demand_sequence_load_rolls_to_next_window():
+    now = _local(2026, 7, 28, 18, 30)
+    loads = [
+        DeferrableLoad(
+            subentry_id="dishwasher",
+            name="Dishwasher",
+            nominal_power_w=2000,
+            operating_hours=1.0,
+            power_sequence=(2000.0, 500.0, 1800.0, 200.0),
+            earliest_start=time(8, 0),
+            latest_end=time(19, 0),
+            strict_time_window=True,
+            roll_to_next_window=True,
+        ),
+    ]
+    result = build_payload(
+        _inputs(
+            now=now,
+            time_step_minutes=15,
+            horizon_steps=192,
+            loads=loads,
+            backend_version="0.19.0",
+        )
+    )
+    assert result.payload["number_of_deferrable_loads"] == 1
+    assert result.payload["operating_timesteps_of_each_deferrable_load"] == [4]
+    assert result.payload["start_timesteps_of_each_deferrable_load"] == [54]
+    assert result.payload["end_timesteps_of_each_deferrable_load"] == [98]
+    assert result.warnings == []
+
+
 # --- thermal loads -----------------------------------------------------------
 
 
