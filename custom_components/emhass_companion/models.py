@@ -810,6 +810,7 @@ class DeferrableLoad:
     earliest_start: time | None = None
     latest_end: time | None = None
     strict_time_window: bool = False
+    roll_to_next_window: bool = False
     deadline_at: datetime | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None

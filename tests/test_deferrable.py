@@ -616,6 +616,26 @@ def test_strict_time_window_only_applies_when_windowed():
     assert load.to_load(T0, 30).strict_time_window is True
 
 
+def test_roll_to_next_window_only_for_windowed_on_demand_loads():
+    on_demand = _load(recurrence=RECURRENCE_ON_DEMAND)
+    on_demand.use_time_window = True
+    on_demand.earliest_start, on_demand.latest_end = time(8, 0), time(19, 0)
+    on_demand.request(T0)
+    assert on_demand.to_load(T0, 15).roll_to_next_window is True
+
+    on_demand.use_time_window = False
+    assert on_demand.to_load(T0, 15).roll_to_next_window is False
+
+    on_demand.use_time_window = True
+    on_demand.earliest_start = None
+    assert on_demand.to_load(T0, 15).roll_to_next_window is False
+
+    daily = _load(recurrence=RECURRENCE_DAILY)
+    daily.use_time_window = True
+    daily.earliest_start, daily.latest_end = time(8, 0), time(19, 0)
+    assert daily.to_load(T0, 15).roll_to_next_window is False
+
+
 def test_cancelling_clears_the_anchor_as_well_as_the_flag():
     load = _load(recurrence=RECURRENCE_ON_DEMAND, run_within_hours=4)
     load.request(T0)
