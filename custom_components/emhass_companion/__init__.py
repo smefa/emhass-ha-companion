@@ -390,6 +390,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     entry.async_on_unload(scheduler.async_stop)
     entry.async_on_unload(loads.async_stop)
     entry.async_on_unload(loads.async_save_sequences)
+    entry.async_on_unload(executor.async_stop)
     entry.async_on_unload(coordinator.async_stop_clock)
     entry.async_on_unload(coordinator.async_stop_reserve_timers)
     entry.async_on_unload(coordinator.async_stop_pv_live_tracking)

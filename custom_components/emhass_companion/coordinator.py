@@ -22,7 +22,6 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
     async_track_state_change_event,
-    async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.sun import get_astral_event_date
@@ -754,6 +753,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         )
 
         self._unsub_tick: Callable[[], None] | None = None
+        self._unsub_clock_listener: Callable[[], None] | None = None
+        self._clock_scheduled_at: datetime | None = None
+        self._clock_maintenance_due: datetime | None = None
         self._unsub_settings_refresh: Callable[[], None] | None = None
         # Smooths the live PV entity the same way NetHouseLoadSensor smooths
         # its own reading: a single instantaneous sample at MPC-run time can
@@ -856,10 +858,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         await self.async_refresh()
 
     async def async_shutdown(self) -> None:
-        """Cancel any queued settings solve before shutting down."""
+        """Cancel any queued settings solve and clock timers before shutting down."""
         if self._unsub_settings_refresh is not None:
             self._unsub_settings_refresh()
             self._unsub_settings_refresh = None
+        self.async_stop_clock()
         self.async_stop_reserve_timers()
         await super().async_shutdown()
 
@@ -867,37 +870,75 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
     def async_start_clock(self) -> None:
         """Re-publish plan-derived entities as the plan's own clock advances.
 
-        Every sensor that answers "right now" -- should_run, scheduled power,
-        the planned series -- reads the plan at ``utcnow()``. Those are
-        ``CoordinatorEntity``s, so they are only written when an optimisation
-        completes; between runs their published state is frozen at whatever
-        the answer was at the *previous* run, however far the plan has since
-        moved on.
+        Every sensor that answers "right now" (should_run, scheduled power,
+        next start, the planned series) reads the plan at ``utcnow()``. Those
+        are ``CoordinatorEntity``s, so they are only written when listeners are
+        notified; between runs their published state would otherwise stay
+        frozen at the previous run's answer.
 
-        That is not merely stale, it is self-sustaining: EMHASS aligns row
-        zero to the timestep boundary at or before launch, so a freshly
-        published plan already covers "now" and then ages one row per timestep
-        with nothing to trigger a rewrite. A load whose power sensor
-        chatters gets dragged back to life by its own registry notifications;
-        one driven by a control entity that rarely changes state has nothing
-        to nudge it and stays unknown indefinitely.
+        A single UTC one-shot wakes at the earliest of:
+        - the next strictly future row timestamp in the active plan (including
+          a future row zero),
+        - a maintenance deadline at most one timestep after the last clock tick
+          (keeping executor upkeep and non-plan time-based sensors moving even
+          when a plan is sparse, absent, or exhausted),
+        - the retained plan's stale deadline.
 
-        Ticking on the optimisation timestep is the smallest fix that holds:
-        one timer for the whole entry, and every plan-derived entity
-        recomputes as the row under "now" changes.
+        A coordinator listener reconciles the timer whenever published data
+        changes (covering both ``async_set_updated_data`` and refresh returns)
+        without postponing maintenance.
         """
         self.async_stop_clock()
-        self._unsub_tick = async_track_time_interval(
-            self.hass,
-            self._async_tick,
-            timedelta(minutes=self.config.time_step_minutes),
+        self._clock_maintenance_due = dt_util.utcnow() + timedelta(
+            minutes=self.config.time_step_minutes
         )
+        self._unsub_clock_listener = self.async_add_listener(self._async_reconcile_clock)
+        self._async_reconcile_clock()
 
     @callback
     def async_stop_clock(self) -> None:
+        if self._unsub_clock_listener is not None:
+            self._unsub_clock_listener()
+            self._unsub_clock_listener = None
         if self._unsub_tick is not None:
             self._unsub_tick()
             self._unsub_tick = None
+        self._clock_scheduled_at = None
+        self._clock_maintenance_due = None
+
+    def _next_clock_deadline(self, now: datetime) -> datetime:
+        """Earliest UTC wake time across plan rows, maintenance, and staleness."""
+        now_utc = dt_util.as_utc(now)
+        step = timedelta(minutes=self.config.time_step_minutes)
+        if self._clock_maintenance_due is None or self._clock_maintenance_due <= now_utc:
+            self._clock_maintenance_due = now_utc + step
+        candidates = [self._clock_maintenance_due]
+        data = self.data
+        if data is not None:
+            if data.plan is not None:
+                next_row = data.plan.next_timestamp_after(now_utc)
+                if next_row is not None:
+                    candidates.append(next_row)
+            if data.last_success is not None:
+                stale_at = dt_util.as_utc(data.last_success) + self.config.stale_after
+                if stale_at > now_utc:
+                    candidates.append(stale_at)
+        return min(candidates)
+
+    @callback
+    def _async_reconcile_clock(self) -> None:
+        """Arm or move the one-shot clock timer to the earliest upcoming deadline."""
+        if self._unsub_clock_listener is None:
+            return
+        target = self._next_clock_deadline(dt_util.utcnow())
+        if self._unsub_tick is not None and self._clock_scheduled_at == target:
+            return
+        if self._unsub_tick is not None:
+            self._unsub_tick()
+        self._clock_scheduled_at = target
+        self._unsub_tick = async_track_point_in_utc_time(
+            self.hass, self._async_tick, target
+        )
 
     @callback
     def async_start_pv_live_tracking(self) -> None:
@@ -1037,10 +1078,18 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         )
 
     @callback
-    def _async_tick(self, _now: datetime) -> None:
+    def _async_tick(self, _scheduled_at: datetime) -> None:
         # Not a refresh: no new data is fetched, the same plan is simply read
         # at the new time.
+        self._unsub_tick = None
+        self._clock_scheduled_at = None
+        if self._unsub_clock_listener is None:
+            return
+        self._clock_maintenance_due = dt_util.utcnow() + timedelta(
+            minutes=self.config.time_step_minutes
+        )
         self.async_update_listeners()
+        self._async_reconcile_clock()
 
     async def async_load_profiles(self) -> None:
         result = await async_load_profiles(self.hass)
@@ -4119,7 +4168,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             return True
         if not self._plan_matches_topology():
             return True
-        return dt_util.utcnow() - self.data.last_success > self.config.stale_after
+        return dt_util.utcnow() - self.data.last_success >= self.config.stale_after
 
     def fleet_plan(self) -> Plan | None:
         """The retained multi-inverter plan, only while it still matches the installed topology."""

@@ -1155,6 +1155,14 @@ class Plan:
         position = bisect_right(timestamps, when)
         return self.rows[position - 1] if position else None
 
+    def next_timestamp_after(self, when: datetime) -> datetime | None:
+        """First row timestamp strictly after ``when``, or None."""
+        timestamps = self._cache()
+        if not timestamps:
+            return None
+        position = bisect_right(timestamps, when.astimezone(UTC))
+        return timestamps[position] if position < len(timestamps) else None
+
     def series(self, attribute: str) -> Series:
         """One column of the plan as a series, memoised per attribute.
 

@@ -16,12 +16,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 import math
 from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -271,6 +272,11 @@ class Executor:
         # deadband and interval rules as a real write against this shadow of
         # `_last_applied`, which the gate never touches.
         self._dry_applied: dict[str, _Command] = {}
+        # Single one-shot timer for the earliest pending min_write_interval_s
+        # cooldown expiry, so a command suppressed by rate-limiting is
+        # re-evaluated against the latest plan once the cooldown lapses.
+        self._unsub_cooldown: Callable[[], None] | None = None
+        self._cooldown_scheduled_at: datetime | None = None
 
     def _note_would_write(
         self,
@@ -536,6 +542,7 @@ class Executor:
             await self._async_restore(reason)
 
     async def _async_restore(self, reason: str) -> None:
+        self.async_stop()
         await self._async_restore_fleet(reason)
         profile = self._inverter_profile()
         if profile is None or not self._held:
@@ -1136,6 +1143,41 @@ class Executor:
         self._prepared = True
         _LOGGER.debug("Prepared %s for remote control", profile.key)
 
+    @callback
+    def async_stop(self) -> None:
+        """Cancel any pending cooldown re-evaluation timer."""
+        if self._unsub_cooldown is not None:
+            self._unsub_cooldown()
+            self._unsub_cooldown = None
+        self._cooldown_scheduled_at = None
+
+    @callback
+    def _schedule_cooldown_reapply(self, when: datetime) -> None:
+        """Schedule one re-evaluation when a write cooldown expires."""
+        target = dt_util.as_utc(when)
+        if (
+            self._unsub_cooldown is not None
+            and self._cooldown_scheduled_at is not None
+            and self._cooldown_scheduled_at <= target
+        ):
+            return
+        if self._unsub_cooldown is not None:
+            self._unsub_cooldown()
+        self._cooldown_scheduled_at = target
+        self._unsub_cooldown = async_track_point_in_utc_time(
+            self.hass, self._async_cooldown_expired, target
+        )
+
+    @callback
+    def _async_cooldown_expired(self, _scheduled_at: datetime) -> None:
+        self._unsub_cooldown = None
+        self._cooldown_scheduled_at = None
+        if not self.control_enabled:
+            return
+        self.coordinator.config_entry.async_create_background_task(
+            self.hass, self.async_apply(), "emhass_apply_cooldown", eager_start=False
+        )
+
     def _should_issue(
         self,
         *,
@@ -1176,29 +1218,35 @@ class Executor:
             return True
 
         age = (now - last.at).total_seconds()
-        if not safety_cut and age < float(control.get("min_write_interval_s", 0)):
-            _LOGGER.debug("Skipping %s %s: inside the minimum write interval", axis, action)
+        min_interval = float(control.get("min_write_interval_s", 0))
+        in_cooldown = not safety_cut and age < min_interval
+
+        changed = last.action != action
+        if not changed:
+            deadband = float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
+            if abs(power_w - last.power_w) >= deadband:
+                changed = True
+            elif safety_cut and power_w < last.power_w:
+                # A phase-guard cut is never within the deadband: leaving the old
+                # setpoint running keeps a phase over its limit.
+                changed = True
+            elif control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT:
+                lifetime_s = float(control["duration_min"]) * 60
+                if age >= lifetime_s * COMMAND_REFRESH_FRACTION:
+                    _LOGGER.debug("Re-issuing %s %s before it expires", axis, action)
+                    changed = True
+
+        if not changed:
+            _LOGGER.debug("Skipping %s %s: unchanged within the deadband", axis, action)
             return False
 
-        if last.action != action:
-            return True
+        if in_cooldown:
+            _LOGGER.debug("Skipping %s %s: inside the minimum write interval", axis, action)
+            if ledger is None:
+                self._schedule_cooldown_reapply(last.at + timedelta(seconds=min_interval))
+            return False
 
-        deadband = float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
-        if abs(power_w - last.power_w) >= deadband:
-            return True
-        if safety_cut and power_w < last.power_w:
-            # A phase-guard cut is never within the deadband: leaving the old
-            # setpoint running keeps a phase over its limit.
-            return True
-
-        if control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT:
-            lifetime_s = float(control["duration_min"]) * 60
-            if age >= lifetime_s * COMMAND_REFRESH_FRACTION:
-                _LOGGER.debug("Re-issuing %s %s before it expires", axis, action)
-                return True
-
-        _LOGGER.debug("Skipping %s %s: unchanged within the deadband", axis, action)
-        return False
+        return True
 
     async def _async_apply_loads(self, decision: Decision) -> None:
         now = decision.at or dt_util.utcnow()
