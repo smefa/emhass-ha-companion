@@ -67,6 +67,8 @@ class LoadPowerText(EmhassLoadEntity, RestoreEntity, TextEntity):
             expand_power(
                 values, self.load.operating_hours, self.coordinator.config.time_step_minutes
             )
+        if values == self.load.power_values:
+            return
         was_sequence = self.load.is_sequence
         self._apply(values)
         if was_sequence and not self.load.is_sequence and self.load.sequence_start_pending:

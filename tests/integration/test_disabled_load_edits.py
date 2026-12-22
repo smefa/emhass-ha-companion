@@ -81,5 +81,15 @@ async def test_disable_edit_enable_requests_only_transition_refreshes(hass, kind
     await window.async_set_value(time(5))
     await switches["single_constant"].async_turn_on()
     if not thermal:
-        await recurrence.async_select_option("daily")
+        next_recurrence = "on_demand" if load.recurrence == "daily" else "daily"
+        await recurrence.async_select_option(next_recurrence)
     assert coordinator.async_request_settings_refresh.await_count == (3 if thermal else 4)
+
+    # Repeating the exact same values while enabled must be a no-op.
+    coordinator.async_request_settings_refresh.reset_mock()
+    await number.async_set_native_value(3500)
+    await window.async_set_value(time(5))
+    await switches["single_constant"].async_turn_on()
+    if not thermal:
+        await recurrence.async_select_option(load.recurrence)
+    coordinator.async_request_settings_refresh.assert_not_awaited()

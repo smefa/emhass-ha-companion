@@ -131,8 +131,9 @@ class LoadRecurrenceSelect(EmhassLoadEntity, SelectEntity, RestoreEntity):
     async def async_select_option(self, option: str) -> None:
         if self.load.is_sequence and option == "surplus":
             raise ServiceValidationError("Sequence loads do not support surplus recurrence")
-        if option != self.load.recurrence:
-            self.load.cancel()
+        if option == self.load.recurrence:
+            return
+        self.load.cancel()
         self.load.recurrence = option
         self.load.invalidate_battery_lockout()
         self.load.notify()

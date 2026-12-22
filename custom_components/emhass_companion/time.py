@@ -185,6 +185,8 @@ class LoadTime(EmhassLoadEntity, TimeEntity, RestoreEntity):
         return self.entity_description.get_fn(self.load) or self.entity_description.fallback
 
     async def async_set_value(self, value: time) -> None:
+        if value == self.entity_description.get_fn(self.load):
+            return
         self.entity_description.set_fn(self.load, value)
         self.load.invalidate_battery_lockout()
         self.load.notify()
