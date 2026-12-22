@@ -1,6 +1,7 @@
 name: Growatt SPA 3000-6000TL-BL (Growatt Modbus TCP)
 kind: inverter
 version: 2
+revision: 2
 
 brand: Growatt
 
@@ -36,7 +37,10 @@ notes: >-
   (3000 for an SPA3000TL-BL). Battery First charges at the charge rate and
   Grid First discharges at the discharge rate, each until its stop SOC
   (Charge Stop SOC, Discharge Stop SOC), which this profile never writes: set
-  them to your battery's limits. Idle is Battery First at a 0 % charge rate,
+  them to your battery's limits. When "Block battery export to grid" is on in
+  the battery settings, forced discharge uses Load First instead of Grid First
+  and skips the discharge rate write, so the battery covers house load up to
+  its rating without exporting to the grid. Idle is Battery First at a 0 % charge rate,
   not Load First: with several SPAs in Load First one can discharge into
   another's charge. This hold is untested. If you pick the optional Battery
   First period enable, it is switched on for charge and idle and off for
@@ -247,11 +251,11 @@ actions:
       target: { entity_id: "{{ options.period_enable_select | default('') }}" }
       data: { option: "{{ options.period_disabled_option }}" }
     - service: number.set_value
-      target: { entity_id: "{{ options.discharge_rate_number }}" }
+      target: { entity_id: "{{ '' if no_discharge_to_grid else options.discharge_rate_number }}" }
       data: { value: "{{ power }}" }
     - service: select.select_option
       target: { entity_id: "{{ options.priority_select }}" }
-      data: { option: "{{ options.grid_first_option }}" }
+      data: { option: "{{ options.load_first_option if no_discharge_to_grid else options.grid_first_option }}" }
 
   idle:
     - service: number.set_value
