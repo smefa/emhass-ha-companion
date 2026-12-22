@@ -2741,6 +2741,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         )
         spot = spot_resolved.series
         sell_spot = sell_resolved.series
+        self._require_non_empty_price_series(config.price, spot, side="buy")
+        self._require_non_empty_price_series(config.sell_price, sell_spot, side="sell")
         pv_array_series = {
             array.id: series for array, series in zip(extra_arrays, extra_pv, strict=True)
         }
@@ -2796,6 +2798,15 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             )
             if forecast_warning:
                 price_warnings.append(forecast_warning)
+        self._require_active_price_coverage(
+            config.price,
+            spot,
+            side="buy",
+            now=now,
+            step=step,
+            real_end=spot_resolved.real_end,
+            has_forecast=spot_resolved.has_forecast,
+        )
         if config.sell_price:
             if spot:
                 buy = config.tariff.buy.apply(self.hass, spot)
@@ -2830,6 +2841,15 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                         )
                         if sell_forecast_warning:
                             price_warnings.append(sell_forecast_warning)
+                self._require_active_price_coverage(
+                    config.sell_price,
+                    sell_spot,
+                    side="sell",
+                    now=now,
+                    step=step,
+                    real_end=sell_resolved.real_end,
+                    has_forecast=sell_resolved.has_forecast,
+                )
                 sell = config.tariff.sell.apply(self.hass, sell_spot)
                 default_sell_step = raw_sell_step or timedelta(minutes=config.time_step_minutes)
                 if sell_resolved.has_forecast:
@@ -3401,6 +3421,83 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         if profile is None:
             return {}
         return resolve_settings(self.hass, profile, selection.options)
+
+    def _require_non_empty_price_series(
+        self,
+        selection: ProfileSelection,
+        series: Series,
+        *,
+        side: str,
+    ) -> None:
+        """Refuse to fall back to the default tariff when a dynamic price source is empty.
+
+        Settings-only profiles (such as ``price/fixed``) and unconfigured
+        selections are left untouched.
+        """
+        profile = self._profile(selection, PROFILE_KIND_PRICE)
+        if profile is None or not profile.produces_series:
+            return
+        if not series:
+            raise ProfileError(
+                f"The configured {side} price profile '{selection.key}' returned "
+                "no price data; refusing to fall back to the default tariff."
+            )
+
+    def _require_active_price_coverage(
+        self,
+        selection: ProfileSelection,
+        series: Series,
+        *,
+        side: str,
+        now: datetime,
+        step: timedelta,
+        real_end: datetime | None = None,
+        has_forecast: bool = False,
+    ) -> None:
+        """Ensure a configured dynamic price source covers the first optimisation row.
+
+        Runs after any configured forecast fill (so an expired raw source can be
+        extended by a valid forecast at midnight) and before payload-level
+        previous-day repetition. Uses local tail cadence rather than the
+        whole-series mode so mixed-cadence series (e.g. 15-minute real prices
+        followed by hourly forecast slots) are judged by the trailing slot's
+        own length, and rejects an interior gap between expired real prices and
+        a later forecast segment.
+        """
+        profile = self._profile(selection, PROFILE_KIND_PRICE)
+        if profile is None or not profile.produces_series or not series:
+            return
+        first_row = row_zero_start(now, step, self._row_zero_mode)
+        if series.value_at(first_row) is None:
+            raise ProfileError(
+                f"The configured {side} price profile '{selection.key}' does not "
+                "cover the current optimisation interval "
+                f"(starts at {dt_util.as_local(series.start):%Y-%m-%d %H:%M %Z}, "
+                f"need {dt_util.as_local(first_row):%Y-%m-%d %H:%M %Z})."
+            )
+        if first_row >= series.end:
+            tail_step = series.tail_step() or step
+            valid_until = series.end + tail_step
+            if valid_until <= first_row:
+                raise ProfileError(
+                    f"The configured {side} price profile '{selection.key}' has expired "
+                    f"(last interval ended at {dt_util.as_local(valid_until):%Y-%m-%d %H:%M %Z}, "
+                    f"need {dt_util.as_local(first_row):%Y-%m-%d %H:%M %Z})."
+                )
+            return
+        if has_forecast and real_end is not None and real_end <= first_row:
+            next_forecast = next((p.time for p in series if p.time > real_end), None)
+            if next_forecast is not None and first_row < next_forecast:
+                real_series = Series(p for p in series if p.time <= real_end)
+                real_step = real_series.tail_step() or step
+                real_valid_until = real_end + real_step
+                if real_valid_until <= first_row:
+                    raise ProfileError(
+                        f"The configured {side} price profile '{selection.key}' has a gap "
+                        "covering the current optimisation interval "
+                        f"(real prices ended at {dt_util.as_local(real_valid_until):%Y-%m-%d %H:%M %Z}, "
+                        f"forecast resumes at {dt_util.as_local(next_forecast):%Y-%m-%d %H:%M %Z})."
+                    )
 
     def _profile(self, selection: ProfileSelection, kind: str) -> Profile | None:
         if not selection.key:

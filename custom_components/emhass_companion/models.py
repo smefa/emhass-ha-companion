@@ -383,6 +383,12 @@ class Series:
             gaps[gap] = gaps.get(gap, 0) + 1
         return max(gaps, key=lambda gap: gaps[gap])
 
+    def tail_step(self) -> timedelta | None:
+        """Spacing between the last two points, or None if fewer than two."""
+        if len(self._points) < 2:
+            return None
+        return self._points[-1].time - self._points[-2].time
+
     # -- serialisation --------------------------------------------------------
 
     def to_payload(self) -> dict[str, float]:

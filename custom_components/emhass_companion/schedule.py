@@ -82,6 +82,7 @@ class Scheduler:
         self._price_horizon: datetime | None = None
         self._sell_price_horizon: datetime | None = None
         self._last_dayahead: datetime | None = None
+        self._dayahead_in_flight: int = 0
         # Overridable per instance so a test can shrink this to nothing rather
         # than sleeping through minutes of real backoff.
         self._retry_delays = INITIAL_RUN_RETRY_DELAYS
@@ -137,7 +138,7 @@ class Scheduler:
         await self.coordinator.async_request_refresh()
 
     async def _async_dayahead_fallback(self, _now: datetime) -> None:
-        if self._recently_ran_dayahead():
+        if self._dayahead_in_flight or self._recently_ran_dayahead():
             _LOGGER.debug(
                 "Skipping day-ahead fallback; a day-ahead run already happened "
                 "recently after new prices arrived"
@@ -158,11 +159,15 @@ class Scheduler:
             return
 
         extended: list[tuple[str, datetime]] = []
+        price_extended_to: datetime | None = None
         if isinstance(data.price_source_end, datetime):
             horizon = data.price_source_end
-            previous, self._price_horizon = self._price_horizon, horizon
+            previous = self._price_horizon
             if previous is not None and horizon - previous >= PRICE_EXTENSION_THRESHOLD:
+                price_extended_to = horizon
                 extended.append(("price", horizon))
+            else:
+                self._price_horizon = horizon
 
         sell_extended_to: datetime | None = None
         if isinstance(data.sell_price_source_end, datetime):
@@ -174,28 +179,67 @@ class Scheduler:
             else:
                 self._sell_price_horizon = sell_horizon
 
-        if not extended or self._recently_ran_dayahead():
+        if not extended or self._dayahead_in_flight or self._recently_ran_dayahead():
             return
 
-        if sell_extended_to is not None:
-            self._sell_price_horizon = sell_extended_to
-
         label, horizon = extended[0]
-        self.hass.async_create_task(
-            self._async_run_dayahead(
-                f"{label} horizon extended to {dt_util.as_local(horizon):%Y-%m-%d %H:%M}"
-            )
+        self._schedule_dayahead(
+            f"{label} horizon extended to {dt_util.as_local(horizon):%Y-%m-%d %H:%M}",
+            price_horizon=price_extended_to,
+            sell_price_horizon=sell_extended_to,
         )
 
-    async def _async_run_dayahead(self, reason: str) -> bool:
+    def _schedule_dayahead(
+        self,
+        reason: str,
+        *,
+        price_horizon: datetime | None = None,
+        sell_price_horizon: datetime | None = None,
+    ) -> None:
+        self._dayahead_in_flight += 1
+
+        async def _run() -> None:
+            try:
+                await self._async_run_dayahead(
+                    reason,
+                    price_horizon=price_horizon,
+                    sell_price_horizon=sell_price_horizon,
+                    _counted=True,
+                )
+            finally:
+                self._dayahead_in_flight -= 1
+
+        self.hass.async_create_task(_run())
+
+    async def _async_run_dayahead(
+        self,
+        reason: str,
+        *,
+        price_horizon: datetime | None = None,
+        sell_price_horizon: datetime | None = None,
+        _counted: bool = False,
+    ) -> bool:
         """Run the day-ahead optimisation. Returns whether it succeeded."""
         _LOGGER.info("Running day-ahead optimisation (%s)", reason)
-        self._last_dayahead = dt_util.utcnow()
+        if not _counted:
+            self._dayahead_in_flight += 1
         try:
             await self.coordinator.async_run_dayahead()
         except Exception:
             _LOGGER.exception("Day-ahead optimisation failed")
             return False
+        finally:
+            if not _counted:
+                self._dayahead_in_flight -= 1
+        self._last_dayahead = dt_util.utcnow()
+        if price_horizon is not None and (
+            self._price_horizon is None or price_horizon > self._price_horizon
+        ):
+            self._price_horizon = price_horizon
+        if sell_price_horizon is not None and (
+            self._sell_price_horizon is None or sell_price_horizon > self._sell_price_horizon
+        ):
+            self._sell_price_horizon = sell_price_horizon
         return True
 
     def _recently_ran_dayahead(self) -> bool:
