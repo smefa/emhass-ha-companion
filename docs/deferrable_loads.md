@@ -105,9 +105,11 @@ actions:
 On a plan longer than one day, a water tank stays a single load with one
 temperature trajectory. Companion also sends EMHASS a per-step availability
 mask (`def_availability`), so the tank can only heat inside each local day's
-*Earliest start* – *Latest finish* window, not overnight between them. This
-needs EMHASS 0.18.9+ with `naive-mpc-optim`; on older backends Companion
-warns and keeps the single spanning window.
+*Earliest start* to *Latest finish* window, not overnight between them. This
+needs EMHASS 0.18.9+ with `naive-mpc-optim`; when a spanning tank is active on
+a supported backend, Companion automatically routes day-ahead triggers through
+`naive-mpc-optim` so startup and price-arrival plans honour the same cutoffs.
+On older backends Companion warns and keeps the single spanning window.
 
 ## Recurrence: daily vs on-demand
 

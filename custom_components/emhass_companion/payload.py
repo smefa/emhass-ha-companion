@@ -2748,9 +2748,7 @@ def _deferrable_settings(
 
     masks = None
     if inputs.load_availability:
-        if inputs.action != ACTION_MPC or not version_at_least(
-            inputs.backend_version or "", "0.18.9"
-        ):
+        if inputs.action != ACTION_MPC or not def_availability_supported(inputs.backend_version):
             raise PayloadError(
                 "Allowed times schedules require EMHASS 0.18.9 or newer and MPC planning"
             )
@@ -2892,11 +2890,22 @@ def _deferrable_settings(
     return settings, [load.subentry_id for load in loads], warnings, extra_rows
 
 
-def _tank_occurrences(
-    load: DeferrableLoad, inputs: PayloadInputs, step: timedelta
+def def_availability_supported(version: str | None) -> bool:
+    """Whether EMHASS supports ``def_availability`` masks (0.18.9+)."""
+    if not version:
+        return False
+    return version_at_least(version, "0.18.9")
+
+
+def tank_window_occurrences(
+    earliest_start: time | None,
+    latest_end: time | None,
+    row_zero: datetime,
+    step: timedelta,
+    horizon_steps: int,
+    minimum_off_time_minutes: int,
 ) -> list[tuple[int, int]]:
-    if not load.wants_to_run:
-        return []
+    """Every daily tank heating window that opens inside the horizon."""
     # Look past the horizon: a window that opens inside it but closes after it
     # is dropped for a load that needs whole windows, yet the tank's
     # temperature targets still reach into it, so its mask must too. Two days
@@ -2905,15 +2914,30 @@ def _tank_occurrences(
     return [
         (start, end)
         for start, end in window_occurrences(
-            load.earliest_start,
-            load.latest_end,
-            inputs.row_zero(step),
+            earliest_start,
+            latest_end,
+            row_zero,
             step,
-            inputs.horizon_steps + day_steps,
-            timedelta(minutes=load.minimum_off_time_minutes),
+            horizon_steps + day_steps,
+            timedelta(minutes=minimum_off_time_minutes),
         )
-        if start < inputs.horizon_steps
+        if start < horizon_steps
     ]
+
+
+def _tank_occurrences(
+    load: DeferrableLoad, inputs: PayloadInputs, step: timedelta
+) -> list[tuple[int, int]]:
+    if not load.wants_to_run:
+        return []
+    return tank_window_occurrences(
+        load.earliest_start,
+        load.latest_end,
+        inputs.row_zero(step),
+        step,
+        inputs.horizon_steps,
+        load.minimum_off_time_minutes,
+    )
 
 
 def _tank_window_masks(
@@ -2937,9 +2961,7 @@ def _tank_window_masks(
         occurrences = _tank_occurrences(load, inputs, step)
         if len(occurrences) < 2:
             continue
-        if inputs.action != ACTION_MPC or not version_at_least(
-            inputs.backend_version or "", "0.18.9"
-        ):
+        if inputs.action != ACTION_MPC or not def_availability_supported(inputs.backend_version):
             warnings.append(
                 f"{load.name}: keeping the tank off between daily windows needs EMHASS "
                 "0.18.9 or newer and MPC planning; it may heat outside them."
