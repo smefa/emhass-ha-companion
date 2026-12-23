@@ -140,7 +140,9 @@ from .payload import (
     PayloadInputs,
     PayloadResult,
     build_payload,
+    def_availability_supported,
     outdoor_per_step,
+    tank_window_occurrences,
 )
 from .peaks import PeakTracker, days_in_current_period, effective_rate_per_kw
 from .phase_guard import PhaseGuard
@@ -2209,10 +2211,36 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         _LOGGER.info("EMHASS rounds plan row zero '%s' (was '%s')", learned, self._row_zero_mode)
         self._row_zero_mode = learned
 
+    def _needs_mpc_for_dayahead(self, now: datetime) -> bool:
+        """Whether a day-ahead trigger must run as MPC to enforce load masks."""
+        loads = self.loads.all()
+        if any(load.availability_schedule or load.power_control_entity for load in loads):
+            return True
+        if not def_availability_supported(self.backend_version):
+            return False
+        step = timedelta(minutes=self.config.time_step_minutes)
+        row_zero = row_zero_start(now, step, self._row_zero_mode)
+        horizon_steps = self.config.horizon_steps
+        return any(
+            load.spans_daily_windows
+            and load.enabled
+            and not load.in_recurrence_delay(now)
+            and len(
+                tank_window_occurrences(
+                    load.earliest_start,
+                    load.latest_end,
+                    row_zero,
+                    step,
+                    horizon_steps,
+                    load.minimum_off_time_minutes,
+                )
+            )
+            >= 2
+            for load in loads
+        )
+
     async def _run(self, action: str) -> EmhassData:
-        if action == ACTION_DAYAHEAD and any(
-            load.availability_schedule or load.power_control_entity for load in self.loads.all()
-        ):
+        if action == ACTION_DAYAHEAD and self._needs_mpc_for_dayahead(dt_util.utcnow()):
             action = ACTION_MPC
         inputs, built = await self._build(action)
         self._track_tank_behind_issues(built.tank_shortfalls)
@@ -3242,9 +3270,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                     power_limits.pop(key, None)
                     unavailable[key] = f"cannot read allowed times: {err}"
 
-        loads = self.deferrable_loads(now)
-        if action == ACTION_MPC:
-            loads = await self._with_prior_heat(loads, now)
+        loads = await self._with_prior_heat(self.deferrable_loads(now), now)
         inputs = PayloadInputs(
             load_availability=availability,
             load_power_limits=power_limits,

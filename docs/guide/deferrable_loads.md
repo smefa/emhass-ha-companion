@@ -330,8 +330,10 @@ tomorrow, each with the full hours.
 - **Water tanks stay one load.** A tank has a single temperature, so it is
   not duplicated. Its heating window is stretched from the first window to
   the last one in the plan, and *Most starts per plan* is multiplied by the
-  number of windows. Heating between the windows is therefore allowed; the
-  temperature targets still decide when it has to happen.
+  number of windows. On EMHASS 0.18.9 or newer, Companion also sends a
+  `def_availability` mask (and routes day-ahead triggers through
+  `naive-mpc-optim`) so the tank stays off between daily windows; on older
+  backends heating between windows stays allowed and Companion warns.
 - **Not for every load.** Loads on spare solar, room thermal loads, on-demand
   loads and daily loads without a time window are planned as before. Windows
   that sit closer together than the load's *Minimum time off* are also

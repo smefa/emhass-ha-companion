@@ -546,6 +546,17 @@ class DeferrableRuntime:
         return self.is_thermal and self.thermal_model == THERMAL_MODEL_WATER_TANK
 
     @property
+    def spans_daily_windows(self) -> bool:
+        """Whether this water tank spans multiple daily heating windows."""
+        return (
+            self.recurrence == RECURRENCE_DAILY
+            and self.use_time_window
+            and self.is_water_tank
+            and self.earliest_start is not None
+            and self.latest_end is not None
+        )
+
+    @property
     def is_heat_pump_room(self) -> bool:
         """Whether this room is described by its building and heat pump."""
         return self.is_thermal and self.thermal_model == THERMAL_MODEL_HEAT_PUMP_ROOM
@@ -1633,14 +1644,7 @@ class DeferrableRuntime:
                 and not self.is_thermal
                 and (not windowed or (self.earliest_start is None and self.latest_end is None))
             ),
-            spans_daily_windows=(
-                self.recurrence == RECURRENCE_DAILY
-                and windowed
-                and not surplus
-                and self.is_water_tank
-                and self.earliest_start is not None
-                and self.latest_end is not None
-            ),
+            spans_daily_windows=self.spans_daily_windows,
             semi_continuous=self.semi_continuous,
             single_constant=self.single_constant,
             startup_penalty=self.startup_penalty,
