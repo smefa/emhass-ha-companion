@@ -468,21 +468,13 @@ class EmhassPlanCard extends HTMLElement {
     this._gradId = ((this._gradId || 0) + 1) % 1000000;
     const gid = this._gradId;
     const defs = svg("defs", null, root);
-    const addGrad = (id, color, topOp, botOp) => {
-      const grad = svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
-      svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": topOp }, grad);
-      svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": botOp }, grad);
+    const addUserGrad = (id, color, y1, y2, op1, op2) => {
+      const grad = svg("linearGradient", {
+        id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1, y2,
+      }, defs);
+      svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": op1 }, grad);
+      svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": op2 }, grad);
     };
-    const pvGrad = `emh-p-pv-${gid}`;
-    const gridUpGrad = `emh-p-gu-${gid}`;
-    const gridDnGrad = `emh-p-gd-${gid}`;
-    const battUpGrad = `emh-p-bu-${gid}`;
-    const battDnGrad = `emh-p-bd-${gid}`;
-    addGrad(pvGrad, COLORS.pv, 0.34, 0.03);
-    addGrad(gridUpGrad, COLORS.gridIn, 0.34, 0.04);
-    addGrad(gridDnGrad, COLORS.gridIn, 0.04, 0.34);
-    addGrad(battUpGrad, COLORS.battery, 0.38, 0.04);
-    addGrad(battDnGrad, COLORS.battery, 0.04, 0.38);
 
     const ctx = {
       x, t0, t1, now: data.now, x0: padL, x1: width - padR,
@@ -500,11 +492,24 @@ class EmhassPlanCard extends HTMLElement {
       const lo = Math.min(pLo, 0);
       const hi = Math.max(pHi, 0);
       const y = (v) => top + 4 + (powerH - 8) - ((v - lo) / (hi - lo || 1)) * (powerH - 8);
+      const yZero = y(0);
+      const panelTop = Math.min(top + 4, yZero - 1);
+      const panelBot = Math.max(top + powerH - 4, yZero + 1);
+      const pvGrad = `emh-p-pv-${gid}`;
+      const gridUpGrad = `emh-p-gu-${gid}`;
+      const gridDnGrad = `emh-p-gd-${gid}`;
+      const battUpGrad = `emh-p-bu-${gid}`;
+      const battDnGrad = `emh-p-bd-${gid}`;
+      addUserGrad(pvGrad, COLORS.pv, panelTop, yZero, 0.34, 0.03);
+      addUserGrad(gridUpGrad, COLORS.gridIn, panelTop, yZero, 0.34, 0.04);
+      addUserGrad(gridDnGrad, COLORS.gridIn, yZero, panelBot, 0.04, 0.34);
+      addUserGrad(battUpGrad, COLORS.battery, panelTop, yZero, 0.38, 0.04);
+      addUserGrad(battDnGrad, COLORS.battery, yZero, panelBot, 0.04, 0.38);
 
       this._panel(root, ctx, top, powerH, t(this._hass, "plan.panel.power"), false);
       if (lo < 0) {
         svg("line", {
-          x1: padL, x2: width - padR, y1: y(0), y2: y(0),
+          x1: padL, x2: width - padR, y1: yZero, y2: yZero,
           stroke: COLORS.muted, "stroke-width": 1, "stroke-opacity": 0.35,
         }, root);
       }
@@ -512,9 +517,9 @@ class EmhassPlanCard extends HTMLElement {
       // Solar as a soft gradient curve; Grid and Battery as translucent step
       // bars with crisp outer caps so overlapping pulses stay legible without
       // vertical barcode lines; Consumption as a haloed curve on top.
-      this._area(root, pv, x, y, COLORS.pv, y(0), `url(#${pvGrad})`);
-      this._stepBars(root, gridSlots, data.now, x, y, y(0), `url(#${gridUpGrad})`, `url(#${gridDnGrad})`, COLORS.gridIn);
-      this._stepBars(root, batterySlots, data.now, x, y, y(0), `url(#${battUpGrad})`, `url(#${battDnGrad})`, COLORS.battery);
+      this._area(root, pv, x, y, COLORS.pv, yZero, `url(#${pvGrad})`);
+      this._stepBars(root, gridSlots, data.now, x, y, yZero, `url(#${gridUpGrad})`, `url(#${gridDnGrad})`, COLORS.gridIn);
+      this._stepBars(root, batterySlots, data.now, x, y, yZero, `url(#${battUpGrad})`, `url(#${battDnGrad})`, COLORS.battery);
       this._haloLine(root, houseLoad, x, y, COLORS.load, 1.8, null, cardBg);
       this._axis(ctx, top, powerH, [lo, hi], formatPower);
       top += powerH + gap;
@@ -763,35 +768,94 @@ class EmhassPlanCard extends HTMLElement {
     return out;
   }
 
-  /** Translucent vertical gradient step bars with crisp outer caps. */
+  /**
+   * Translucent vertical gradient step fills with crisp outer caps.
+   *
+   * Contiguous same-sign, same-era runs are merged into one fill path and one
+   * cap path so dense recorder history never stacks translucent rectangles on
+   * top of the same pixels and uses far fewer SVG nodes.
+   */
   _stepBars(root, slots, now, x, y, y0, gradUp, gradDn, strokeColor) {
+    const fixed = (v) => v.toFixed(1);
+    const y0s = fixed(y0);
+    const runs = [];
+    let current = null;
+
+    const pushSeg = (start, end, v, isPast) => {
+      if (!(end > start)) return;
+      const x0 = x(start);
+      const x1 = x(end);
+      if (!(x1 > x0)) return;
+      const isUp = v > 0;
+      const rawY = y(v);
+      const yv = isUp ? Math.min(rawY, y0 - 1.5) : Math.max(rawY, y0 + 1.5);
+      if (
+        !current ||
+        current.isUp !== isUp ||
+        current.isPast !== isPast ||
+        start > current.lastEnd + 1000
+      ) {
+        current = { isUp, isPast, lastEnd: end, segs: [] };
+        runs.push(current);
+      } else {
+        current.lastEnd = end;
+      }
+      current.segs.push({ x0, x1, yv });
+    };
+
     for (const slot of slots) {
       const v = slot.v;
-      if (v === 0) continue;
-      const x0 = x(slot.start);
-      const x1 = x(slot.end);
-      const w = Math.max(x1 - x0, 0.8);
-      const yv = y(v);
-      const isUp = v > 0;
-      const isPast = slot.end <= now;
-      const topY = isUp ? yv : y0;
-      const tall = Math.max(1.5, Math.abs(yv - y0));
-      svg("rect", {
-        x: x0.toFixed(1),
-        y: topY.toFixed(1),
-        width: w.toFixed(1),
-        height: tall.toFixed(1),
-        fill: isUp ? gradUp : gradDn,
-        "fill-opacity": isPast ? 0.45 : 1,
+      if (v === 0) {
+        current = null;
+        continue;
+      }
+      if (slot.start < now && slot.end > now) {
+        pushSeg(slot.start, now, v, true);
+        pushSeg(now, slot.end, v, false);
+      } else {
+        pushSeg(slot.start, slot.end, v, slot.end <= now);
+      }
+    }
+
+    for (const run of runs) {
+      const segs = run.segs;
+      if (!segs.length) continue;
+      const fixedX = (v) => v.toFixed(2);
+      const fillParts = [];
+      const capParts = [];
+      let prevX1 = "";
+      let prevY = "";
+      for (let i = 0; i < segs.length; i++) {
+        const sx0 = fixedX(segs[i].x0);
+        const sx1 = fixedX(segs[i].x1);
+        if (Number(sx1) <= Number(sx0)) continue;
+        const sy = fixed(segs[i].yv);
+        if (capParts.length && sx1 === prevX1 && sy === prevY) continue;
+        if (!capParts.length) {
+          fillParts.push(`M ${sx0} ${y0s}`);
+          capParts.push(`M ${sx0} ${sy} L ${sx1} ${sy}`);
+        } else {
+          capParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+        }
+        fillParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+        prevX1 = sx1;
+        prevY = sy;
+      }
+      if (!capParts.length) continue;
+      fillParts.push(`L ${prevX1} ${y0s} Z`);
+      svg("path", {
+        d: fillParts.join(" "),
+        fill: run.isUp ? gradUp : gradDn,
+        "fill-opacity": run.isPast ? 0.45 : 1,
       }, root);
-      svg("line", {
-        x1: x0.toFixed(1),
-        x2: (x0 + w).toFixed(1),
-        y1: yv.toFixed(1),
-        y2: yv.toFixed(1),
+      svg("path", {
+        d: capParts.join(" "),
+        fill: "none",
         stroke: strokeColor,
         "stroke-width": 1.8,
-        "stroke-opacity": isPast ? 0.5 : 0.95,
+        "stroke-opacity": run.isPast ? 0.5 : 0.95,
+        "stroke-linejoin": "round",
+        "stroke-linecap": "butt",
       }, root);
     }
   }

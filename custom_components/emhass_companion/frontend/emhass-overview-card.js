@@ -62,8 +62,10 @@ function inferStep(points) {
 
 let _canvasGradId = 0;
 
-function addFadeGradient(defs, id, color, topOpacity, bottomOpacity) {
-  const grad = svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+function addFadeGradient(defs, id, color, topOpacity, bottomOpacity, y1, y2) {
+  const grad = svg("linearGradient", {
+    id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1, y2,
+  }, defs);
   svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": topOpacity }, grad);
   svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": bottomOpacity }, grad);
 }
@@ -94,10 +96,14 @@ function drawTimeTicks(root, ticks, t0, t1, x, height) {
  * Draw one translucent step-telemetry series with vertical gradient fade and
  * bright 2px outer caps. Positive values rise above `mid`; negative values
  * hang below `mid`.
+ *
+ * Contiguous same-sign, same-era runs are merged into one fill path and one
+ * cap path so dense recorder updates never overlap and compound alpha.
  */
 function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, scaleDn, colors, options) {
   if (!points.length) return;
   const fixed = (v) => v.toFixed(1);
+  const midS = fixed(mid);
   const upHeight = options.upHeight;
   const dnHeight = options.dnHeight;
   const positiveOnly = options.positiveOnly === true;
@@ -105,51 +111,99 @@ function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, sc
   const fillFuture = options.fillFuture;
   const capPast = options.capPast;
   const capFuture = options.capFuture;
+  const runs = [];
+  let current = null;
+
+  const pushSeg = (start, end, v, isPast) => {
+    if (!(end > start)) return;
+    const x0 = x(start);
+    const x1 = x(end);
+    if (!(x1 > x0)) return;
+    const isUp = v > 0;
+    const scale = isUp ? scaleUp : scaleDn;
+    if (!(scale > 0)) return;
+    const maxTall = isUp ? upHeight : dnHeight;
+    if (!(maxTall > 0)) return;
+    const tall = Math.max(2, (Math.abs(v) / scale) * maxTall);
+    const capY = isUp ? mid - tall : mid + tall;
+    if (
+      !current ||
+      current.isUp !== isUp ||
+      current.isPast !== isPast ||
+      start > current.lastEnd + 1000
+    ) {
+      current = { isUp, isPast, lastEnd: end, segs: [] };
+      runs.push(current);
+    } else {
+      current.lastEnd = end;
+    }
+    current.segs.push({ x0, x1, capY });
+  };
 
   for (let i = 0; i < points.length; i++) {
     const v = points[i].v;
-    if (positiveOnly ? v <= 0 : v === 0) continue;
+    if (positiveOnly ? v <= 0 : v === 0) {
+      current = null;
+      continue;
+    }
     const start = points[i].t;
     const rawEnd = i + 1 < points.length
       ? points[i + 1].t
       : Number.isFinite(step)
         ? start + step
         : NaN;
-    if (!Number.isFinite(rawEnd)) continue;
+    if (!Number.isFinite(rawEnd)) {
+      current = null;
+      continue;
+    }
     const end = Math.min(rawEnd, t1);
     if (end <= start) continue;
+    if (start < now && end > now) {
+      pushSeg(start, now, v, true);
+      pushSeg(now, end, v, false);
+    } else {
+      pushSeg(start, end, v, end <= now);
+    }
+  }
 
-    const x0 = x(start);
-    const x1 = x(end);
-    const width = Math.max(x1 - x0, 0.5);
-    const isPast = end <= now;
-    const isUp = v > 0;
-    const scale = isUp ? scaleUp : scaleDn;
-    if (!(scale > 0)) continue;
-    const maxTall = isUp ? upHeight : dnHeight;
-    if (!(maxTall > 0)) continue;
-    const tall = Math.max(2, (Math.abs(v) / scale) * maxTall);
-    const fill = isUp ? colors.fillUp : colors.fillDown;
-    const stroke = isUp ? colors.strokeUp : colors.strokeDown;
-    const yTop = isUp ? mid - tall : mid;
-    const capY = isUp ? mid - tall : mid + tall;
-
-    svg("rect", {
-      x: fixed(x0),
-      y: fixed(yTop),
-      width: fixed(width),
-      height: fixed(tall),
+  for (const run of runs) {
+    const segs = run.segs;
+    if (!segs.length) continue;
+    const fixedX = (v) => v.toFixed(2);
+    const fillParts = [];
+    const capParts = [];
+    let prevX1 = "";
+    let prevY = "";
+    for (let i = 0; i < segs.length; i++) {
+      const sx0 = fixedX(segs[i].x0);
+      const sx1 = fixedX(segs[i].x1);
+      if (Number(sx1) <= Number(sx0)) continue;
+      const sy = fixed(segs[i].capY);
+      if (capParts.length && sx1 === prevX1 && sy === prevY) continue;
+      if (!capParts.length) {
+        fillParts.push(`M ${sx0} ${midS}`);
+        capParts.push(`M ${sx0} ${sy} L ${sx1} ${sy}`);
+      } else {
+        capParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+      }
+      fillParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+      prevX1 = sx1;
+      prevY = sy;
+    }
+    if (!capParts.length) continue;
+    fillParts.push(`L ${prevX1} ${midS} Z`);
+    const fill = run.isUp ? colors.fillUp : colors.fillDown;
+    const stroke = run.isUp ? colors.strokeUp : colors.strokeDown;
+    svg("path", {
+      d: fillParts.join(" "),
       fill,
-      "fill-opacity": isPast ? fillPast : fillFuture,
+      "fill-opacity": run.isPast ? fillPast : fillFuture,
     }, root);
-    svg("line", {
+    svg("path", {
       class: "cap",
-      x1: fixed(x0),
-      x2: fixed(x0 + width),
-      y1: fixed(capY),
-      y2: fixed(capY),
+      d: capParts.join(" "),
       stroke,
-      "stroke-opacity": isPast ? capPast : capFuture,
+      "stroke-opacity": run.isPast ? capPast : capFuture,
     }, root);
   }
 }
@@ -186,9 +240,9 @@ function energyCanvasSvg(options) {
   const solGrad = `emh-sol-${gid}`;
   const disGrad = `emh-dis-${gid}`;
   const chgGrad = `emh-chg-${gid}`;
-  addFadeGradient(defs, solGrad, "var(--emh-solar)", 0.36, 0.03);
-  addFadeGradient(defs, disGrad, "var(--emh-battery)", 0.38, 0.04);
-  addFadeGradient(defs, chgGrad, "var(--emh-accent)", 0.04, 0.38);
+  addFadeGradient(defs, solGrad, "var(--emh-solar)", 0.36, 0.03, mid - upHeight, mid);
+  addFadeGradient(defs, disGrad, "var(--emh-battery)", 0.38, 0.04, mid - upHeight, mid);
+  addFadeGradient(defs, chgGrad, "var(--emh-accent)", 0.04, 0.38, mid, mid + Math.max(dnHeight, 1));
 
   pastBand(root, now, x, t0, height);
   drawTimeTicks(root, options.ticks, t0, t1, x, height);
@@ -351,6 +405,7 @@ function laneRow(parent, name, color) {
   row.nameNode = tag("span", null, label, name);
   row.lane = tag("div", "lane", row);
   const figure = tag("div", "ghours", row, "–");
+  row.figure = figure;
   row.setFigure = (text) => {
     figure.textContent = text;
   };
@@ -667,6 +722,11 @@ class EmhassOverviewCard extends LiveCard {
       // it lines up with the lanes below it. A ribbon that is 90 px wider than
       // the loads it explains puts every block under the wrong hour.
       ui.priceRow = laneRow(pad, "", "var(--emh-accent)");
+      ui.priceRow.figure.textContent = "";
+      ui.priceRow.figure.classList.add("price-figs");
+      ui.priceHi = tag("span", "price-ext hi", ui.priceRow.figure, "");
+      ui.priceNow = tag("span", "price-now", ui.priceRow.figure, "–");
+      ui.priceLo = tag("span", "price-ext lo", ui.priceRow.figure, "");
       ui.ribbon = tag("div", "ribbon", ui.priceRow.lane);
       ui.ribbonScale = tag("div", "scale", pad);
       ui.priceRow.addEventListener("click", () => moreInfo(this, this._hubId("sensor.buy_price")));
@@ -1001,7 +1061,9 @@ class EmhassOverviewCard extends LiveCard {
     const ui = this._ui;
     ui.ribbon.textContent = "";
     ui.ribbonScale.textContent = "";
-    ui.priceRow.setFigure(isUsable(buy) ? num(buy).toFixed(3) : "–");
+    ui.priceNow.textContent = isUsable(buy) ? num(buy).toFixed(3) : "–";
+    ui.priceHi.textContent = "";
+    ui.priceLo.textContent = "";
     if (!prices.length || !Number.isFinite(t0) || !Number.isFinite(t1)) return;
     // Prefer the cadence inferred from the unclipped forecast; fall back to
     // the second gap (the first can be a fragment at the left clip edge).
@@ -1149,6 +1211,13 @@ class EmhassOverviewCard extends LiveCard {
           loDot.style.left = `${(((match.loAt - t0) / (t1 - t0)) * 100).toFixed(2)}%`;
         }
       }
+    }
+
+    if (hi > lo) {
+      ui.priceHi.textContent = hi.toFixed(3);
+      ui.priceHi.title = t(hass, "overview.price.most_expensive", { value: hi.toFixed(3) });
+      ui.priceLo.textContent = lo.toFixed(3);
+      ui.priceLo.title = t(hass, "overview.price.cheapest", { value: lo.toFixed(3) });
     }
 
     tag("span", null, ui.ribbonScale, t(hass, "overview.price.cheapest", { value: lo.toFixed(3) }));
@@ -1507,7 +1576,8 @@ EmhassOverviewCard.css = `
   .power-lane svg { width: 100%; display: block; overflow: visible; }
   .power-lane .zero { stroke: var(--emh-hairline); stroke-width: 1;
                       vector-effect: non-scaling-stroke; }
-  .power-lane .cap { stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .power-lane .cap { fill: none; stroke-width: 2; stroke-linejoin: round;
+                     stroke-linecap: butt; vector-effect: non-scaling-stroke; }
   .power-lane .soc-halo { fill: none; stroke: var(--ha-card-background, var(--card-background-color, #fff));
                           stroke-width: 4; stroke-opacity: .72; stroke-linejoin: round;
                           stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -1531,6 +1601,14 @@ EmhassOverviewCard.css = `
   .ghours { flex: 0 0 var(--gcol-figure); text-align: right; font-size: .76rem;
             font-weight: 600; color: var(--primary-text-color);
             font-variant-numeric: tabular-nums; }
+  .price-figs { display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+                line-height: 1.15; }
+  .price-figs .price-now { font-size: .76rem; font-weight: 600;
+                           color: var(--primary-text-color); }
+  .price-figs .price-ext { font-size: .64rem; font-weight: 600; }
+  .price-figs .price-ext:empty { display: none; }
+  .price-figs .price-ext.hi { color: var(--emh-bad); }
+  .price-figs .price-ext.lo { color: var(--emh-ok); }
   .axis { position: relative; height: 16px; font-size: .66rem;
           color: var(--emh-dim); font-variant-numeric: tabular-nums; margin-top: 6px;
           margin-left: calc(var(--gcol-label) + var(--gcol-gap));
@@ -1551,6 +1629,7 @@ EmhassOverviewCard.css = `
     .grow-row { flex-wrap: wrap; row-gap: 4px; }
     .glabel { flex: 1 1 0; order: 1; }
     .ghours { flex: 0 0 auto; order: 2; }
+    .price-figs { flex-direction: row; align-items: baseline; gap: 6px; }
     .grow-row .lane { flex: 0 0 100%; order: 3; }
     .scale { padding-left: 0; padding-right: 0; }
     .power-row { flex-wrap: wrap; row-gap: 6px; }
