@@ -427,40 +427,42 @@ class EmhassTariffCard extends LiveCard {
 
 EmhassTariffCard.ticks = true;
 EmhassTariffCard.css = `
-  .ribbon { display: flex; align-items: center; font-size: .74rem; font-weight: 500;
-            color: var(--emh-accent); background: rgba(3, 169, 244, .12);
-            background: color-mix(in srgb, var(--emh-accent) 12%, transparent);
-            border-radius: 10px; padding: 7px 10px; margin-bottom: 10px; }
+  .ribbon { display: flex; align-items: center; font-size: .72rem; font-weight: 600;
+            color: var(--emh-accent); border-left: 2px solid var(--emh-accent);
+            background: rgba(3, 169, 244, .09);
+            background: color-mix(in srgb, var(--emh-accent) 9%, transparent);
+            border-radius: 8px; padding: 7px 10px; margin-bottom: 12px; }
   /* Same technique as a disabled control elsewhere in the Companion
      (see TOKENS' .row.disabled): quiet enough not to be mistaken for a real
      read, present enough to still show the card's shape. */
-  .body.demo { opacity: .45; pointer-events: none; }
+  .body.demo { opacity: .62; pointer-events: none; }
 
-  .tariff-banner { padding: 12px; border-radius: var(--emh-radius); background: var(--emh-surface);
-                    cursor: pointer; transition: background 160ms; }
-  .tariff-banner:hover { background: var(--emh-surface-2); }
-  .band-title { font-size: 1.02rem; font-weight: 500; }
-  .band-sub { font-size: .78rem; color: var(--emh-dim); margin-top: 2px; }
-
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 8px 0; }
+  .tariff-banner { padding: 4px 0 2px 0; cursor: pointer;
+                    transition: opacity 160ms var(--emh-ease); }
+  .tariff-banner:hover .band-title { color: var(--emh-accent); }
+  .band-title { font-size: 1.28rem; font-weight: 600; letter-spacing: -.02em;
+                line-height: 1.2; transition: color 160ms; }
+  .band-sub { font-size: .8rem; color: var(--emh-dim); margin-top: 4px;
+              font-variant-numeric: tabular-nums; }
 
   /* --- headroom arc ---------------------------------------------------- */
-  .arc-wrap { position: relative; max-width: 260px; margin: 4px auto 0 auto; cursor: pointer; }
-  .arc-track { fill: none; stroke: var(--emh-surface-2); stroke-width: 14; stroke-linecap: round; }
-  .arc-fill { fill: none; stroke: var(--emh-battery); stroke-width: 14; stroke-linecap: round;
+  .arc-wrap { position: relative; max-width: 248px; margin: 4px auto 0 auto; cursor: pointer; }
+  .arc-track { fill: none; stroke: var(--emh-surface-2); stroke-width: 10; stroke-linecap: round; }
+  .arc-fill { fill: none; stroke: var(--emh-battery); stroke-width: 10; stroke-linecap: round;
               transition: stroke-dashoffset 500ms var(--emh-ease), stroke 300ms; }
   .arc-fill.warn { stroke: var(--emh-bad); }
   .arc-value { position: absolute; left: 0; right: 0; top: 56%; transform: translateY(-50%);
-               text-align: center; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+               text-align: center; font-size: 1.38rem; font-weight: 600;
+               letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .arc-sub { position: absolute; left: 0; right: 0; top: 78%; transform: translateY(-50%);
-             text-align: center; font-size: .72rem; color: var(--emh-dim); }
+             text-align: center; font-size: .7rem; color: var(--emh-dim);
+             font-variant-numeric: tabular-nums; }
 
-  .period-line { text-align: center; font-size: .82rem; color: var(--emh-dim);
-                 margin-top: 2px; cursor: pointer; }
+  .period-line { text-align: center; font-size: .78rem; color: var(--emh-dim);
+                 font-variant-numeric: tabular-nums; margin-top: 2px; cursor: pointer; }
   .demand .pill { margin: 10px auto 0 auto; width: fit-content; cursor: pointer; }
 
-  .rate-row { margin-top: 16px; }
+  .rate-row { margin-top: 14px; }
 `;
 
 /* ---------------------------------------------------- tariff visual editor */

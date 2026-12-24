@@ -773,10 +773,6 @@ EmhassEconomyCard.css = `
     --emh-save: var(--emh-ok);
   }
 
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 8px 0; }
-  .section:first-child { margin-top: 0; }
-
   .stat.bad .v { color: var(--emh-bad); }
   .stat.good .v { color: var(--emh-ok); }
   .stat.savings .v { color: var(--emh-ok); }
@@ -784,15 +780,15 @@ EmhassEconomyCard.css = `
   .stat.battery .v { color: var(--emh-battery); }
 
   /* --- savings breakdown bar ------------------------------------------ */
-  .hbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden;
-          background: var(--emh-surface); }
+  .hbar { display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+          background: var(--emh-surface-2); }
   .hbar.empty-bar { opacity: .4; }
   .seg { height: 100%; transition: width 400ms var(--emh-ease); }
   .seg.solar { background: var(--emh-solar); }
   .seg.battery { background: var(--emh-battery); }
-  .legend { display: flex; gap: 16px; margin-top: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem;
-          color: var(--emh-dim); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem;
+          color: var(--emh-dim); font-variant-numeric: tabular-nums; }
   .chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
   .chip.solar { color: var(--emh-solar); }
   .chip.battery { color: var(--emh-battery); }
@@ -803,19 +799,19 @@ EmhassEconomyCard.css = `
   }
   .chip.savings { color: var(--emh-save); }
 
-  .chart-wrap { margin-top: 4px; }
+  .chart-wrap { margin-top: 6px; }
   .chart-frame { display: grid; grid-template-columns: auto minmax(0, 1fr);
                  column-gap: 8px; align-items: stretch; }
   .y-axis { grid-column: 1; grid-row: 1; display: flex; flex-direction: column;
             justify-content: space-between; align-items: flex-end;
-            font-size: .68rem; line-height: 1; font-variant-numeric: tabular-nums;
-            color: var(--primary-text-color); }
+            font-size: .66rem; line-height: 1; font-variant-numeric: tabular-nums;
+            color: var(--emh-dim); }
   .plot { grid-column: 2; grid-row: 1; min-width: 0; }
   .x-axis { grid-column: 2; grid-row: 2; position: relative; height: 1rem;
-            margin-top: 2px; }
+            margin-top: 4px; }
   .x-tick { position: absolute; top: 0; transform: translateX(-50%);
-            font-size: .68rem; line-height: 1rem; white-space: nowrap;
-            font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+            font-size: .66rem; line-height: 1rem; white-space: nowrap;
+            font-variant-numeric: tabular-nums; color: var(--emh-dim); }
   .x-tick.start { transform: none; }
   .x-tick.end { transform: translateX(-100%); }
 `;

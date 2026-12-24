@@ -214,18 +214,36 @@ class EmhassPlanCard extends HTMLElement {
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `
         <style>
-          :host { display: block; max-width: var(--emh-plan-max-width, 95%); margin-inline: auto; }
-          ha-card { padding: 12px 8px 4px 8px; }
-          .head { display:flex; justify-content:space-between; align-items:baseline;
-                  padding: 0 8px 4px 8px; }
-          .title { font-size: 1.1em; font-weight: 500; }
-          .status { color: var(--secondary-text-color); font-size: .85em; }
-          .legend { display:flex; flex-wrap:wrap; gap:10px; padding: 4px 8px 8px 8px;
-                    font-size:.7em; color: var(--secondary-text-color); }
-          .legend span { display:flex; align-items:center; gap:4px; }
-          .swatch { width:10px; height:3px; border-radius:2px; display:inline-block; }
-          .swatch.band { height:8px; opacity:.25; }
-          .empty { padding: 16px; color: var(--secondary-text-color); }
+          :host { display: block; max-width: var(--emh-plan-max-width, var(--emh-max-width, 960px)); margin-inline: auto; }
+          ha-card { padding: 16px 14px 10px 14px; }
+          .head { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+                  padding: 0 4px 10px 4px;
+                  border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, .24)); }
+          .title { font-size: 1.08rem; font-weight: 600; letter-spacing: -.015em; }
+          .status { display: inline-flex; align-items: center; gap: 6px;
+                    color: var(--secondary-text-color); font-size: .72rem; font-weight: 600;
+                    letter-spacing: .01em; padding: 4px 10px 4px 8px; border-radius: 999px;
+                    background: rgba(127, 127, 127, .08);
+                    background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+          .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
+                            background: currentColor; }
+          .status.on { color: var(--success-color, #43a047);
+                       background: rgba(67, 160, 71, .14);
+                       background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); }
+          .status.bad { color: var(--error-color, #db4437);
+                        background: rgba(219, 68, 55, .14);
+                        background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); }
+          .status:empty { display: none; }
+          .body { padding-top: 8px; }
+          .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px;
+                    padding: 10px 4px 4px 4px;
+                    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, .24));
+                    font-size: .7rem; color: var(--secondary-text-color); }
+          .legend:empty { display: none; }
+          .legend span { display: inline-flex; align-items: center; gap: 5px; }
+          .swatch { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
+          .swatch.band { width: 8px; height: 8px; border-radius: 2px; opacity: .35; }
+          .empty { padding: 14px 4px; font-size: .86rem; color: var(--secondary-text-color); }
           svg { width: 100%; display: block; }
         </style>
         <ha-card><div class="head"><div class="title"></div><div class="status"></div></div>
@@ -263,7 +281,24 @@ class EmhassPlanCard extends HTMLElement {
 
     this.shadowRoot.querySelector(".title").textContent =
       this._config.title || t(hass, "plan.title");
-    this.shadowRoot.querySelector(".status").textContent = status ? `${status.state}` : "";
+    const statusNode = this.shadowRoot.querySelector(".status");
+    const attrs = (status && status.attributes) || {};
+    const stateText = status ? `${status.state}` : "";
+    if (attrs.error_message) {
+      statusNode.textContent = t(hass, "health.status.run_failed");
+      statusNode.className = "status bad";
+    } else if (attrs.infeasible === true) {
+      statusNode.textContent = t(hass, "health.status.infeasible");
+      statusNode.className = "status bad";
+    } else {
+      statusNode.textContent = stateText;
+      statusNode.className =
+        stateText === "ok" || stateText === "optimal"
+          ? "status on"
+          : stateText === "error" || stateText === "infeasible"
+            ? "status bad"
+            : "status";
+    }
 
     const body = this.shadowRoot.querySelector(".body");
     body.textContent = "";

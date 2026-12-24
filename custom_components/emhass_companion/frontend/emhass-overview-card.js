@@ -1015,44 +1015,43 @@ EmhassOverviewCard.css = `
      against each other, so the label and figure columns are declared once and
      the axis is inset by exactly those two widths. */
   .pad { --gcol-label: 82px; --gcol-figure: 58px; --gcol-gap: 10px; }
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 6px 0; }
-  .ribbon { display: flex; gap: 1px; height: 14px; border-radius: 4px;
+  .ribbon { display: flex; gap: 1px; height: 14px; border-radius: 3px;
             overflow: hidden; }
   .ribbon .cell { display: block; }
   .ribbon .gap { background: repeating-linear-gradient(135deg,
                  var(--emh-surface) 0 4px, var(--emh-surface-2) 4px 8px); }
-  .scale { display: flex; justify-content: space-between; font-size: .68rem;
-           color: var(--emh-dim); margin-top: 4px;
+  .scale { display: flex; justify-content: space-between; font-size: .66rem;
+           color: var(--emh-dim); font-variant-numeric: tabular-nums; margin-top: 4px;
            padding-left: calc(var(--gcol-label) + var(--gcol-gap));
            padding-right: calc(var(--gcol-figure) + var(--gcol-gap)); }
   .surplus { display: flex; align-items: center; gap: 6px; font-size: .78rem;
-             color: var(--emh-solar); margin-top: 10px; }
-  .surplus ha-icon { --mdc-icon-size: 17px; }
+             font-weight: 500; color: var(--emh-solar); margin-top: 10px; }
+  .surplus ha-icon { --mdc-icon-size: 16px; }
   .surplus.tap { cursor: pointer; }
   .surplus.tap:hover { opacity: .8; }
-  .gantt { display: grid; gap: 4px; }
+  .gantt { display: grid; gap: 6px; }
   .grow-row { display: flex; align-items: center; gap: var(--gcol-gap);
-              cursor: pointer; border-radius: 8px; padding: 2px 0;
-              transition: background 160ms; }
+              cursor: pointer; border-radius: 6px; padding: 2px 0;
+              transition: background 160ms var(--emh-ease); }
   .grow-row:hover { background: var(--emh-surface); }
   .glabel { flex: 0 0 var(--gcol-label); display: flex; align-items: center;
-            gap: 6px; font-size: .76rem; min-width: 0; }
+            gap: 6px; font-size: .74rem; color: var(--emh-dim); min-width: 0; }
   .glabel span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .gdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
+  .gdot { width: 7px; height: 7px; border-radius: 2px; flex: 0 0 auto; }
   .lane { flex: 1; min-width: 0; }
-  .ghours { flex: 0 0 var(--gcol-figure); text-align: right; font-size: .74rem;
-            color: var(--emh-dim); font-variant-numeric: tabular-nums; }
-  .axis { display: flex; justify-content: space-between; font-size: .68rem;
-          color: var(--emh-dim); margin-top: 6px;
+  .ghours { flex: 0 0 var(--gcol-figure); text-align: right; font-size: .76rem;
+            font-weight: 600; color: var(--primary-text-color);
+            font-variant-numeric: tabular-nums; }
+  .axis { display: flex; justify-content: space-between; font-size: .66rem;
+          color: var(--emh-dim); font-variant-numeric: tabular-nums; margin-top: 6px;
           padding-left: calc(var(--gcol-label) + var(--gcol-gap));
           padding-right: calc(var(--gcol-figure) + var(--gcol-gap)); }
-  .key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 7px;
-         font-size: .72rem; color: var(--emh-dim);
+  .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px;
+         font-size: .7rem; color: var(--emh-dim);
          padding-left: calc(var(--gcol-label) + var(--gcol-gap)); }
   .key .leg { display: inline-flex; align-items: center; gap: 5px; }
   .key .sw { width: 8px; height: 8px; border-radius: 2px; }
-  .key .sw.line { height: 2px; border-radius: 1px; }
+  .key .sw.line { height: 2px; width: 10px; border-radius: 1px; }
 `;
 
 /* ------------------------------------------------- overview visual editor */

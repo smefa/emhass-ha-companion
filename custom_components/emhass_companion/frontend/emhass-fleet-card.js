@@ -358,7 +358,7 @@ class EmhassFleetCard extends LiveCard {
     ui.batterySection = layout.batteries ? tag("div", "section", slots.show_batteries, "Batteries") : null;
     ui.batteryRows = layout.batteries ? tag("div", "units", slots.show_batteries) : null;
     ui.inverterSection = layout.inverters ? tag("div", "section", slots.show_inverters, "Inverters") : null;
-    ui.inverterRows = layout.inverters ? tag("div", "units", slots.show_inverters) : null;
+    ui.inverterRows = layout.inverters ? tag("div", "stats inverters", slots.show_inverters) : null;
     ui.chartSlots = {
       soc: slots.show_soc_chart,
       power: slots.show_power_chart,
@@ -552,43 +552,52 @@ class EmhassFleetCard extends LiveCard {
 EmhassFleetCard.ticks = true;
 EmhassFleetCard.css = `
   .name { margin-bottom: 8px; }
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 8px 0; }
-  .hint { color: var(--emh-dim); font-size: .85rem; }
-  .fleet-warn { margin-top: 10px; padding: 8px 10px; border-radius: 10px; font-size: .8rem;
-          background: color-mix(in srgb, var(--emh-warn) 18%, transparent); cursor: pointer; }
+  .hint { color: var(--emh-dim); font-size: .82rem; }
+  .fleet-warn { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: .78rem;
+          border-left: 2px solid var(--emh-warn);
+          background: color-mix(in srgb, var(--emh-warn) 12%, transparent); cursor: pointer; }
 
-  .units { display: grid; gap: 10px; }
-  .unit { padding: 10px 12px; border-radius: 12px; background: var(--emh-surface); }
+  .units { display: grid; gap: 0; }
+  .inverters { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .inverters .stat .k { white-space: normal; line-height: 1.25; }
+  .unit { padding: 10px 0; background: transparent; }
+  .unit + .unit { border-top: 1px solid var(--emh-hairline); }
   .unit-head { display: flex; align-items: center; gap: 8px; }
-  .unit-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden;
+  .unit-name { flex: 1; min-width: 0; font-weight: 600; font-size: .92rem;
+              letter-spacing: -.01em; overflow: hidden;
               text-overflow: ellipsis; white-space: nowrap; }
   .tap { cursor: pointer; }
-  .unit-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
-  .unit-pill { font-size: .72rem; padding: 2px 8px; border-radius: 999px;
-          background: var(--emh-surface-2); color: var(--emh-dim); white-space: nowrap; }
-  .unit-pill.charge { color: var(--emh-ok); }
-  .unit-pill.discharge { color: var(--emh-battery); }
-  .unit-pill.held { color: var(--emh-warn); }
-  .meter { height: 8px; border-radius: 4px; margin: 8px 0 6px 0; overflow: hidden;
+  .unit-dot { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+  .unit-pill { font-size: .7rem; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+          background: var(--emh-surface); color: var(--emh-dim); white-space: nowrap; }
+  .unit-pill.charge { color: var(--emh-ok);
+          background: color-mix(in srgb, var(--emh-ok) 14%, transparent); }
+  .unit-pill.discharge { color: var(--emh-battery);
+          background: color-mix(in srgb, var(--emh-battery) 14%, transparent); }
+  .unit-pill.held { color: var(--emh-warn);
+          background: color-mix(in srgb, var(--emh-warn) 14%, transparent); }
+  .meter { height: 6px; border-radius: 999px; margin: 8px 0 6px 0; overflow: hidden;
            background: var(--emh-surface-2); }
-  .fill { height: 100%; transition: width 400ms var(--emh-ease); }
-  .unit-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--emh-dim); }
+  .fill { height: 100%; border-radius: 999px; transition: width 400ms var(--emh-ease); }
+  .unit-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .74rem;
+                color: var(--emh-dim); font-variant-numeric: tabular-nums; }
 
-  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; }
-  .chip::before { content: ""; width: 10px; height: 3px; border-radius: 2px; background: currentColor; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .72rem;
+          color: var(--emh-dim); }
+  .chip::before { content: ""; width: 10px; height: 2px; border-radius: 1px; background: currentColor; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 
   .chart-frame { display: grid; grid-template-columns: auto minmax(0, 1fr);
                  column-gap: 8px; align-items: stretch; }
   .y-axis { grid-column: 1; grid-row: 1; display: flex; flex-direction: column;
-            justify-content: space-between; align-items: flex-end;
-            font-size: .68rem; line-height: 1; font-variant-numeric: tabular-nums; }
+            justify-content: space-between; align-items: flex-end; color: var(--emh-dim);
+            font-size: .66rem; line-height: 1; font-variant-numeric: tabular-nums; }
   .plot { grid-column: 2; grid-row: 1; min-width: 0; }
   .plot svg { width: 100%; display: block; }
-  .x-axis { grid-column: 2; grid-row: 2; position: relative; height: 1rem; margin-top: 2px; }
-  .x-tick { position: absolute; top: 0; transform: translateX(-50%); font-size: .68rem;
-            line-height: 1rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .x-axis { grid-column: 2; grid-row: 2; position: relative; height: 1rem; margin-top: 4px; }
+  .x-tick { position: absolute; top: 0; transform: translateX(-50%); font-size: .66rem;
+            color: var(--emh-dim); line-height: 1rem; white-space: nowrap;
+            font-variant-numeric: tabular-nums; }
   .x-tick.start { transform: none; }
   .x-tick.end { transform: translateX(-100%); }
 `;
