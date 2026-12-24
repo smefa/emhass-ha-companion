@@ -694,11 +694,13 @@ class EmhassOverviewCard extends LiveCard {
         const dot = tag("i", isLine ? "gdot line" : "gdot", lbl);
         dot.style.background = color;
         const name = tag("span", null, lbl, "");
-        const fig = tag("div", `power-fig tap ${figClass}`, ui.powerFigs, "–");
+        const fig = tag("div", `power-fig tap ${figClass}`, ui.powerFigs);
+        const figName = tag("span", "fig-name", fig, "");
+        const figVal = tag("span", "fig-val", fig, "–");
         const open = () => moreInfo(this, this._hubId(entityKey));
         lbl.addEventListener("click", open);
         fig.addEventListener("click", open);
-        return { lbl, name, fig };
+        return { lbl, name, fig, figName, figVal };
       };
 
       if (ui.showSolar) {
@@ -786,10 +788,15 @@ class EmhassOverviewCard extends LiveCard {
             ? t(hass, "overview.section.solar_only")
             : t(hass, "overview.section.battery_only");
     }
-    if (ui.solarItem) ui.solarItem.name.textContent = t(hass, "overview.lane.solar");
-    if (ui.dischargeItem) ui.dischargeItem.name.textContent = t(hass, "overview.lane.discharge");
-    if (ui.chargeItem) ui.chargeItem.name.textContent = t(hass, "overview.lane.charge");
-    if (ui.socItem) ui.socItem.name.textContent = t(hass, "overview.lane.soc");
+    const setItemLabel = (item, text) => {
+      if (!item) return;
+      item.name.textContent = text;
+      item.figName.textContent = text;
+    };
+    setItemLabel(ui.solarItem, t(hass, "overview.lane.solar"));
+    setItemLabel(ui.dischargeItem, t(hass, "overview.lane.discharge"));
+    setItemLabel(ui.chargeItem, t(hass, "overview.lane.charge"));
+    setItemLabel(ui.socItem, t(hass, "overview.lane.soc"));
     if (ui.loadsSection) ui.loadsSection.textContent = t(hass, "overview.section.loads.label");
   }
 
@@ -948,13 +955,13 @@ class EmhassOverviewCard extends LiveCard {
     // seconds apart would collapse the final forecast bar width).
     const laneW = this._laneWidth();
     this._lastLaneWidth = Math.round(laneW);
-    const maxTicks = Math.max(2, Math.min(12, Math.floor(laneW / 72)));
+    const maxTicks = Math.max(2, Math.min(24, Math.floor(laneW / 40)));
     const ticks = hourTicks(t0, t1, maxTicks);
 
     const priceStep = Number.isFinite(inferStep(planPrices)) ? inferStep(planPrices) : inferStep(prices);
     const solarStep = Number.isFinite(inferStep(planSolar)) ? inferStep(planSolar) : inferStep(solarPoints);
     const batteryStep = Number.isFinite(inferStep(planBattery)) ? inferStep(planBattery) : inferStep(batteryPoints);
-    if (ui.ribbon) this._ribbon(clipSeries(prices, t0, t1), buy, t0, t1, now, hass, priceStep, ticks);
+    if (ui.ribbon) this._ribbon(clipSeries(prices, t0, t1), buy, t0, t1, now, hass, priceStep, ticks, laneW);
     if (ui.surplusNote) this._surplus(surplusStart, surplusEnd, surplusEnergy, hass);
     if (ui.power) {
       this._power(
@@ -990,19 +997,12 @@ class EmhassOverviewCard extends LiveCard {
    * the briefing card's price lane and aligned to the same SVG time axis as
    * the solar, battery and load lanes below.
    */
-  _ribbon(prices, buy, t0, t1, now, hass, knownStep, ticks) {
+  _ribbon(prices, buy, t0, t1, now, hass, knownStep, ticks, laneW) {
     const ui = this._ui;
     ui.ribbon.textContent = "";
     ui.ribbonScale.textContent = "";
     ui.priceRow.setFigure(isUsable(buy) ? num(buy).toFixed(3) : "–");
     if (!prices.length || !Number.isFinite(t0) || !Number.isFinite(t1)) return;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const point of prices) {
-      lo = Math.min(lo, point.v);
-      hi = Math.max(hi, point.v);
-    }
-    const span = hi - lo || 1;
     // Prefer the cadence inferred from the unclipped forecast; fall back to
     // the second gap (the first can be a fragment at the left clip edge).
     const step = Number.isFinite(knownStep)
@@ -1014,7 +1014,22 @@ class EmhassOverviewCard extends LiveCard {
           : NaN;
     if (!Number.isFinite(step) || step <= 0) return;
 
-    const height = 18;
+    const bars = [];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < prices.length; i++) {
+      const start = prices[i].t;
+      const end = Math.min(i + 1 < prices.length ? prices[i + 1].t : start + step, t1);
+      if (end <= start) continue;
+      const v = prices[i].v;
+      bars.push({ start, end, v });
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (!bars.length) return;
+    const span = hi - lo || 1;
+
+    const height = 22;
     const x = (t) => ((t - t0) / (t1 - t0 || 1)) * 1000;
     const fixed = (value) => value.toFixed(1);
     const root = svg(
@@ -1028,31 +1043,28 @@ class EmhassOverviewCard extends LiveCard {
     // Prices rarely cover the entire axis before tomorrow's day-ahead prices
     // publish. Unknown stretches get a muted gap rect instead of stretching
     // the last known price across hours with no price.
-    if (prices[0].t > t0) this._ribbonGap(root, t0, prices[0].t, x, height, hass);
+    if (bars[0].start > t0) this._ribbonGap(root, t0, bars[0].start, x, height, hass);
 
-    for (let i = 0; i < prices.length; i++) {
-      const start = prices[i].t;
-      const end = Math.min(i + 1 < prices.length ? prices[i + 1].t : start + step, t1);
-      if (end <= start) continue;
-      const share = (prices[i].v - lo) / span;
-      const tall = 4 + share * 14;
+    for (const bar of bars) {
+      const share = (bar.v - lo) / span;
+      const tall = 4 + share * (height - 4);
       const cell = svg(
         "rect",
         {
           fill: `color-mix(in srgb, var(--emh-bad) ${Math.round(share * 100)}%, var(--emh-ok))`,
-          "fill-opacity": end <= now ? 0.45 : null,
-          x: fixed(x(start)),
+          "fill-opacity": bar.end <= now ? 0.45 : null,
+          x: fixed(x(bar.start)),
           y: fixed(height - tall),
-          width: fixed(Math.max(x(end) - x(start) - 1, 0.5)),
+          width: fixed(Math.max(x(bar.end) - x(bar.start) - 1, 0.5)),
           height: fixed(tall),
         },
         root,
       );
       const tip = svg("title", null, cell);
-      tip.textContent = `${formatTime(start, hass)} · ${prices[i].v.toFixed(3)}`;
+      tip.textContent = `${formatTime(bar.start, hass)} · ${bar.v.toFixed(3)}`;
     }
 
-    const covered = prices[prices.length - 1].t + step;
+    const covered = bars[bars.length - 1].end;
     if (covered < t1) this._ribbonGap(root, covered, t1, x, height, hass);
 
     drawTimeTicks(root, ticks, t0, t1, x, height);
@@ -1063,6 +1075,80 @@ class EmhassOverviewCard extends LiveCard {
         { class: "now", x1: fixed(x(now)), x2: fixed(x(now)), y1: 0, y2: height },
         root,
       );
+    }
+
+    const width = ui.ribbon.clientWidth || (laneW > 0 ? laneW : 0);
+    if (hi > lo && width >= 100 && t1 > t0) {
+      const extremeRuns = (target) => {
+        const runs = [];
+        let runStart = NaN;
+        let runEnd = NaN;
+        for (const bar of bars) {
+          if (Math.abs(bar.v - target) <= 1e-6) {
+            if (!Number.isFinite(runStart) || bar.start > runEnd + 1) {
+              if (Number.isFinite(runStart)) runs.push({ start: runStart, end: runEnd });
+              runStart = bar.start;
+            }
+            runEnd = bar.end;
+          } else if (Number.isFinite(runStart)) {
+            runs.push({ start: runStart, end: runEnd });
+            runStart = NaN;
+            runEnd = NaN;
+          }
+        }
+        if (Number.isFinite(runStart)) runs.push({ start: runStart, end: runEnd });
+        // Prefer future runs, then longer contiguous runs.
+        runs.sort((a, b) => {
+          const aFuture = a.end > now ? 1 : 0;
+          const bFuture = b.end > now ? 1 : 0;
+          if (aFuture !== bFuture) return bFuture - aFuture;
+          return (b.end - b.start) - (a.end - a.start);
+        });
+        return runs;
+      };
+      const hiRuns = extremeRuns(hi);
+      const loRuns = extremeRuns(lo);
+      if (hiRuns.length && loRuns.length) {
+        const hiText = t(hass, "overview.price.high");
+        const loText = t(hass, "overview.price.low");
+        const hiEl = tag("span", "ribbon-tag hi", ui.ribbon, hiText);
+        const loEl = tag("span", "ribbon-tag lo", ui.ribbon, loText);
+        const hiW = hiEl.offsetWidth || Math.max(hiText.length * 6.5 + 8, 30);
+        const loW = loEl.offsetWidth || Math.max(loText.length * 6.5 + 8, 28);
+        const pad = 2;
+        const gap = 6;
+        const clampLeft = (time, w) => {
+          const center = ((time - t0) / (t1 - t0)) * width;
+          return Math.max(pad, Math.min(width - w - pad, center - w / 2));
+        };
+        let match = null;
+        if (hiW + loW + gap + pad * 2 <= width) {
+          for (let i = 0; i < hiRuns.length && !match; i++) {
+            const hiAt = (hiRuns[i].start + hiRuns[i].end) / 2;
+            const hiLeft = clampLeft(hiAt, hiW);
+            for (let j = 0; j < loRuns.length; j++) {
+              const loAt = (loRuns[j].start + loRuns[j].end) / 2;
+              const loLeft = clampLeft(loAt, loW);
+              const overlaps = hiLeft < loLeft + loW + gap && loLeft < hiLeft + hiW + gap;
+              if (!overlaps) {
+                match = { hiAt, hiLeft, loAt, loLeft };
+                break;
+              }
+            }
+          }
+        }
+        if (!match) {
+          hiEl.remove();
+          loEl.remove();
+        } else {
+          hiEl.style.left = `${((match.hiLeft / width) * 100).toFixed(2)}%`;
+          loEl.style.left = `${((match.loLeft / width) * 100).toFixed(2)}%`;
+          const hiDot = tag("span", "ribbon-dot hi", ui.ribbon);
+          hiDot.style.left = `${(((match.hiAt - t0) / (t1 - t0)) * 100).toFixed(2)}%`;
+          const loDot = tag("span", "ribbon-dot lo", ui.ribbon);
+          loDot.style.left = `${(((match.loAt - t0) / (t1 - t0)) * 100).toFixed(2)}%`;
+        }
+      }
     }
 
     tag("span", null, ui.ribbonScale, t(hass, "overview.price.cheapest", { value: lo.toFixed(3) }));
@@ -1198,7 +1284,7 @@ class EmhassOverviewCard extends LiveCard {
       ui.solarItem.lbl.style.display = disp;
       ui.solarItem.fig.style.display = disp;
       if (hasSolar) {
-        ui.solarItem.fig.textContent = formatPower(
+        ui.solarItem.figVal.textContent = formatPower(
           this._solarDayPeak(fullSolarPoints || solarPoints, now),
         );
         ui.solarItem.lbl.title = solarTip;
@@ -1213,8 +1299,8 @@ class EmhassOverviewCard extends LiveCard {
       ui.chargeItem.lbl.style.display = disp;
       ui.chargeItem.fig.style.display = disp;
       if (hasBattery) {
-        ui.dischargeItem.fig.textContent = formatPower(dischargePeak);
-        ui.chargeItem.fig.textContent = formatPower(chargePeak);
+        ui.dischargeItem.figVal.textContent = formatPower(dischargePeak);
+        ui.chargeItem.figVal.textContent = formatPower(chargePeak);
         ui.dischargeItem.lbl.title = batteryTip;
         ui.dischargeItem.fig.title = batteryTip;
         ui.chargeItem.lbl.title = batteryTip;
@@ -1228,7 +1314,7 @@ class EmhassOverviewCard extends LiveCard {
       ui.socItem.lbl.style.display = disp;
       ui.socItem.fig.style.display = disp;
       if (showSoc) {
-        ui.socItem.fig.textContent = Number.isFinite(currentSoc)
+        ui.socItem.figVal.textContent = Number.isFinite(currentSoc)
           ? `${Math.round(currentSoc)}%`
           : "–";
         const socTip = t(hass, "overview.tile.soc.hint");
@@ -1361,8 +1447,24 @@ EmhassOverviewCard.css = `
   /* One geometry for every row on the card. The lanes only mean anything read
      against each other, so the label and figure columns are declared once and
      the axis is inset by exactly those two widths. */
-  .pad { --gcol-label: 82px; --gcol-figure: 58px; --gcol-gap: 10px; }
+  .pad { --gcol-label: 82px; --gcol-figure: 58px; --gcol-gap: 10px;
+         container-type: inline-size; }
+  .ribbon { position: relative; }
   .ribbon svg { width: 100%; display: block; border-radius: 3px; }
+  .ribbon-tag { position: absolute; top: 2px; font-size: .58rem; font-weight: 600;
+                letter-spacing: .03em; text-transform: uppercase; line-height: 1;
+                pointer-events: none; user-select: none; white-space: nowrap;
+                padding: 1px 4px; border-radius: 3px;
+                color: var(--primary-text-color);
+                background: var(--ha-card-background, var(--card-background-color, #fff));
+                border: 1px solid var(--emh-hairline); }
+  .ribbon-tag.hi { border-color: var(--emh-bad); }
+  .ribbon-tag.lo { border-color: var(--emh-ok); }
+  .ribbon-dot { position: absolute; width: 4px; height: 4px; border-radius: 50%;
+                transform: translateX(-50%); pointer-events: none;
+                box-shadow: 0 0 0 1px var(--ha-card-background, var(--card-background-color, #fff)); }
+  .ribbon-dot.hi { top: 0; background: var(--emh-bad); }
+  .ribbon-dot.lo { bottom: 2px; background: var(--emh-ok); }
   .ribbon .price-gap { fill: var(--emh-surface-2); fill-opacity: .35; }
   .ribbon .tick-line, .power-lane .tick-line { stroke: var(--emh-hairline); stroke-width: 1;
                                                stroke-opacity: .65;
@@ -1425,6 +1527,7 @@ EmhassOverviewCard.css = `
   .power-fig.c-battery { color: var(--emh-battery); }
   .power-fig.c-charge { color: var(--emh-accent); }
   .power-fig.c-soc { color: var(--emh-dim); font-weight: 500; }
+  .power-fig .fig-name { display: none; color: var(--emh-dim); font-weight: 400; }
   .ghours { flex: 0 0 var(--gcol-figure); text-align: right; font-size: .76rem;
             font-weight: 600; color: var(--primary-text-color);
             font-variant-numeric: tabular-nums; }
@@ -1443,6 +1546,27 @@ EmhassOverviewCard.css = `
   .key .leg { display: inline-flex; align-items: center; gap: 5px; }
   .key .sw { width: 8px; height: 8px; border-radius: 2px; }
   .key .sw.line { height: 2px; width: 10px; border-radius: 1px; }
+
+  @container (max-width: 440px) {
+    .grow-row { flex-wrap: wrap; row-gap: 4px; }
+    .glabel { flex: 1 1 0; order: 1; }
+    .ghours { flex: 0 0 auto; order: 2; }
+    .grow-row .lane { flex: 0 0 100%; order: 3; }
+    .scale { padding-left: 0; padding-right: 0; }
+    .power-row { flex-wrap: wrap; row-gap: 6px; }
+    .power-labels { display: none; }
+    .power-figs { flex: 0 0 100%; order: 1; flex-direction: row; flex-wrap: wrap;
+                  justify-content: flex-start; gap: 4px 12px; text-align: left; }
+    .power-fig { display: inline-flex; align-items: center; gap: 4px; }
+    .power-fig .fig-name { display: inline; }
+    .power-fig::before { content: ""; width: 7px; height: 7px; border-radius: 2px;
+                         background: currentColor; flex: 0 0 auto; }
+    .power-fig.c-soc::before { width: 9px; height: 2px; border-radius: 1px;
+                               background: var(--emh-s-ink); }
+    .power-lane { flex: 0 0 100%; order: 2; }
+    .key { padding-left: 0; }
+    .axis { margin-left: 0; margin-right: 0; }
+  }
 `;
 
 /* ------------------------------------------------- overview visual editor */

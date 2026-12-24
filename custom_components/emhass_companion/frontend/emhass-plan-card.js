@@ -14,9 +14,12 @@ import {
   clipSeries,
   findHub,
   findLoads,
+  formatHour,
   formatHours,
   formatPower,
+  formatSpan,
   formatTime,
+  hourTicks,
   loadHaForm,
   measuredBy,
   mergeHistory,
@@ -216,10 +219,14 @@ class EmhassPlanCard extends HTMLElement {
         <style>
           :host { display: block; max-width: var(--emh-plan-max-width, var(--emh-max-width, 960px)); margin-inline: auto; }
           ha-card { padding: 16px 14px 10px 14px; }
-          .head { display: flex; justify-content: space-between; align-items: center; gap: 10px;
-                  padding: 0 4px 10px 4px;
+          .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+                  padding: 0 2px 10px 2px;
                   border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, .24)); }
+          .grow { flex: 1; min-width: 0; }
           .title { font-size: 1.08rem; font-weight: 600; letter-spacing: -.015em; }
+          .sub { font-size: .74rem; color: var(--secondary-text-color); margin-top: 2px;
+                 font-variant-numeric: tabular-nums; }
+          .sub:empty { display: none; }
           .status { display: inline-flex; align-items: center; gap: 6px;
                     color: var(--secondary-text-color); font-size: .72rem; font-weight: 600;
                     letter-spacing: .01em; padding: 4px 10px 4px 8px; border-radius: 999px;
@@ -246,7 +253,7 @@ class EmhassPlanCard extends HTMLElement {
           .empty { padding: 14px 4px; font-size: .86rem; color: var(--secondary-text-color); }
           svg { width: 100%; display: block; }
         </style>
-        <ha-card><div class="head"><div class="title"></div><div class="status"></div></div>
+        <ha-card><div class="head"><div class="grow"><div class="title"></div><div class="sub"></div></div><div class="status"></div></div>
         <div class="body"></div><div class="legend"></div></ha-card>`;
       this._root = this.shadowRoot.querySelector("ha-card");
       // The old observer watched the body that innerHTML just replaced.
@@ -264,14 +271,16 @@ class EmhassPlanCard extends HTMLElement {
     // History in front of the plan on every lane, so the chart reads left to
     // right as one story: what happened, then what is going to.
     const planned = (key) => series(stateOf(hass, hub[key]));
+    const planGrid = planned("sensor.grid_forecast");
+    const planBattery = planned("sensor.battery_power");
     const pv = mergeHistory(past.pv, planned("sensor.pv_forecast"));
     const load = mergeHistory(past.load, planned("sensor.load_forecast"));
-    const grid = mergeHistory(past.grid, planned("sensor.grid_forecast"));
+    const grid = mergeHistory(past.grid, planGrid);
     // The plan stores battery power positive while discharging. Drawn the other
     // way up, so a charge sits above the zero line and a discharge below it.
     // History was already brought into the plan's convention, so one flip
     // turns the whole line over together.
-    const battery = mergeHistory(past.battery, planned("sensor.battery_power")).map((point) => ({
+    const battery = mergeHistory(past.battery, planBattery).map((point) => ({
       t: point.t,
       v: -point.v,
     }));
@@ -301,9 +310,11 @@ class EmhassPlanCard extends HTMLElement {
     }
 
     const body = this.shadowRoot.querySelector(".body");
+    const subNode = this.shadowRoot.querySelector(".sub");
     body.textContent = "";
 
     if (!pv.length && !load.length && !grid.length && !buy.length) {
+      subNode.textContent = "";
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = t(hass, "plan.empty");
@@ -321,9 +332,24 @@ class EmhassPlanCard extends HTMLElement {
     // Measured once the body is empty, so it is the room the chart has. Not
     // narrower than a phone in portrait: below that the labels collide anyway.
     this._width = Math.max(300, Math.round(body.clientWidth) || 600);
-    body.appendChild(
-      this._chart({ pv, load, grid, battery, soc, buy, sell, loads, now, width: this._width }),
-    );
+    const gridStep = planGrid.length > 1 ? this._interval(planGrid) : this._interval(grid);
+    const batteryStep = planBattery.length > 1 ? this._interval(planBattery) : this._interval(battery);
+    const rendered = this._chart({
+      pv,
+      load,
+      grid,
+      battery,
+      soc,
+      buy,
+      sell,
+      loads,
+      now,
+      width: this._width,
+      gridStep,
+      batteryStep,
+    });
+    subNode.textContent = formatSpan(rendered.t0, rendered.t1, hass);
+    body.appendChild(rendered.svg);
     this._legend(hass, loads.length > 0);
   }
 
@@ -380,22 +406,22 @@ class EmhassPlanCard extends HTMLElement {
     // the card's width scales every label with it, which on a full-width view
     // is text three times the size it was designed at.
     const width = data.width;
-    const padL = 44;
-    const padR = 44;
+    const padL = 0;
+    const padR = 0;
     const showPower = showsSection(this._config, "show_power");
     const showPrice = showsSection(this._config, "show_price");
     const showSoc = showsSection(this._config, "show_soc");
-    const powerH = showPower ? 150 : 0;
-    const priceH = showPrice || showSoc ? 90 : 0;
-    // One box per deferrable load, with its name inside: a shared box ran the
+    const powerH = showPower ? 142 : 0;
+    const priceH = showPrice || showSoc ? 92 : 0;
+    // One lane per deferrable load, with its name inside: a shared box ran the
     // rows into each other, and a name in the gutter was cut to seven letters.
-    const loadH = 28;
+    const loadH = 26;
     const loadGap = 6;
     const loadsH = data.loads.length
       ? data.loads.length * loadH + (data.loads.length - 1) * loadGap
       : 0;
-    // Room above each panel for its title.
-    const gap = 30;
+    // Room above each panel for its eyebrow title.
+    const gap = 26;
     const panels = [powerH, priceH, loadsH].filter(Boolean);
     const height = panels.reduce((sum, size) => sum + size, 0) + gap * panels.length + 22;
 
@@ -414,58 +440,83 @@ class EmhassPlanCard extends HTMLElement {
     // A price sample is the start of its interval. The window has to include
     // that interval, or the last hour is a point with no width.
     let t1 = Math.max(timeExtent(lists)[1], data.now);
-    for (const points of [data.grid, data.battery, data.buy, data.sell]) {
-      t1 = Math.max(t1, this._seriesEnd(points));
-    }
+    t1 = Math.max(
+      t1,
+      this._seriesEnd(data.grid, data.gridStep),
+      this._seriesEnd(data.battery, data.batteryStep),
+      this._seriesEnd(data.buy),
+      this._seriesEnd(data.sell),
+    );
     for (const load of data.loads) t1 = Math.max(t1, this._seriesEnd(load.points));
     const ahead = Number(this._config.horizon_hours);
     if (Number.isFinite(ahead) && ahead > 0) {
       t1 = Math.min(t1, data.now + ahead * 3600000);
     }
     const t0 = Math.min(data.now - this._historyMs(), t1 - 60000);
-    const x = (t) => padL + ((t - t0) / (t1 - t0 || 1)) * (width - padL - padR);
-    // Trimmed to the window rather than left to run off the edge, so a series
-    // that starts at last midnight cannot draw over the y-axis labels.
+    const plotW = width - padL - padR;
+    const x = (t) => padL + ((t - t0) / (t1 - t0 || 1)) * plotW;
     const clip = (points) => clipSeries(points, t0, t1);
+    const maxTicks = Math.max(2, Math.min(24, Math.floor(plotW / 40)));
+    const ticks = hourTicks(t0, t1, maxTicks);
 
-    // On a dark theme the secondary background is lighter than the card, so
-    // the boxes read as raised; sinking them into the card is the look wanted.
     const dark = Boolean(this._hass && this._hass.themes && this._hass.themes.darkMode);
+    const cardBg = "var(--ha-card-background, var(--card-background-color, #1c1c1c))";
     const fill = dark
       ? "color-mix(in srgb, var(--card-background-color, #1c1c1c) 80%, black)"
       : "var(--secondary-background-color, #f5f5f5)";
-    const ctx = { x, t0, t1, now: data.now, x0: padL, x1: width - padR, boxes: [], fill };
+
+    this._gradId = ((this._gradId || 0) + 1) % 1000000;
+    const gid = this._gradId;
+    const defs = svg("defs", null, root);
+    const addGrad = (id, color, topOp, botOp) => {
+      const grad = svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": topOp }, grad);
+      svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": botOp }, grad);
+    };
+    const pvGrad = `emh-p-pv-${gid}`;
+    const gridUpGrad = `emh-p-gu-${gid}`;
+    const gridDnGrad = `emh-p-gd-${gid}`;
+    const battUpGrad = `emh-p-bu-${gid}`;
+    const battDnGrad = `emh-p-bd-${gid}`;
+    addGrad(pvGrad, COLORS.pv, 0.34, 0.03);
+    addGrad(gridUpGrad, COLORS.gridIn, 0.34, 0.04);
+    addGrad(gridDnGrad, COLORS.gridIn, 0.04, 0.34);
+    addGrad(battUpGrad, COLORS.battery, 0.38, 0.04);
+    addGrad(battDnGrad, COLORS.battery, 0.04, 0.38);
+
+    const ctx = {
+      x, t0, t1, now: data.now, x0: padL, x1: width - padR,
+      boxes: [], labels: [], fill, cardBg, ticks,
+    };
     let top = gap;
 
     /* ---- power panel ---- */
     if (showPower) {
       const pv = clip(data.pv);
       const houseLoad = clip(data.load);
-      const grid = clip(data.grid);
-      const battery = clip(data.battery);
-      const [pLo, pHi] = extent([pv, houseLoad, grid, battery]);
+      const gridSlots = this._stepSlots(data.grid, data.gridStep, t0, t1);
+      const batterySlots = this._stepSlots(data.battery, data.batteryStep, t0, t1);
+      const [pLo, pHi] = extent([pv, houseLoad, gridSlots, batterySlots]);
       const lo = Math.min(pLo, 0);
-      const y = (v) => top + powerH - ((v - lo) / (pHi - lo || 1)) * powerH;
+      const hi = Math.max(pHi, 0);
+      const y = (v) => top + 4 + (powerH - 8) - ((v - lo) / (hi - lo || 1)) * (powerH - 8);
 
-      this._panel(root, ctx, top, powerH, t(this._hass, "plan.panel.power"));
-      this._axis(root, padL, width - padR, top, powerH, [lo, pHi], formatPower);
+      this._panel(root, ctx, top, powerH, t(this._hass, "plan.panel.power"), false);
       if (lo < 0) {
-        // Zero line matters here: above it is import, below is export.
         svg("line", {
           x1: padL, x2: width - padR, y1: y(0), y2: y(0),
-          stroke: COLORS.muted, "stroke-width": 1, "stroke-dasharray": "2 2",
+          stroke: COLORS.muted, "stroke-width": 1, "stroke-opacity": 0.35,
         }, root);
       }
 
-      // Baselined at zero, not the panel's floor: solar is never negative, and
-      // filling down to a floor set by grid export or battery charge painted
-      // the whole negative band solar orange. Solar and house load are curves,
-      // read as shapes. Grid and battery are set points held for the interval,
-      // so they are drawn as steps, like the price lines.
-      this._area(root, pv, x, y, COLORS.pv, y(0));
-      this._line(root, grid, x, y, COLORS.gridIn, 1.5, null, true, t1);
-      this._line(root, battery, x, y, COLORS.battery, 1.5, null, true, t1);
-      this._line(root, houseLoad, x, y, COLORS.load, 2);
+      // Solar as a soft gradient curve; Grid and Battery as translucent step
+      // bars with crisp outer caps so overlapping pulses stay legible without
+      // vertical barcode lines; Consumption as a haloed curve on top.
+      this._area(root, pv, x, y, COLORS.pv, y(0), `url(#${pvGrad})`);
+      this._stepBars(root, gridSlots, data.now, x, y, y(0), `url(#${gridUpGrad})`, `url(#${gridDnGrad})`, COLORS.gridIn);
+      this._stepBars(root, batterySlots, data.now, x, y, y(0), `url(#${battUpGrad})`, `url(#${battDnGrad})`, COLORS.battery);
+      this._haloLine(root, houseLoad, x, y, COLORS.load, 1.8, null, cardBg);
+      this._axis(ctx, top, powerH, [lo, hi], formatPower);
       top += powerH + gap;
     }
 
@@ -483,11 +534,18 @@ class EmhassPlanCard extends HTMLElement {
           : showPrice
             ? t(this._hass, "plan.panel.price")
             : t(this._hass, "plan.panel.charge_level"),
+        false,
       );
+      svg("line", {
+        x1: padL, x2: width - padR, y1: top + priceH / 2, y2: top + priceH / 2,
+        stroke: COLORS.grid, "stroke-width": 1, "stroke-opacity": 0.45,
+      }, root);
+
+      let priceBounds = null;
       if (showPrice) {
         const [cLo, cHi] = extent([buy, sell]);
-        const yP = (v) => top + priceH - ((v - cLo) / (cHi - cLo || 1)) * priceH;
-        this._axis(root, padL, width - padR, top, priceH, [cLo, cHi], (v) => v.toFixed(2));
+        priceBounds = [cLo, cHi];
+        const yP = (v) => top + 4 + (priceH - 8) - ((v - cLo) / (cHi - cLo || 1)) * (priceH - 8);
         // Held flat for the interval. A price does not ramp between hours, and
         // a slope here is a tariff the house was never charged.
         this._line(root, sell, x, yP, COLORS.sell, 1.5, null, true, t1);
@@ -497,17 +555,17 @@ class EmhassPlanCard extends HTMLElement {
       const soc = clip(data.soc);
       if (showSoc && soc.length) {
         const panelTop = top;
-        const yS = (v) => panelTop + priceH - (v / 100) * priceH;
+        const yS = (v) => panelTop + 4 + (priceH - 8) - (v / 100) * (priceH - 8);
+        this._haloLine(root, soc, x, yS, COLORS.soc, 1.6, "3 2", cardBg);
         if (!showPrice) {
-          this._axis(root, padL, width - padR, top, priceH, [0, 100], (v) => `${v.toFixed(0)}%`);
+          this._axis(ctx, top, priceH, [0, 100], (v) => `${v.toFixed(0)}%`);
+        } else {
+          ctx.labels.push([width - padR - 3, top + 12, "100%", COLORS.soc, "end", cardBg]);
+          ctx.labels.push([width - padR - 3, top + priceH - 4, "0%", COLORS.soc, "end", cardBg]);
         }
-        this._line(root, soc, x, yS, COLORS.soc, 1.5, "3 2");
-        for (const value of [0, 50, 100]) {
-          svg("text", {
-            x: width - padR + 4, y: yS(value) + 3,
-            fill: COLORS.soc, "font-size": 10,
-          }, root).textContent = `${value}%`;
-        }
+      }
+      if (priceBounds) {
+        this._axis(ctx, top, priceH, priceBounds, (v) => v.toFixed(2));
       }
       top += priceH + gap;
     }
@@ -515,11 +573,12 @@ class EmhassPlanCard extends HTMLElement {
     /* ---- deferrable load rows ---- */
     if (loadsH) {
       svg("text", {
-        x: padL, y: top - 10, fill: COLORS.muted, "font-size": 11, "font-weight": 500,
-      }, root).textContent = t(this._hass, "plan.panel.deferrable_loads");
+        x: padL, y: top - 8, fill: COLORS.muted, "font-size": 10.5, "font-weight": 600,
+        "letter-spacing": "0.08em",
+      }, root).textContent = t(this._hass, "plan.panel.deferrable_loads").toUpperCase();
       let rowY = top;
       data.loads.forEach((entry) => {
-        this._panel(root, ctx, rowY, loadH);
+        this._panel(root, ctx, rowY, loadH, null, true);
         // Recorded runs sit in the shaded past half; planned blocks start at
         // now so the divider cleanly separates what happened from what is planned.
         this._recordedBlocks(
@@ -529,8 +588,8 @@ class EmhassPlanCard extends HTMLElement {
           rowY + 3,
           loadH - 6,
         );
-        // The blocks fill the box, and the name is laid over them with a halo
-        // in the box's own colour so it stays readable where a run is under it.
+        // The blocks fill the lane, and the name is laid over them with a halo
+        // in the lane's own colour so it stays readable where a run is under it.
         this._blocks(
           root,
           entry.points,
@@ -551,74 +610,205 @@ class EmhassPlanCard extends HTMLElement {
       top += loadsH + gap;
     }
 
-    /* ---- now marker, inside each box, and the time axis ---- */
+    /* ---- now marker, inset labels on top of it, and the time axis ---- */
     if (data.now >= t0 && data.now <= t1) {
+      const nowX = x(data.now);
       for (const [boxTop, boxH] of ctx.boxes) {
         svg("line", {
-          x1: x(data.now), x2: x(data.now), y1: boxTop, y2: boxTop + boxH,
-          stroke: COLORS.muted, "stroke-width": 1.5,
+          x1: nowX, x2: nowX, y1: boxTop, y2: boxTop + boxH,
+          stroke: "var(--primary-text-color, #212121)", "stroke-width": 1.5,
         }, root);
       }
     }
-    const ticks = Math.max(2, Math.min(12, Math.round((width - padL - padR) / 130)));
-    for (let i = 0; i <= ticks; i++) {
-      const t = t0 + ((t1 - t0) * i) / ticks;
-      svg("text", {
-        x: x(t), y: height - 6, fill: COLORS.muted,
-        "font-size": 10, "text-anchor": i === 0 ? "start" : i === ticks ? "end" : "middle",
-      }, root).textContent = formatTime(t, this._hass);
+    for (const args of ctx.labels) {
+      this._insetLabel(root, args[0], args[1], args[2], args[3], args[4], args[5]);
     }
 
-    return root;
+    this._timeAxis(root, ctx, height - 5);
+    return { svg: root, t0, t1 };
   }
 
   /**
-   * One framed box: a fill, the part that has already happened shaded, and a
-   * border. A title goes above it when given.
-   *
-   * The now marker alone is not enough once a panel carries history as well as
-   * plan: it is a single line, and the eye reads the whole chart as one kind of
-   * thing. Shading says which half is a record and which is an intention.
+   * Open Studio panel (or subtle rail for deferrable load rows): past shading,
+   * vertical hour/midnight gridlines, top/bottom hairlines, and an uppercase
+   * eyebrow title above when given.
    */
-  _panel(root, ctx, top, height, title) {
-    const { x, t0, now, x0, x1 } = ctx;
-    this._clips = (this._clips || 0) + 1;
-    const id = `emh-box-${this._clips}`;
-    const frame = { x: x0, y: top, width: x1 - x0, height, rx: 6 };
-    svg("rect", Object.assign({ fill: ctx.fill }, frame), root);
+  _panel(root, ctx, top, height, title, rail) {
+    const { x, t0, t1, now, x0, x1, ticks } = ctx;
+    const panelW = x1 - x0;
+    if (rail) {
+      svg("rect", { x: x0, y: top, width: panelW, height, rx: 4, fill: ctx.fill }, root);
+    }
     if (now > t0) {
-      const clip = svg("clipPath", { id }, root);
-      svg("rect", frame, clip);
       svg("rect", {
-        x: x(t0), y: top, width: Math.max(x(now) - x(t0), 0), height,
-        fill: COLORS.past, "fill-opacity": 0.12, "clip-path": `url(#${id})`,
+        x: x0, y: top, width: Math.max(Math.min(x(now), x1) - x0, 0), height,
+        fill: COLORS.past, "fill-opacity": rail ? 0.12 : 0.08,
       }, root);
     }
-    svg("rect", Object.assign({
-      fill: "none", stroke: COLORS.grid, "stroke-width": 1,
-    }, frame), root);
+    if (!rail) {
+      svg("line", {
+        x1: x0, x2: x1, y1: top, y2: top,
+        stroke: COLORS.grid, "stroke-width": 1, "stroke-opacity": 0.75,
+      }, root);
+      svg("line", {
+        x1: x0, x2: x1, y1: top + height, y2: top + height,
+        stroke: COLORS.grid, "stroke-width": 1, "stroke-opacity": 0.75,
+      }, root);
+    }
+    const span = t1 - t0;
+    if (span > 0 && ticks) {
+      for (const tick of ticks) {
+        const share = (tick.t - t0) / span;
+        if (share <= 0.01 || share >= 0.99) continue;
+        const gx = x(tick.t);
+        const attrs = {
+          x1: gx, x2: gx, y1: top, y2: top + height,
+          stroke: tick.midnight ? COLORS.muted : COLORS.grid,
+          "stroke-width": 1,
+          "stroke-opacity": tick.midnight ? 0.38 : 0.55,
+        };
+        if (tick.midnight) attrs["stroke-dasharray"] = "2 3";
+        svg("line", attrs, root);
+      }
+    }
     if (title) {
       svg("text", {
-        x: x0, y: top - 10, fill: COLORS.muted, "font-size": 11, "font-weight": 500,
-      }, root).textContent = title;
+        x: x0, y: top - 8, fill: COLORS.muted, "font-size": 10.5, "font-weight": 600,
+        "letter-spacing": "0.08em",
+      }, root).textContent = title.toUpperCase();
     }
     ctx.boxes.push([top, height]);
   }
 
-  _axis(root, x0, x1, top, height, bounds, format) {
-    for (const [value, offset] of [
-      [bounds[1], 0],
-      [bounds[0], height],
-    ]) {
-      svg("line", {
-        x1: x0, x2: x1, y1: top + offset, y2: top + offset,
-        stroke: COLORS.grid, "stroke-width": 1,
-      }, root);
+  _insetLabel(root, x, y, text, color, anchor, halo) {
+    svg("text", {
+      x, y, fill: color, "font-size": 10, "font-weight": 500,
+      "text-anchor": anchor,
+      stroke: halo, "stroke-width": 3.5, "paint-order": "stroke",
+      "stroke-linejoin": "round",
+    }, root).textContent = text;
+  }
+
+  _axis(ctx, top, height, bounds, format) {
+    ctx.labels.push([ctx.x0 + 3, top + 12, format(bounds[1]), COLORS.muted, "start", ctx.cardBg]);
+    ctx.labels.push([ctx.x0 + 3, top + height - 4, format(bounds[0]), COLORS.muted, "start", ctx.cardBg]);
+  }
+
+  /** Width-responsive whole-hour timeline with weekday midnight labels and collision avoidance. */
+  _timeAxis(root, ctx, baselineY) {
+    const { x, x0, x1, t0, t1, ticks } = ctx;
+    const span = t1 - t0;
+    const plotW = x1 - x0;
+    if (!(span > 0) || !(plotW > 0)) return;
+    if (!ticks || !ticks.length) {
       svg("text", {
-        x: x0 - 4, y: top + offset + 3, fill: COLORS.muted,
-        "font-size": 10, "text-anchor": "end",
-      }, root).textContent = format(value);
+        x: x0, y: baselineY, fill: COLORS.muted, "font-size": 10, "text-anchor": "start",
+      }, root).textContent = formatTime(t0, this._hass);
+      if (plotW >= 90) {
+        svg("text", {
+          x: x1, y: baselineY, fill: COLORS.muted, "font-size": 10, "text-anchor": "end",
+        }, root).textContent = formatTime(t1, this._hass);
+      }
+      return;
     }
+    const language = this._hass && this._hass.locale ? this._hass.locale.language : undefined;
+    const items = [];
+    for (const tick of ticks) {
+      const share = (tick.t - t0) / span;
+      if (share < 0 || share > 1) continue;
+      const text = tick.midnight
+        ? new Date(tick.t).toLocaleDateString(language, { weekday: "short" })
+        : formatHour(tick.t, this._hass);
+      const estW = Math.max(text.length * 6.4, 24);
+      const px = x(tick.t);
+      const leftPx = Math.max(x0, Math.min(x1 - estW, px - estW / 2));
+      items.push({ tick, text, leftPx, rightPx: leftPx + estW });
+    }
+    const placed = [];
+    const collides = (cand) =>
+      placed.some((other) => cand.leftPx < other.rightPx + 8 && other.leftPx < cand.rightPx + 8);
+    // Reserve weekday midnight labels before placing regular hour ticks so an
+    // edge-clamped hour cannot crowd out a day boundary.
+    for (const item of items) {
+      if (item.tick.midnight && !collides(item)) placed.push(item);
+    }
+    for (const item of items) {
+      if (!item.tick.midnight && !collides(item)) placed.push(item);
+    }
+    placed.sort((a, b) => a.leftPx - b.leftPx);
+    for (const item of placed) {
+      svg("text", {
+        x: item.leftPx,
+        y: baselineY,
+        fill: item.tick.midnight ? "var(--primary-text-color, #212121)" : COLORS.muted,
+        "font-size": 10,
+        "font-weight": item.tick.midnight ? 600 : 400,
+        "text-anchor": "start",
+      }, root).textContent = item.text;
+    }
+  }
+
+  /** Compute explicit [start, end] slots from original timestamps, then clip to [t0, t1]. */
+  _stepSlots(points, knownStep, t0, t1) {
+    if (!points.length) return [];
+    const step = Number.isFinite(knownStep) && knownStep > 0 ? knownStep : this._interval(points);
+    const out = [];
+    for (let i = 0; i < points.length; i++) {
+      const rawStart = points[i].t;
+      const rawEnd = i + 1 < points.length ? points[i + 1].t : rawStart + step;
+      const start = Math.max(rawStart, t0);
+      const end = Math.min(rawEnd, t1);
+      if (end > start) out.push({ t: start, start, end, v: points[i].v });
+    }
+    return out;
+  }
+
+  /** Translucent vertical gradient step bars with crisp outer caps. */
+  _stepBars(root, slots, now, x, y, y0, gradUp, gradDn, strokeColor) {
+    for (const slot of slots) {
+      const v = slot.v;
+      if (v === 0) continue;
+      const x0 = x(slot.start);
+      const x1 = x(slot.end);
+      const w = Math.max(x1 - x0, 0.8);
+      const yv = y(v);
+      const isUp = v > 0;
+      const isPast = slot.end <= now;
+      const topY = isUp ? yv : y0;
+      const tall = Math.max(1.5, Math.abs(yv - y0));
+      svg("rect", {
+        x: x0.toFixed(1),
+        y: topY.toFixed(1),
+        width: w.toFixed(1),
+        height: tall.toFixed(1),
+        fill: isUp ? gradUp : gradDn,
+        "fill-opacity": isPast ? 0.45 : 1,
+      }, root);
+      svg("line", {
+        x1: x0.toFixed(1),
+        x2: (x0 + w).toFixed(1),
+        y1: yv.toFixed(1),
+        y2: yv.toFixed(1),
+        stroke: strokeColor,
+        "stroke-width": 1.8,
+        "stroke-opacity": isPast ? 0.5 : 0.95,
+      }, root);
+    }
+  }
+
+  _haloLine(root, points, x, y, color, width, dash, halo) {
+    if (points.length < 2) return;
+    const d = this._curvePath(points, x, y);
+    svg("path", {
+      d, fill: "none", stroke: halo, "stroke-width": width + 2,
+      "stroke-opacity": 0.72, "stroke-linejoin": "round", "stroke-linecap": "round",
+      "vector-effect": "non-scaling-stroke",
+    }, root);
+    svg("path", {
+      d, fill: "none", stroke: color, "stroke-width": width,
+      "stroke-dasharray": dash || null, "stroke-linejoin": "round", "stroke-linecap": "round",
+      "vector-effect": "non-scaling-stroke",
+    }, root);
   }
 
   /**
@@ -635,9 +825,10 @@ class EmhassPlanCard extends HTMLElement {
     return 1800000;
   }
 
-  _seriesEnd(points) {
+  _seriesEnd(points, knownStep) {
     if (!points.length) return -Infinity;
-    return points[points.length - 1].t + this._interval(points);
+    const step = Number.isFinite(knownStep) && knownStep > 0 ? knownStep : this._interval(points);
+    return points[points.length - 1].t + step;
   }
 
   /**
@@ -727,13 +918,13 @@ class EmhassPlanCard extends HTMLElement {
     }, root);
   }
 
-  _area(root, points, x, y, color, baseline) {
+  _area(root, points, x, y, color, baseline, fillOverride) {
     if (points.length < 2) return;
     const d =
       this._curvePath(points, x, y) +
       `L${x(points[points.length - 1].t)},${baseline}` +
       `L${x(points[0].t)},${baseline}Z`;
-    svg("path", { d, fill: color, "fill-opacity": 0.25, stroke: "none" }, root);
+    svg("path", { d, fill: fillOverride || color, "fill-opacity": fillOverride ? 1 : 0.25, stroke: "none" }, root);
     this._line(root, points, x, y, color, 1.5);
   }
 

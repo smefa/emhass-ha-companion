@@ -530,7 +530,7 @@ function hourTicks(t0, t1, maxCount) {
   const hour = 3600000;
   const span = (t1 - t0) / hour;
   let every = 24;
-  for (const candidate of [1, 2, 3, 6, 12, 24]) {
+  for (const candidate of [1, 2, 3, 4, 6, 12, 24]) {
     if (span / candidate <= Math.max(maxCount, 2)) {
       every = candidate;
       break;

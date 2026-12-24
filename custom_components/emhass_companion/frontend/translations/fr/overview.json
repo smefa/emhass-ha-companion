@@ -29,6 +29,8 @@
   "price.tooltip": "Prix d'achat, du moins cher au plus cher selon la couleur. Cliquez pour l'historique des prix.",
   "price.cheapest": "le moins cher {value}",
   "price.most_expensive": "le plus cher {value}",
+  "price.high": "Haut",
+  "price.low": "Bas",
   "price.gap": "{from} → {to} · aucun prix publié pour l'instant",
   "surplus.tooltip": "La période pendant laquelle le plan prévoit plus de solaire que la maison ne peut en utiliser. Cliquez pour l'historique de l'énergie excédentaire.",
   "surplus.window": "Solaire excédentaire {from} – {to}",

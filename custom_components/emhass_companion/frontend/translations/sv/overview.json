@@ -29,6 +29,8 @@
   "price.tooltip": "Inköpspris, från billigast till dyrast efter färg. Klicka för prishistoriken.",
   "price.cheapest": "billigast {value}",
   "price.most_expensive": "dyrast {value}",
+  "price.high": "Hög",
+  "price.low": "Låg",
   "price.gap": "{from} → {to} · inga priser publicerade ännu",
   "surplus.tooltip": "Perioden då planen räknar med mer solenergi än huset kan använda. Klicka för historiken över överskottsenergin.",
   "surplus.window": "Överskott av sol {from} – {to}",

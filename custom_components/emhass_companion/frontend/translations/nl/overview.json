@@ -29,6 +29,8 @@
   "price.tooltip": "Afnameprijs, van goedkoopst naar duurst op kleur. Klik voor de prijshistorie.",
   "price.cheapest": "goedkoopst {value}",
   "price.most_expensive": "duurst {value}",
+  "price.high": "Hoog",
+  "price.low": "Laag",
   "price.gap": "{from} → {to} · nog geen prijzen gepubliceerd",
   "surplus.tooltip": "Het venster waarin de planning meer zonne-energie verwacht dan de woning kan gebruiken. Klik voor de historie van overtollige energie.",
   "surplus.window": "Overtollige zon {from} – {to}",
