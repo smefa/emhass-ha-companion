@@ -25,6 +25,8 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.emhass_companion.api import EmhassClient
 from custom_components.emhass_companion.const import (
+    ACTION_CURTAIL,
+    ACTION_UNCURTAIL,
     BATTERY_ACTIONS,
     CONF_CONTROL_ENTITY,
     CONF_INVERTER,
@@ -1062,6 +1064,14 @@ actions:
     - service: select.select_option
       target: {entity_id: select.inverter_mode}
       data: {option: Stop}
+  curtail:
+    - service: number.set_value
+      target: {entity_id: number.export_limit}
+      data: {value: "{{ curtail_w }}"}
+  uncurtail:
+    - service: number.set_value
+      target: {entity_id: number.export_limit}
+      data: {value: 15000}
 """
 
 
@@ -1114,6 +1124,131 @@ async def test_a_fresh_expiring_command_is_still_deadbanded(
     await hass.async_block_till_done()
 
     assert len(calls) == first
+
+
+async def test_self_consume_is_not_reissued_on_an_expiring_profile(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """Handing control back is a persistent state, even on an expiring profile."""
+    executor, coordinator = await _with_expiring_profile(hass)
+    coordinator.system_mode = MODE_SELF_CONSUME
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=dt_util.utcnow())
+
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    first = len(calls)
+    assert executor._last_applied[AXIS_BATTERY].action == MODE_SELF_CONSUME
+
+    executor._last_applied[AXIS_BATTERY].at = dt_util.utcnow() - timedelta(minutes=20)
+    await executor.async_apply()
+    await hass.async_block_till_done()
+
+    assert len(calls) == first
+
+
+async def test_idle_fallback_to_self_consume_is_not_reissued_on_an_expiring_profile(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """When `idle` resolves to `self_consume`, it must not be refreshed either."""
+    executor, coordinator = await _with_expiring_profile(hass)
+    no_idle_profile = EXPIRING_PROFILE.replace(
+        "  idle:\n"
+        "    - service: select.select_option\n"
+        "      target: {entity_id: select.inverter_mode}\n"
+        "      data: {option: Stop}\n",
+        "",
+    )
+    directory = Path(hass.config.path("emhass_companion/profiles/inverter"))
+    await hass.async_add_executor_job(
+        (directory / "expiring.yaml").write_text, no_idle_profile, "utf-8"
+    )
+    coordinator.profiles = (await async_load_profiles(hass)).profiles
+    coordinator.system_mode = MODE_IDLE
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=dt_util.utcnow())
+
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    first = len(calls)
+    assert executor._last_applied[AXIS_BATTERY].action == MODE_SELF_CONSUME
+
+    executor._last_applied[AXIS_BATTERY].at = dt_util.utcnow() - timedelta(minutes=20)
+    await executor.async_apply()
+    await hass.async_block_till_done()
+
+    assert len(calls) == first
+
+
+async def test_defined_idle_is_reissued_before_it_lapses_on_an_expiring_profile(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """A real `idle` hold on an expiring/watchdog profile still gets refreshed."""
+    executor, coordinator = await _with_expiring_profile(hass)
+    coordinator.system_mode = MODE_IDLE
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=dt_util.utcnow())
+
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    first = len(calls)
+    assert executor._last_applied[AXIS_BATTERY].action == MODE_IDLE
+
+    executor._last_applied[AXIS_BATTERY].at = dt_util.utcnow() - timedelta(minutes=20)
+    await executor.async_apply()
+    await hass.async_block_till_done()
+
+    assert len(calls) > first
+
+
+async def test_curtailment_is_not_reissued_on_an_expiring_profile(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """Curtailment lives on its own persistent axis and does not inherit battery lifetime."""
+    executor, coordinator = await _with_expiring_profile(hass)
+    coordinator.data = EmhassData(
+        plan=_plan(-3000, p_grid=-1200.0, p_pv_curtailment=1500.0),
+        last_success=dt_util.utcnow(),
+    )
+
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    assert executor._last_applied[AXIS_CURTAIL].action == ACTION_CURTAIL
+
+    curtail_calls_before = [
+        call for call in calls if call.data.get("entity_id") == "number.export_limit"
+    ]
+    assert len(curtail_calls_before) == 1
+
+    # Age only the active curtailment command; battery command stays fresh.
+    executor._last_applied[AXIS_CURTAIL].at = dt_util.utcnow() - timedelta(minutes=20)
+    await executor.async_apply()
+    await hass.async_block_till_done()
+
+    curtail_calls_after = [
+        call for call in calls if call.data.get("entity_id") == "number.export_limit"
+    ]
+    assert len(curtail_calls_after) == len(curtail_calls_before)
+
+    # Also verify uncurtail is not periodically refreshed.
+    coordinator.data = EmhassData(
+        plan=_plan(-3000, p_grid=-1200.0, p_pv_curtailment=0.0),
+        last_success=dt_util.utcnow(),
+    )
+    await executor.async_apply()
+    await hass.async_block_till_done()
+    assert executor._last_applied[AXIS_CURTAIL].action == ACTION_UNCURTAIL
+
+    uncurtail_calls_before = [
+        call for call in calls if call.data.get("entity_id") == "number.export_limit"
+    ]
+    assert len(uncurtail_calls_before) == 2
+
+    executor._last_applied[AXIS_CURTAIL].at = dt_util.utcnow() - timedelta(minutes=20)
+    await executor.async_apply()
+    await hass.async_block_till_done()
+
+    uncurtail_calls_after = [
+        call for call in calls if call.data.get("entity_id") == "number.export_limit"
+    ]
+    assert len(uncurtail_calls_after) == len(uncurtail_calls_before)
 
 
 async def test_prepare_runs_once_per_session_not_once_per_write(

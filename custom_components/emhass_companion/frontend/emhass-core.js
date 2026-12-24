@@ -1005,19 +1005,36 @@ function trackSvg(options) {
 
   // Hour ticks, drawn on the rail rather than under it: they are a reading
   // aid for the blocks, not an axis in their own right.
-  const hour = 3600000;
-  const step = (t1 - t0) / hour > 30 ? 6 * hour : 3 * hour;
-  const first = Math.ceil(t0 / step) * step;
-  for (let t = first; t < t1; t += step) {
-    svg("line", {
-      x1: x(t), x2: x(t), y1: 0, y2: height,
-      stroke: "var(--emh-hairline)", "stroke-width": 1,
-    }, root);
-    if (labels) {
-      svg("text", {
-        x: x(t), y: totalH - 2, fill: "var(--emh-dim)",
-        "font-size": 10, "text-anchor": "middle",
-      }, root).textContent = formatHour(t, options.hass);
+  if (Array.isArray(options.ticks)) {
+    const span = t1 - t0;
+    for (const tick of options.ticks) {
+      const share = span > 0 ? (tick.t - t0) / span : 0;
+      if (share <= 0.01 || share >= 0.99) continue;
+      const attrs = {
+        x1: x(tick.t).toFixed(1), x2: x(tick.t).toFixed(1), y1: 0, y2: height,
+        stroke: tick.midnight ? "var(--emh-dim)" : "var(--emh-hairline)",
+        "stroke-width": 1,
+        "stroke-opacity": tick.midnight ? 0.38 : 0.65,
+        "vector-effect": "non-scaling-stroke",
+      };
+      if (tick.midnight) attrs["stroke-dasharray"] = "2 3";
+      svg("line", attrs, root);
+    }
+  } else {
+    const hour = 3600000;
+    const step = (t1 - t0) / hour > 30 ? 6 * hour : 3 * hour;
+    const first = Math.ceil(t0 / step) * step;
+    for (let t = first; t < t1; t += step) {
+      svg("line", {
+        x1: x(t), x2: x(t), y1: 0, y2: height,
+        stroke: "var(--emh-hairline)", "stroke-width": 1,
+      }, root);
+      if (labels) {
+        svg("text", {
+          x: x(t), y: totalH - 2, fill: "var(--emh-dim)",
+          "font-size": 10, "text-anchor": "middle",
+        }, root).textContent = formatHour(t, options.hass);
+      }
     }
   }
 
