@@ -39,13 +39,13 @@
 const PLATFORM = "emhass_companion";
 const SVGNS = "http://www.w3.org/2000/svg";
 
-/** The plan card's palette, from Home Assistant's energy dashboard. */
+/** The plan card's palette, aligned with the Studio tokens. */
 const COLORS = {
-  pv: "var(--energy-solar-color, #ff9800)",
+  pv: "var(--emh-studio-solar, #c97a00)",
   load: "var(--primary-text-color, #212121)",
-  gridIn: "var(--energy-grid-consumption-color, #488fc2)",
+  gridIn: "var(--emh-studio-grid, #4f6bdc)",
   gridOut: "var(--energy-grid-return-color, #8353d1)",
-  battery: "var(--energy-battery-out-color, #4db6ac)",
+  battery: "var(--emh-studio-battery, #0a9a82)",
   // Not the energy dashboard's battery-in pink: that line is drawn on top of
   // the red and green prices, and pink disappears into them.
   soc: "#1e88e5",
@@ -530,7 +530,7 @@ function hourTicks(t0, t1, maxCount) {
   const hour = 3600000;
   const span = (t1 - t0) / hour;
   let every = 24;
-  for (const candidate of [1, 2, 3, 6, 12, 24]) {
+  for (const candidate of [1, 2, 3, 4, 6, 12, 24]) {
     if (span / candidate <= Math.max(maxCount, 2)) {
       every = candidate;
       break;
@@ -754,135 +754,161 @@ const TOKENS = `
        masonry column it is narrower than this and the cap does nothing. */
     max-width: var(--emh-max-width, 960px);
     margin-inline: auto;
-    --emh-radius: 14px;
+    --emh-radius: 12px;
     --emh-gap: 10px;
     --emh-ease: cubic-bezier(.2, 0, 0, 1);
     --emh-accent: var(--primary-color, #03a9f4);
     --emh-ok: var(--success-color, #43a047);
     --emh-warn: var(--warning-color, #ffa600);
     --emh-bad: var(--error-color, #db4437);
-    --emh-solar: var(--energy-solar-color, #ff9800);
-    --emh-grid: var(--energy-grid-consumption-color, #488fc2);
-    --emh-battery: var(--energy-battery-out-color, #4db6ac);
+    --emh-s-solar: var(--emh-studio-solar, #c97a00);
+    --emh-s-battery: var(--emh-studio-battery, #0a9a82);
+    --emh-s-grid: var(--emh-studio-grid, #4f6bdc);
+    --emh-s-price: var(--emh-studio-price, #c2468f);
+    --emh-s-ink: var(--primary-text-color, #212121);
+    --emh-s-card: var(--ha-card-background, var(--card-background-color, #fff));
+    --emh-solar: var(--emh-s-solar);
+    --emh-grid: var(--emh-s-grid);
+    --emh-battery: var(--emh-s-battery);
     --emh-dim: var(--secondary-text-color, #727272);
-    --emh-surface: rgba(127, 127, 127, .10);
-    --emh-surface: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
-    --emh-surface-2: rgba(127, 127, 127, .18);
-    --emh-surface-2: color-mix(in srgb, var(--primary-text-color) 13%, transparent);
-    --emh-hairline: var(--divider-color, rgba(127, 127, 127, .3));
+    --emh-surface: rgba(127, 127, 127, .08);
+    --emh-surface: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+    --emh-surface-2: rgba(127, 127, 127, .16);
+    --emh-surface-2: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+    --emh-hairline: var(--divider-color, rgba(127, 127, 127, .24));
   }
   * { box-sizing: border-box; }
   ha-card { overflow: hidden; }
-  .pad { padding: 14px 16px 16px 16px; }
+  .pad { padding: 16px 18px; }
 
   /* --- header ------------------------------------------------------- */
   .head { display: flex; align-items: center; gap: 12px; }
   .head .grow { flex: 1; min-width: 0; }
-  .name { font-size: 1.05rem; font-weight: 500; line-height: 1.25;
+  .name { font-size: 1.08rem; font-weight: 600; line-height: 1.25; letter-spacing: -.015em;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: .78rem; color: var(--emh-dim); margin-top: 2px;
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chip-id { font-size: .68rem; font-weight: 500; letter-spacing: .02em;
-             padding: 2px 6px; border-radius: 6px; background: var(--emh-surface);
-             color: var(--emh-dim); margin-left: 6px; vertical-align: 1px; }
+  .eyebrow { font-size: .66rem; font-weight: 600; letter-spacing: .09em;
+             text-transform: uppercase; color: var(--emh-dim); }
+  .section { font-size: .66rem; font-weight: 600; letter-spacing: .09em;
+             text-transform: uppercase; color: var(--emh-dim);
+             margin: 16px 0 8px 0; padding-top: 13px;
+             border-top: 1px solid var(--emh-hairline); }
+  .pad > .section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .chip-id { font-size: .66rem; font-weight: 600; letter-spacing: .03em;
+             padding: 2px 6px; border-radius: 6px;
+             border: 1px solid var(--emh-hairline); background: transparent;
+             color: var(--emh-dim); margin-left: 6px; vertical-align: 1px;
+             font-variant-numeric: tabular-nums; }
 
   /* --- icon squircle, tinted by state ------------------------------- */
-  .sq { width: 40px; height: 40px; border-radius: 13px; flex: 0 0 auto;
+  .sq { width: 38px; height: 38px; border-radius: 11px; flex: 0 0 auto;
         display: grid; place-items: center; color: var(--emh-dim);
         background: var(--emh-surface); transition: background 240ms var(--emh-ease),
         color 240ms var(--emh-ease); cursor: pointer; }
-  .sq ha-icon { --mdc-icon-size: 22px; }
-  .sq.on { color: var(--emh-ok); background: rgba(67, 160, 71, .18);
-           background: color-mix(in srgb, var(--emh-ok) 18%, transparent); }
-  .sq.wait { color: var(--emh-accent); background: rgba(3, 169, 244, .18);
-             background: color-mix(in srgb, var(--emh-accent) 18%, transparent); }
-  .sq.warn { color: var(--emh-warn); background: rgba(255, 166, 0, .18);
-             background: color-mix(in srgb, var(--emh-warn) 18%, transparent); }
-  .sq.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .18);
-            background: color-mix(in srgb, var(--emh-bad) 18%, transparent); }
+  .sq ha-icon { --mdc-icon-size: 20px; }
+  .sq.on { color: var(--emh-ok); background: rgba(67, 160, 71, .14);
+           background: color-mix(in srgb, var(--emh-ok) 14%, transparent); }
+  .sq.wait { color: var(--emh-accent); background: rgba(3, 169, 244, .14);
+             background: color-mix(in srgb, var(--emh-accent) 14%, transparent); }
+  .sq.warn { color: var(--emh-warn); background: rgba(255, 166, 0, .14);
+             background: color-mix(in srgb, var(--emh-warn) 14%, transparent); }
+  .sq.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .14);
+            background: color-mix(in srgb, var(--emh-bad) 14%, transparent); }
 
   /* Running is the one state worth animating: it is the only one that is
      changing while you look at it. */
   .sq.pulse::after { content: ""; position: absolute; }
   .pulsing { animation: emh-pulse 2.4s ease-in-out infinite; }
   @keyframes emh-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(67, 160, 71, .40); }
-    70% { box-shadow: 0 0 0 10px rgba(67, 160, 71, 0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(67, 160, 71, .35); }
+    70% { box-shadow: 0 0 0 9px rgba(67, 160, 71, 0); }
   }
 
   /* --- status pill --------------------------------------------------- */
   .pill { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
-          font-size: .76rem; font-weight: 500; padding: 4px 10px 4px 8px;
-          border-radius: 999px; background: var(--emh-surface);
-          color: var(--emh-dim); }
-  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .pill.on { color: var(--emh-ok); background: rgba(67, 160, 71, .16);
-             background: color-mix(in srgb, var(--emh-ok) 16%, transparent); }
-  .pill.wait { color: var(--emh-accent); background: rgba(3, 169, 244, .16);
-               background: color-mix(in srgb, var(--emh-accent) 16%, transparent); }
-  .pill.warn { color: var(--emh-warn); background: rgba(255, 166, 0, .16);
-               background: color-mix(in srgb, var(--emh-warn) 16%, transparent); }
-  .pill.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .16);
-              background: color-mix(in srgb, var(--emh-bad) 16%, transparent); }
+          font-size: .72rem; font-weight: 600; letter-spacing: .01em;
+          padding: 4px 10px 4px 8px; border-radius: 999px;
+          background: var(--emh-surface); color: var(--emh-dim); }
+  .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.on { color: var(--emh-ok); background: rgba(67, 160, 71, .14);
+             background: color-mix(in srgb, var(--emh-ok) 14%, transparent); }
+  .pill.wait { color: var(--emh-accent); background: rgba(3, 169, 244, .14);
+               background: color-mix(in srgb, var(--emh-accent) 14%, transparent); }
+  .pill.warn { color: var(--emh-warn); background: rgba(255, 166, 0, .14);
+               background: color-mix(in srgb, var(--emh-warn) 14%, transparent); }
+  .pill.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .14);
+              background: color-mix(in srgb, var(--emh-bad) 14%, transparent); }
 
-  /* --- stat tiles ---------------------------------------------------- */
-  .stats { display: grid; gap: 8px; margin-top: 12px;
-           grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
-  .stat { background: var(--emh-surface); border-radius: 11px; padding: 8px 10px;
-          min-width: 0; }
-  .stat .k { font-size: .68rem; color: var(--emh-dim); text-transform: uppercase;
-             letter-spacing: .04em; white-space: nowrap; overflow: hidden;
-             text-overflow: ellipsis; }
-  .stat .v { font-size: 1.02rem; font-weight: 500; margin-top: 2px;
+  /* --- stat figures (Studio hairline grid) --------------------------- */
+  .stats { display: grid; gap: 6px 14px; margin-top: 14px; padding-top: 10px;
+           border-top: 1px solid var(--emh-hairline);
+           grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+  .section + .stats,
+  .pad > .stats:first-child { margin-top: 0; padding-top: 2px; border-top: 0; }
+  .stat { background: transparent; border-radius: 6px; padding: 5px 4px;
+          margin: 0 -4px; min-width: 0; transition: background 160ms var(--emh-ease); }
+  .stat .k { font-size: .68rem; font-weight: 500; color: var(--emh-dim);
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font-size: 1.06rem; font-weight: 600; letter-spacing: -.015em;
+             margin-top: 2px; font-variant-numeric: tabular-nums;
              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat .v small { font-size: .7rem; font-weight: 400; color: var(--emh-dim); }
   /* The second line a chosen box carries: most of what can go in one is a
      number that means nothing without what it is measured against ("limit
      30 m", "charging", "2 runs"). */
-  .stat .s { font-size: .68rem; color: var(--emh-dim); margin-top: 1px;
+  .stat .s { font-size: .68rem; color: var(--emh-dim); margin-top: 2px;
+             font-variant-numeric: tabular-nums;
              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stat.tap { cursor: pointer; transition: background 160ms; }
-  .stat.tap:hover { background: var(--emh-surface-2); }
+  .stat.tap { cursor: pointer; }
+  .stat.tap:hover { background: var(--emh-surface); }
+  .stat.tap:hover .v { color: var(--emh-accent); }
 
   /* --- control rows --------------------------------------------------- */
-  .row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
   .row + .row { border-top: 1px solid var(--emh-hairline); }
-  .row .label { flex: 1; min-width: 0; font-size: .9rem; }
-  .row .label small { display: block; font-size: .72rem; color: var(--emh-dim); }
+  .row .label { flex: 1; min-width: 0; font-size: .88rem; }
+  .row .label small { display: block; font-size: .72rem; color: var(--emh-dim); margin-top: 1px; }
   .row.disabled { opacity: .45; pointer-events: none; }
 
-  .tgl { position: relative; flex: 0 0 auto; width: 46px; height: 28px; border: 0;
+  .tgl { position: relative; flex: 0 0 auto; width: 44px; height: 26px; border: 0;
          border-radius: 999px; background: var(--emh-surface-2); cursor: pointer;
          padding: 0; transition: background 220ms var(--emh-ease); }
   .tgl::after { content: ""; position: absolute; top: 3px; left: 3px;
-                width: 22px; height: 22px; border-radius: 50%; background: #fff;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+                width: 20px; height: 20px; border-radius: 50%; background: #fff;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
                 transition: transform 260ms var(--emh-ease); }
   .tgl[aria-checked="true"] { background: var(--emh-accent); }
   .tgl[aria-checked="true"]::after { transform: translateX(18px); }
 
-  .btn { appearance: none; border: 0; font: inherit; font-size: .82rem;
-         font-weight: 500; padding: 8px 14px; border-radius: 10px; cursor: pointer;
-         background: var(--emh-surface-2); color: var(--primary-text-color);
-         transition: transform 120ms var(--emh-ease), background 200ms; }
-  .btn:active { transform: scale(.95); }
-  .btn.primary { background: var(--emh-accent); color: var(--text-primary-color, #fff); }
+  .btn { appearance: none; border: 1px solid var(--emh-hairline); font: inherit;
+         font-size: .8rem; font-weight: 600; letter-spacing: -.005em;
+         padding: 8px 14px; border-radius: 8px; cursor: pointer;
+         background: transparent; color: var(--primary-text-color);
+         transition: transform 120ms var(--emh-ease), background 180ms, border-color 180ms; }
+  .btn:hover:not([disabled]) { background: var(--emh-surface); }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { border-color: transparent; background: var(--emh-accent);
+                 color: var(--text-primary-color, #fff); }
+  .btn.primary:hover:not([disabled]) { background: var(--emh-accent); filter: brightness(1.06); }
   .btn.wide { width: 100%; }
   .btn[disabled] { opacity: .4; cursor: default; }
 
   input[type="range"] { flex: 1 1 90px; min-width: 60px; accent-color: var(--emh-accent);
                         height: 22px; }
-  .val { flex: 0 0 auto; font-size: .84rem; font-variant-numeric: tabular-nums;
+  .val { flex: 0 0 auto; font-size: .84rem; font-weight: 600;
+         font-variant-numeric: tabular-nums;
          min-width: 52px; text-align: right; color: var(--primary-text-color); }
 
   /* --- key/value grid -------------------------------------------------- */
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px;
         font-size: .82rem; }
   .kv dt { color: var(--emh-dim); white-space: nowrap; }
-  .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums;
+  .kv dd { margin: 0; text-align: right; font-weight: 500;
+           font-variant-numeric: tabular-nums;
            overflow: hidden; text-overflow: ellipsis; }
 
-  .empty { color: var(--emh-dim); font-size: .88rem; padding: 8px 0; }
+  .empty { color: var(--emh-dim); font-size: .86rem; padding: 8px 0; }
   .hint { color: var(--emh-dim); font-size: .74rem; margin-top: 8px; }
   svg { display: block; width: 100%; }
 `;
@@ -979,19 +1005,36 @@ function trackSvg(options) {
 
   // Hour ticks, drawn on the rail rather than under it: they are a reading
   // aid for the blocks, not an axis in their own right.
-  const hour = 3600000;
-  const step = (t1 - t0) / hour > 30 ? 6 * hour : 3 * hour;
-  const first = Math.ceil(t0 / step) * step;
-  for (let t = first; t < t1; t += step) {
-    svg("line", {
-      x1: x(t), x2: x(t), y1: 0, y2: height,
-      stroke: "var(--emh-hairline)", "stroke-width": 1,
-    }, root);
-    if (labels) {
-      svg("text", {
-        x: x(t), y: totalH - 2, fill: "var(--emh-dim)",
-        "font-size": 10, "text-anchor": "middle",
-      }, root).textContent = formatHour(t, options.hass);
+  if (Array.isArray(options.ticks)) {
+    const span = t1 - t0;
+    for (const tick of options.ticks) {
+      const share = span > 0 ? (tick.t - t0) / span : 0;
+      if (share <= 0.01 || share >= 0.99) continue;
+      const attrs = {
+        x1: x(tick.t).toFixed(1), x2: x(tick.t).toFixed(1), y1: 0, y2: height,
+        stroke: tick.midnight ? "var(--emh-dim)" : "var(--emh-hairline)",
+        "stroke-width": 1,
+        "stroke-opacity": tick.midnight ? 0.38 : 0.65,
+        "vector-effect": "non-scaling-stroke",
+      };
+      if (tick.midnight) attrs["stroke-dasharray"] = "2 3";
+      svg("line", attrs, root);
+    }
+  } else {
+    const hour = 3600000;
+    const step = (t1 - t0) / hour > 30 ? 6 * hour : 3 * hour;
+    const first = Math.ceil(t0 / step) * step;
+    for (let t = first; t < t1; t += step) {
+      svg("line", {
+        x1: x(t), x2: x(t), y1: 0, y2: height,
+        stroke: "var(--emh-hairline)", "stroke-width": 1,
+      }, root);
+      if (labels) {
+        svg("text", {
+          x: x(t), y: totalH - 2, fill: "var(--emh-dim)",
+          "font-size": 10, "text-anchor": "middle",
+        }, root).textContent = formatHour(t, options.hass);
+      }
     }
   }
 

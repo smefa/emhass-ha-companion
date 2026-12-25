@@ -32,11 +32,54 @@ function optionalNum(value) {
   return value === null || value === undefined || value === "" ? NaN : Number(value);
 }
 
-/** "12.34 SEK", or "-" when the sensor has nothing usable yet. */
-function formatMoney(stateObj) {
+/** Symmetric half-away-from-zero rounding so -0.05 and +0.05 behave identically. */
+function roundFixed(value, places) {
+  const factor = Math.pow(10, places);
+  const mag = Math.round(Math.abs(value) * factor) / factor;
+  if (mag === 0) return 0;
+  return value < 0 ? -mag : mag;
+}
+
+/** "12.3 SEK" (or 2 decimals when requested), or "-" when unusable. */
+function formatMoney(stateObj, decimals) {
   if (!isUsable(stateObj)) return "–";
+  const raw = Number(stateObj.state);
+  if (!Number.isFinite(raw)) return "–";
+  const places = Number.isFinite(decimals) ? decimals : 2;
   const unit = stateObj.attributes ? stateObj.attributes.unit_of_measurement : null;
-  return `${Number(stateObj.state).toFixed(2)}${unit ? ` ${unit}` : ""}`;
+  const rounded = roundFixed(raw, places);
+  return `${rounded.toFixed(places)}${unit ? ` ${unit}` : ""}`;
+}
+
+/** Set a stat tile value with the unit styled in a smaller `<small>` span. */
+function setUnitValue(tile, numText, unitText) {
+  tile.set(numText);
+  if (!unitText) return;
+  const valueEl = tile.querySelector(".v");
+  if (valueEl) tag("small", null, valueEl, ` ${unitText}`);
+}
+
+/** Signed daily balance parts (`-cost`), normalized so -0.0 never renders red. */
+function balanceParts(stateObj, decimals) {
+  if (!isUsable(stateObj)) return { num: "–", unit: "", sign: 0 };
+  const parsed = Number(stateObj.state);
+  if (!Number.isFinite(parsed)) return { num: "–", unit: "", sign: 0 };
+  const places = Number.isFinite(decimals) ? decimals : 1;
+  const unit = stateObj.attributes ? stateObj.attributes.unit_of_measurement || "" : "";
+  const raw = -parsed || 0;
+  const rounded = roundFixed(raw, places);
+  const sign = rounded < 0 ? -1 : rounded > 0 || raw === 0 ? 1 : 0;
+  return { num: rounded.toFixed(places), unit, sign };
+}
+
+/** Unsigned money parts for compact 4-column tiles. */
+function moneyParts(stateObj, decimals) {
+  if (!isUsable(stateObj)) return { num: "–", unit: "" };
+  const raw = Number(stateObj.state);
+  if (!Number.isFinite(raw)) return { num: "–", unit: "" };
+  const places = Number.isFinite(decimals) ? decimals : 1;
+  const unit = stateObj.attributes ? stateObj.attributes.unit_of_measurement || "" : "";
+  return { num: roundFixed(raw, places).toFixed(places), unit };
 }
 
 /**
@@ -530,7 +573,7 @@ class EmhassEconomyCard extends LiveCard {
     const pad = tag("div", "pad", card);
 
     if (layout.tiles) {
-      const stats = tag("div", "stats", pad);
+      const stats = tag("div", "stats cols-4", pad);
       ui.costTile = statTile(stats, "");
       ui.costTile.classList.add("tap");
       ui.costTile.addEventListener("click", () => moreInfo(this, ui.costEntity));
@@ -557,7 +600,7 @@ class EmhassEconomyCard extends LiveCard {
 
     if (layout.batteryDetail) {
       ui.batteryDetailTitle = tag("div", "section", pad);
-      const stats = tag("div", "stats", pad);
+      const stats = tag("div", "stats cols-4", pad);
       ui.chargeBox = valueBox(stats, "");
       ui.dischargeBox = valueBox(stats, "");
       ui.lossBox = valueBox(stats, "");
@@ -686,28 +729,41 @@ class EmhassEconomyCard extends LiveCard {
 
     if (layout.tiles) {
       ui.costEntity = view.entities.cost;
-      const balance = balanceText(view.tiles.cost);
-      ui.costTile.set(balance.text);
+      const balance = balanceParts(view.tiles.cost, 1);
+      setUnitValue(ui.costTile, balance.num, balance.unit);
       ui.costTile.classList.toggle("bad", balance.sign < 0);
       ui.costTile.classList.toggle("good", balance.sign > 0);
       ui.savingsEntity = view.entities.savings;
-      ui.savingsTile.set(formatMoney(view.tiles.savings));
+      const savings = moneyParts(view.tiles.savings, 1);
+      setUnitValue(ui.savingsTile, savings.num, savings.unit);
       ui.solarEntity = view.entities.solar;
-      ui.solarTile.set(formatMoney(view.tiles.solar));
+      const solar = moneyParts(view.tiles.solar, 1);
+      setUnitValue(ui.solarTile, solar.num, solar.unit);
       ui.batteryEntity = view.entities.battery;
-      ui.batteryTile.set(formatMoney(view.tiles.battery));
+      const battery = moneyParts(view.tiles.battery, 1);
+      setUnitValue(ui.batteryTile, battery.num, battery.unit);
     }
 
     if (layout.breakdown) renderBreakdown(ui, view.breakdown, hass);
 
     if (layout.batteryDetail) {
       const detail = view.batteryDetail;
-      const priceUnit = detail.currency ? ` ${detail.currency}/kWh` : "";
-      ui.chargeBox.set(Number.isFinite(detail.chargePrice) ? `${detail.chargePrice.toFixed(2)}${priceUnit}` : "–");
-      ui.dischargeBox.set(
-        Number.isFinite(detail.dischargePrice) ? `${detail.dischargePrice.toFixed(2)}${priceUnit}` : "–",
-      );
-      ui.lossBox.set(Number.isFinite(detail.roundTripLoss) ? formatEnergy(detail.roundTripLoss) : "–");
+      const priceUnit = detail.currency ? `${detail.currency}/kWh` : "";
+      if (Number.isFinite(detail.chargePrice)) {
+        setUnitValue(ui.chargeBox, detail.chargePrice.toFixed(2), priceUnit);
+      } else {
+        ui.chargeBox.set("–");
+      }
+      if (Number.isFinite(detail.dischargePrice)) {
+        setUnitValue(ui.dischargeBox, detail.dischargePrice.toFixed(2), priceUnit);
+      } else {
+        ui.dischargeBox.set("–");
+      }
+      if (Number.isFinite(detail.roundTripLoss)) {
+        setUnitValue(ui.lossBox, detail.roundTripLoss.toFixed(1), "kWh");
+      } else {
+        ui.lossBox.set("–");
+      }
       ui.selfSuffBox.set(Number.isFinite(detail.selfSufficiency) ? `${detail.selfSufficiency.toFixed(1)}%` : "–");
       renderFleet(hass, ui, view.batteries);
     }
@@ -773,9 +829,30 @@ EmhassEconomyCard.css = `
     --emh-save: var(--emh-ok);
   }
 
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 8px 0; }
-  .section:first-child { margin-top: 0; }
+  ha-card { container-type: inline-size; }
+
+  .stats.cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .stats.cols-4 .stat .k {
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .stats.cols-4 .stat .v {
+    font-size: clamp(.82rem, 3.2cqi, 1.02rem);
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .stats.cols-4 .stat .v small {
+    font-size: .66rem;
+    white-space: nowrap;
+  }
+  @container (max-width: 320px) {
+    .stats.cols-4 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
 
   .stat.bad .v { color: var(--emh-bad); }
   .stat.good .v { color: var(--emh-ok); }
@@ -784,15 +861,15 @@ EmhassEconomyCard.css = `
   .stat.battery .v { color: var(--emh-battery); }
 
   /* --- savings breakdown bar ------------------------------------------ */
-  .hbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden;
-          background: var(--emh-surface); }
+  .hbar { display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+          background: var(--emh-surface-2); }
   .hbar.empty-bar { opacity: .4; }
   .seg { height: 100%; transition: width 400ms var(--emh-ease); }
   .seg.solar { background: var(--emh-solar); }
   .seg.battery { background: var(--emh-battery); }
-  .legend { display: flex; gap: 16px; margin-top: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem;
-          color: var(--emh-dim); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem;
+          color: var(--emh-dim); font-variant-numeric: tabular-nums; }
   .chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
   .chip.solar { color: var(--emh-solar); }
   .chip.battery { color: var(--emh-battery); }
@@ -803,19 +880,19 @@ EmhassEconomyCard.css = `
   }
   .chip.savings { color: var(--emh-save); }
 
-  .chart-wrap { margin-top: 4px; }
+  .chart-wrap { margin-top: 6px; }
   .chart-frame { display: grid; grid-template-columns: auto minmax(0, 1fr);
                  column-gap: 8px; align-items: stretch; }
   .y-axis { grid-column: 1; grid-row: 1; display: flex; flex-direction: column;
             justify-content: space-between; align-items: flex-end;
-            font-size: .68rem; line-height: 1; font-variant-numeric: tabular-nums;
-            color: var(--primary-text-color); }
+            font-size: .66rem; line-height: 1; font-variant-numeric: tabular-nums;
+            color: var(--emh-dim); }
   .plot { grid-column: 2; grid-row: 1; min-width: 0; }
   .x-axis { grid-column: 2; grid-row: 2; position: relative; height: 1rem;
-            margin-top: 2px; }
+            margin-top: 4px; }
   .x-tick { position: absolute; top: 0; transform: translateX(-50%);
-            font-size: .68rem; line-height: 1rem; white-space: nowrap;
-            font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+            font-size: .66rem; line-height: 1rem; white-space: nowrap;
+            font-variant-numeric: tabular-nums; color: var(--emh-dim); }
   .x-tick.start { transform: none; }
   .x-tick.end { transform: translateX(-100%); }
 `;

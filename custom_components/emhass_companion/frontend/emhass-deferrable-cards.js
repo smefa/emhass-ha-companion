@@ -354,24 +354,40 @@ class EmhassDeferrableCard extends HTMLElement {
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; max-width: var(--emh-max-width, 960px); margin-inline: auto; }
-          ha-card { padding: 12px 16px 16px 16px; }
-          .head { display:flex; justify-content:space-between; align-items:center; }
-          .name { font-size:1.1em; font-weight:500; }
-          .name .slot { font-size:.75em; font-weight:400; color: var(--secondary-text-color);
-                        margin-left:6px; }
-          .state { font-size:.9em; padding:2px 8px; border-radius:10px; }
-          .on  { background: var(--success-color, #43a047); color: white; }
-          .planned { background: var(--primary-color, #03a9f4); color: white; }
-          .off { background: var(--divider-color, #e0e0e0);
+          ha-card { padding: 16px 18px; }
+          .head { display:flex; justify-content:space-between; align-items:center; gap: 10px; }
+          .name { font-size: 1.08rem; font-weight: 600; letter-spacing: -.015em; }
+          .name .slot { font-size: .66rem; font-weight: 600; letter-spacing: .03em;
+                        color: var(--secondary-text-color); margin-left: 8px;
+                        padding: 2px 6px; border-radius: 6px;
+                        border: 1px solid var(--divider-color, rgba(127, 127, 127, .25));
+                        vertical-align: 1px; font-variant-numeric: tabular-nums; }
+          .state { font-size: .72rem; font-weight: 600; letter-spacing: .01em;
+                   padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+          .on  { color: var(--success-color, #43a047);
+                 background: rgba(67, 160, 71, .14);
+                 background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); }
+          .planned { color: var(--primary-color, #03a9f4);
+                     background: rgba(3, 169, 244, .14);
+                     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent); }
+          .off { background: rgba(127, 127, 127, .10);
+                 background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
                  color: var(--secondary-text-color); }
-          .unknown { background: var(--warning-color, #ffa600); color: white; }
-          .facts { display:flex; gap:20px; margin: 10px 0 6px 0;
-                   font-size:.85em; color: var(--secondary-text-color); }
-          .facts b { display:block; color: var(--primary-text-color);
-                     font-weight:500; font-size:1.15em; }
-          .controls { margin-top: 8px; }
-          .empty { color: var(--secondary-text-color); }
-          svg { width:100%; display:block; margin-top:4px; }
+          .unknown { color: var(--warning-color, #ffa600);
+                     background: rgba(255, 166, 0, .14);
+                     background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, transparent); }
+          .facts { display: flex; flex-wrap: wrap; gap: 10px 24px;
+                   margin: 14px 0 8px 0; padding-top: 12px;
+                   border-top: 1px solid var(--divider-color, rgba(127, 127, 127, .24));
+                   font-size: .7rem; color: var(--secondary-text-color); }
+          .facts b { display: block; color: var(--primary-text-color);
+                     font-weight: 600; font-size: 1.04rem; letter-spacing: -.015em;
+                     margin-top: 2px; font-variant-numeric: tabular-nums; }
+          .controls { margin-top: 10px; padding-top: 8px;
+                      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, .24)); }
+          .controls:empty { display: none; }
+          .empty { color: var(--secondary-text-color); font-size: .84rem; }
+          svg { width: 100%; display: block; margin-top: 6px; }
         </style>
         <ha-card>
           <div class="head"><div class="name"></div><div class="state"></div></div>
@@ -1004,16 +1020,16 @@ EmhassDeferrableSwipeCard.css = `
   .deck { display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
           scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .deck::-webkit-scrollbar { display: none; }
-  .page { flex: 0 0 100%; scroll-snap-align: start; padding: 4px 16px 8px 16px;
+  .page { flex: 0 0 100%; scroll-snap-align: start; padding: 6px 18px 10px 18px;
           min-width: 0; }
-  .stats { margin-top: 4px; }
+  .stats { margin-top: 2px; }
   .track { margin-top: 12px; }
-  .big-track { margin-top: 6px; margin-bottom: 8px; }
+  .big-track { margin-top: 6px; margin-bottom: 10px; }
   .run { display: flex; justify-content: space-between; font-size: .84rem;
-         padding: 5px 0; }
+         padding: 7px 0; font-variant-numeric: tabular-nums; }
   .run + .run { border-top: 1px solid var(--emh-hairline); }
-  .run .watts { color: var(--emh-solar); font-weight: 500; }
-  .dots { display: flex; justify-content: center; gap: 6px; padding: 6px 0 12px 0; }
+  .run .watts { color: var(--emh-solar); font-weight: 600; }
+  .dots { display: flex; justify-content: center; gap: 6px; padding: 6px 0 14px 0; }
   .dots .dot { width: 6px; height: 6px; border-radius: 999px; border: 0; padding: 0;
                background: var(--emh-surface-2); cursor: pointer;
                transition: width 260ms var(--emh-ease), background 200ms; }
@@ -1302,65 +1318,71 @@ class EmhassDeferrableStripCard extends LiveCard {
 
 EmhassDeferrableStripCard.ticks = true;
 EmhassDeferrableStripCard.css = `
-  .pad { padding: 12px 14px; container-type: inline-size; container-name: strip-card; }
+  .pad { padding: 14px 16px; container-type: inline-size; container-name: strip-card; }
   .strip { display: flex; align-items: center; gap: 12px; }
   .mid { flex: 1; min-width: 0; }
   .line { display: flex; align-items: baseline; gap: 8px; }
-  .nm { font-size: .98rem; font-weight: 500; flex: 1; min-width: 0;
+  .nm { font-size: 1rem; font-weight: 600; letter-spacing: -.015em; flex: 1; min-width: 0;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .st { font-size: .74rem; color: var(--emh-dim); flex: 0 0 auto; }
+  .st { font-size: .72rem; font-weight: 600; color: var(--emh-dim); flex: 0 0 auto; }
   .st.on { color: var(--emh-ok); }
   .st.warn { color: var(--emh-warn); }
-  .timeline { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; }
-  .horizon { font-size: .65rem; color: var(--emh-dim); white-space: nowrap; }
-  .buckets { position: relative; display: flex; flex: 1; min-width: 0; gap: 1px; height: 14px; }
-  .buckets .b { flex: 1; border-radius: 1px; background: var(--emh-surface-2);
+  .timeline { display: flex; align-items: center; gap: 6px; margin: 7px 0 5px; }
+  .horizon { font-size: .64rem; color: var(--emh-dim); white-space: nowrap;
+             font-variant-numeric: tabular-nums; }
+  .buckets { position: relative; display: flex; flex: 1; min-width: 0; gap: 1px; height: 12px; }
+  .buckets .b { flex: 1; border-radius: 2px; background: var(--emh-surface-2);
                 transition: background 300ms; }
   .buckets .b[data-on] { background: var(--emh-solar); }
   .buckets .b[data-now] { background: var(--primary-text-color); }
   .buckets.has-deadline::after { content: ""; position: absolute; top: -2px; bottom: -2px;
     left: var(--deadline-position); border-left: 1px dotted var(--emh-warn);
     transform: translateX(-.5px); pointer-events: none; }
-  .sub { font-size: .72rem; }
+  .sub { font-size: .72rem; font-variant-numeric: tabular-nums; }
   .side { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-  .mini { width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0;
+  .mini { width: 30px; height: 30px; border-radius: 50%;
+          border: 1px solid var(--emh-hairline); padding: 0;
           display: grid; place-items: center; cursor: pointer;
-          background: var(--emh-surface); color: var(--emh-dim);
-          transition: transform 120ms var(--emh-ease), background 200ms; }
-  .mini:active { transform: scale(.9); }
-  .mini ha-icon { --mdc-icon-size: 17px; }
+          background: transparent; color: var(--emh-dim);
+          transition: transform 120ms var(--emh-ease), background 180ms; }
+  .mini:hover { background: var(--emh-surface); color: var(--primary-text-color); }
+  .mini:active { transform: scale(.92); }
+  .mini ha-icon { --mdc-icon-size: 16px; }
   .drawer { height: 0; overflow: hidden; transition: height 300ms var(--emh-ease); }
   [hidden] { display: none !important; }
   .drawer-body { position: relative; display: flex; align-items: center; gap: 8px; padding-top: 20px; }
   .drawer-body::before { content: ""; position: absolute; top: 8px; left: 0; right: 0;
-                         border-top: 1px solid var(--divider-color); }
+                         border-top: 1px solid var(--emh-hairline); }
   .control { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-             flex: 0 1 auto; min-width: 0; min-height: 32px; border: 1px solid var(--divider-color);
-             border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .78rem;
-             background: var(--emh-surface); color: var(--emh-dim); cursor: pointer;
-             white-space: nowrap; }
+             flex: 0 1 auto; min-width: 0; min-height: 32px; border: 1px solid var(--emh-hairline);
+             border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .76rem;
+             font-weight: 500; background: transparent; color: var(--emh-dim); cursor: pointer;
+             white-space: nowrap; transition: background 160ms, border-color 160ms; }
+  .control:hover:not(:disabled) { background: var(--emh-surface); color: var(--primary-text-color); }
   .control-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .control-short { display: none; }
-  .request-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  .request-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
   .control-icon, .control-caret { --mdc-icon-size: 15px; flex: none; }
   .control.enabled { color: var(--emh-ok);
-    background: color-mix(in srgb, var(--emh-ok) 14%, var(--card-background-color));
-    border-color: color-mix(in srgb, var(--emh-ok) 40%, var(--divider-color)); }
-  .control:disabled { opacity: .5; cursor: default; }
-  .control-value { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .number-dialog { width: min(280px, calc(100vw - 48px)); padding: 16px;
-    border: 1px solid var(--divider-color); border-radius: 14px;
+    background: color-mix(in srgb, var(--emh-ok) 12%, transparent);
+    border-color: color-mix(in srgb, var(--emh-ok) 35%, var(--emh-hairline)); }
+  .control:disabled { opacity: .45; cursor: default; }
+  .control-value { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .number-dialog { width: min(280px, calc(100vw - 48px)); padding: 16px 18px;
+    border: 1px solid var(--emh-hairline); border-radius: 12px;
     background: var(--card-background-color); color: var(--primary-text-color); }
-  .number-dialog::backdrop { background: rgb(0 0 0 / .25); }
-  .number-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .number-dialog::backdrop { background: rgb(0 0 0 / .28); }
+  .number-heading { display: flex; justify-content: space-between; align-items: center;
+    font-weight: 600; font-size: .92rem; margin-bottom: 12px; }
   .number-dialog input { width: 100%; accent-color: var(--emh-ok); }
-  .number-dialog output { display: block; text-align: right; margin-top: 8px; }
+  .number-dialog output { display: block; text-align: right; margin-top: 8px;
+    font-weight: 600; font-variant-numeric: tabular-nums; }
   @media (pointer: coarse) { .control { min-height: 38px; } .mini { min-height: 44px; } }
   @container strip-card (max-width: 440px) {
     .drawer-body { gap: 5px; }
-    .control { padding-inline: 7px; gap: 4px; font-size: .72rem; }
+    .control { padding-inline: 8px; gap: 4px; font-size: .72rem; }
     .control-caret { display: none; }
-    .four-controls .control { padding-inline: 4px; gap: 3px; }
+    .four-controls .control { padding-inline: 5px; gap: 3px; }
     .four-controls .control-short { display: inline; }
     .four-controls .number-control .control-label,
     .four-controls .request-dot, .four-controls .control-icon { display: none; }

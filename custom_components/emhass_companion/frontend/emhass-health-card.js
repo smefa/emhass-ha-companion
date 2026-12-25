@@ -691,38 +691,42 @@ function parseDuration(text) {
 
 EmhassHealthCard.ticks = true;
 EmhassHealthCard.css = `
-  .meter { margin-top: 14px; }
-  .meter-head { display: flex; justify-content: space-between; font-size: .74rem;
-                color: var(--emh-dim); margin-bottom: 5px; }
-  .meter-value { font-variant-numeric: tabular-nums; }
+  .meter { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--emh-hairline); }
+  .meter-head { display: flex; justify-content: space-between; align-items: baseline;
+                font-size: .72rem; color: var(--emh-dim); margin-bottom: 6px; }
+  .meter-value { font-weight: 600; font-variant-numeric: tabular-nums;
+                 color: var(--primary-text-color); }
   .rail { height: 6px; border-radius: 999px; background: var(--emh-surface-2);
           overflow: hidden; }
   .rail .fill { height: 100%; width: 0; border-radius: 999px;
                 background: var(--emh-ok);
                 transition: width 500ms var(--emh-ease), background 300ms; }
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 6px 0; }
-  .stages { display: flex; gap: 2px; height: 10px; }
+  .stages { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; }
   .stages .stage { border-radius: 2px; min-width: 3px; }
-  .stage-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 7px;
-               font-size: .72rem; color: var(--emh-dim); }
+  .stage-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px;
+               font-size: .7rem; color: var(--emh-dim); font-variant-numeric: tabular-nums; }
   .legend { display: inline-flex; align-items: center; gap: 5px; }
   .legend .swatch { width: 8px; height: 8px; border-radius: 2px; }
-  .legend.total { font-weight: 500; color: var(--primary-text-color); }
-  .problems { margin-top: 14px; display: grid; gap: 6px; }
-  .note { display: flex; gap: 8px; align-items: flex-start; font-size: .8rem;
-          padding: 8px 10px; border-radius: 10px; background: var(--emh-surface);
-          color: var(--emh-dim); }
-  .note ha-icon { --mdc-icon-size: 18px; flex: 0 0 auto; }
-  .note.ok { color: var(--emh-ok); }
-  .note.warn { color: var(--emh-warn); background: rgba(255, 166, 0, .12);
-               background: color-mix(in srgb, var(--emh-warn) 12%, transparent); }
-  .note.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .12);
-              background: color-mix(in srgb, var(--emh-bad) 12%, transparent); }
+  .legend.total { font-weight: 600; color: var(--primary-text-color); }
+  .problems { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--emh-hairline);
+              display: grid; gap: 6px; }
+  .problems:empty { display: none; }
+  .note { display: flex; gap: 8px; align-items: flex-start; font-size: .78rem;
+          padding: 7px 10px; border-radius: 8px; background: var(--emh-surface);
+          border-left: 2px solid var(--emh-hairline); color: var(--emh-dim); }
+  .note ha-icon { --mdc-icon-size: 16px; flex: 0 0 auto; margin-top: 1px; }
+  .note.ok { color: var(--emh-ok); border-left-color: var(--emh-ok); }
+  .note.warn { color: var(--emh-warn); border-left-color: var(--emh-warn);
+               background: rgba(255, 166, 0, .10);
+               background: color-mix(in srgb, var(--emh-warn) 10%, transparent); }
+  .note.bad { color: var(--emh-bad); border-left-color: var(--emh-bad);
+              background: rgba(219, 68, 55, .10);
+              background: color-mix(in srgb, var(--emh-bad) 10%, transparent); }
   /* What the filter swallowed is a footnote, not a problem: it must be
      readable without competing with the warnings it sits under. */
-  .note.muted { font-size: .74rem; padding: 5px 10px; background: none; }
-  .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .note.muted { font-size: .72rem; padding: 4px 10px; background: none; border-left: 0; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px;
+             border-top: 1px solid var(--emh-hairline); }
   .actions .btn { flex: 1; }
 `;
 

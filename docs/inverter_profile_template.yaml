@@ -177,9 +177,11 @@ control:
   #   watchdog     A countdown the controller must keep reloading.
   #                (Fox ESS timeout_set, SolaX remotecontrol_duration, Victron)
   #
-  # For `expires` and `watchdog` the executor re-issues once half the lifetime
-  # has passed, even when nothing changed. Getting this wrong is silent: the
-  # battery simply stops following the plan partway through.
+  # For `expires` and `watchdog` the executor re-issues active forced battery
+  # commands (`force_charge`, `force_discharge`, `idle`) once half the lifetime
+  # has passed, even when nothing changed. `self_consume` and curtailment are
+  # treated as persistent and are not refreshed on a timer. Getting this wrong
+  # is silent: the battery simply stops following the plan partway through.
   lifetime: persistent
 
   # How long to ask for, and the interval the re-issue above is based on.

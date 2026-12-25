@@ -131,17 +131,24 @@ class EmhassTankCard extends HTMLElement {
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; max-width: var(--emh-max-width, 960px); margin-inline: auto; }
-          ha-card { padding: 12px 8px 4px 8px; }
-          .head { display:flex; justify-content:space-between; align-items:baseline;
-                  padding: 0 8px 4px 8px; }
-          .title { font-size: 1.1em; font-weight: 500; }
-          .status { color: var(--secondary-text-color); font-size: .85em; }
-          .legend { display:flex; flex-wrap:wrap; gap:10px; padding: 4px 8px 8px 8px;
-                    font-size:.7em; color: var(--secondary-text-color); }
-          .legend span { display:flex; align-items:center; gap:4px; }
-          .swatch { width:10px; height:3px; border-radius:2px; display:inline-block; }
-          .swatch.band { height:8px; opacity:.25; }
-          .empty { padding: 16px; color: var(--secondary-text-color); }
+          ha-card { padding: 16px 14px 10px 14px; }
+          .head { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+                  padding: 0 4px 10px 4px;
+                  border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, .24)); }
+          .title { font-size: 1.08rem; font-weight: 600; letter-spacing: -.015em; }
+          .status { color: var(--primary-text-color); font-size: .88rem; font-weight: 600;
+                    letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+          .status:empty { display: none; }
+          .body { padding-top: 8px; }
+          .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px;
+                    padding: 10px 4px 4px 4px;
+                    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, .24));
+                    font-size: .7rem; color: var(--secondary-text-color); }
+          .legend:empty { display: none; }
+          .legend span { display: inline-flex; align-items: center; gap: 5px; }
+          .swatch { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
+          .swatch.band { width: 8px; height: 8px; border-radius: 2px; opacity: .35; }
+          .empty { padding: 14px 4px; font-size: .86rem; color: var(--secondary-text-color); }
           svg { width: 100%; display: block; }
         </style>
         <ha-card><div class="head"><div class="title"></div><div class="status"></div></div>

@@ -958,7 +958,8 @@ EmhassBriefingCard.css = STUDIO_TOKENS + `
   .items { margin-top: 6px; }
   .item { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: .86rem; }
   .item + .item { border-top: 1px solid var(--emh-hairline); }
-  .item .at { flex: 0 0 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .item .at { flex: 0 0 auto; min-width: 44px; font-weight: 600;
+              font-variant-numeric: tabular-nums; white-space: nowrap; }
   .item .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden;
                 text-overflow: ellipsis; }
   .item .detail { color: var(--emh-dim); margin-left: 8px; font-size: .78rem; }

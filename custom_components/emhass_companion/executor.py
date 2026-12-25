@@ -77,6 +77,11 @@ AXIS_CURTAIL: Final = "curtail"
 # Fleet sites hold one axis per physical inverter, named for it: ownership
 # follows the hardware that was written to, not the battery or the plan.
 FLEET_AXIS_PREFIX: Final = "battery:"
+# Battery actions that hold an active forced state and therefore need periodic
+# refresh on `expires` / `watchdog` profiles. `self_consume` hands control back
+# to the inverter (the state an expiring command reverts to), and curtailment
+# lives on its own axis with persistent export-limit registers.
+_EXPIRING_ACTIONS: Final = frozenset({MODE_FORCE_CHARGE, MODE_FORCE_DISCHARGE, MODE_IDLE})
 # Aggregate action of a fleet decision whose batteries are doing different things.
 
 
@@ -1199,10 +1204,12 @@ class Executor:
           interchangeable;
         * the power moved further than the deadband;
         * the last command is running out of time. An inverter whose forced mode
-          carries its own duration reverts on its own, so an unchanged command
+          carries its own duration reverts on its own, so an unchanged active
+          forced battery command (``force_charge``, ``force_discharge``, ``idle``)
           still has to be re-sent before it lapses. Suppressing that as
           "unchanged" is how a battery quietly stops following the plan halfway
-          through the evening.
+          through the evening. ``self_consume`` (handing control back) and
+          curtailment are persistent states and are never refreshed on a timer.
 
         The one reason not to is a profile's own minimum write interval, for a
         bus that does not tolerate being hammered.
@@ -1230,7 +1237,10 @@ class Executor:
                 # A phase-guard cut is never within the deadband: leaving the old
                 # setpoint running keeps a phase over its limit.
                 changed = True
-            elif control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT:
+            elif (
+                action in _EXPIRING_ACTIONS
+                and control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT
+            ):
                 lifetime_s = float(control["duration_min"]) * 60
                 if age >= lifetime_s * COMMAND_REFRESH_FRACTION:
                     _LOGGER.debug("Re-issuing %s %s before it expires", axis, action)

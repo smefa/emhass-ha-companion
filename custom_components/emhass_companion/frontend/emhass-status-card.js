@@ -867,49 +867,56 @@ EmhassStatusCard.css = `
   /* Every one of these carries a title attribute as its mouseover
      explanation; the help cursor is the only visible hint that it is there. */
   .banner, .decision, .soc, .stat { cursor: help; }
-  .banner { display: flex; align-items: center; gap: 12px; padding: 12px;
-            border-radius: var(--emh-radius); background: var(--emh-surface);
-            transition: background 300ms; }
-  .banner.on { background: rgba(67, 160, 71, .13);
-               background: color-mix(in srgb, var(--emh-ok) 13%, transparent); }
-  .banner.warn { background: rgba(255, 166, 0, .13);
-                 background: color-mix(in srgb, var(--emh-warn) 13%, transparent); }
-  .banner.bad { background: rgba(219, 68, 55, .13);
-                background: color-mix(in srgb, var(--emh-bad) 13%, transparent); }
+  .banner { display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+            border-radius: 10px; background: var(--emh-surface);
+            border-left: 3px solid var(--emh-hairline);
+            transition: background 300ms, border-color 300ms; }
+  .banner.on { border-left-color: var(--emh-ok);
+               background: rgba(67, 160, 71, .09);
+               background: color-mix(in srgb, var(--emh-ok) 9%, transparent); }
+  .banner.warn { border-left-color: var(--emh-warn);
+                 background: rgba(255, 166, 0, .10);
+                 background: color-mix(in srgb, var(--emh-warn) 10%, transparent); }
+  .banner.bad { border-left-color: var(--emh-bad);
+                background: rgba(219, 68, 55, .10);
+                background: color-mix(in srgb, var(--emh-bad) 10%, transparent); }
   .banner .grow { flex: 1; min-width: 0; }
-  .section { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-             color: var(--emh-dim); margin: 16px 0 6px 0; }
-  .decision { display: flex; align-items: center; gap: 12px; }
+  .decision { display: flex; align-items: center; gap: 12px; padding: 2px 0; }
   .decision .grow { flex: 1; min-width: 0; }
-  .sq.big { width: 46px; height: 46px; border-radius: 15px; }
-  .sq.big ha-icon { --mdc-icon-size: 25px; }
-  .decision-text { font-size: 1.05rem; font-weight: 500; }
+  .decision .sub { white-space: normal; line-height: 1.3; }
+  .sq.big { width: 42px; height: 42px; border-radius: 12px; }
+  .sq.big ha-icon { --mdc-icon-size: 22px; }
+  .decision-text { font-size: 1.24rem; font-weight: 600; letter-spacing: -.02em;
+                   line-height: 1.2; }
   .decision-power { flex: 0 0 auto; text-align: right; }
-  .decision-power .dp-v { font-size: 1.05rem; font-weight: 500;
-                          font-variant-numeric: tabular-nums; color: var(--emh-dim); }
+  .decision-power .dp-v { font-size: 1.15rem; font-weight: 600; letter-spacing: -.015em;
+                          font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
   /* Whether the figure above is the commanded target or the power actually
      flowing. Small enough to stay out of the way, present enough that the
      number is never read as the wrong one of the two. */
-  .decision-power .dp-c { font-size: .66rem; color: var(--emh-dim); opacity: .8;
-                          text-transform: uppercase; letter-spacing: .04em; }
+  .decision-power .dp-c { font-size: .64rem; font-weight: 600; color: var(--emh-dim);
+                          text-transform: uppercase; letter-spacing: .07em; }
 
   /* --- planned battery level ------------------------------------------ */
-  .soc { margin-top: 14px; }
-  .meter-head { display: flex; justify-content: space-between; font-size: .74rem;
-                color: var(--emh-dim); margin-bottom: 5px; }
+  .soc { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--emh-hairline); }
+  .meter-head { display: flex; justify-content: space-between; align-items: baseline;
+                font-size: .72rem; color: var(--emh-dim); margin-bottom: 6px; }
   .meter-right { display: inline-flex; align-items: baseline; gap: 8px; }
-  .range-toggle { font: inherit; font-size: .68rem; color: var(--emh-dim); cursor: pointer;
-                  background: var(--emh-surface-2); border: 0; border-radius: 999px;
-                  padding: 1px 8px; text-transform: uppercase; letter-spacing: .04em; }
-  .range-toggle:hover { color: var(--primary-text-color); }
-  .meter-value { font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
-  .soc .rail { position: relative; height: 10px; border-radius: 999px;
+  .range-toggle { font: inherit; font-size: .64rem; font-weight: 600; color: var(--emh-dim);
+                  cursor: pointer; background: transparent;
+                  border: 1px solid var(--emh-hairline); border-radius: 999px;
+                  padding: 1px 8px; text-transform: uppercase; letter-spacing: .06em;
+                  transition: color 160ms, background 160ms; }
+  .range-toggle:hover { color: var(--primary-text-color); background: var(--emh-surface); }
+  .meter-value { font-weight: 600; font-variant-numeric: tabular-nums;
+                 color: var(--primary-text-color); }
+  .soc .rail { position: relative; height: 8px; border-radius: 999px;
                background: var(--emh-surface-2); overflow: hidden; }
   .soc .reach, .soc .fill { position: absolute; top: 0; bottom: 0; left: 0; width: 0;
                             border-radius: 999px;
                             transition: width 500ms var(--emh-ease), background 300ms; }
-  .soc .reach { background: rgba(77, 182, 172, .32);
-                background: color-mix(in srgb, var(--emh-battery) 32%, transparent); }
+  .soc .reach { background: rgba(10, 154, 130, .28);
+                background: color-mix(in srgb, var(--emh-battery) 28%, transparent); }
   .soc .fill { background: var(--emh-battery); }
   /* The trough is a tick like the measured level, one step quieter, because it
      has to stay readable wherever it lands -- inside the fill, inside the
@@ -922,28 +929,27 @@ EmhassStatusCard.css = `
   .soc .mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
                border-radius: 1px; background: var(--primary-text-color);
                transition: left 500ms var(--emh-ease); }
-  .soc-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 7px;
-             font-size: .72rem; color: var(--emh-dim); }
+  .soc-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px;
+             font-size: .7rem; color: var(--emh-dim); font-variant-numeric: tabular-nums; }
   .soc-key .leg { display: inline-flex; align-items: center; gap: 5px; }
   .soc-key .sw { width: 8px; height: 8px; border-radius: 2px; }
   .soc-key .sw.now { background: var(--primary-text-color); }
   .soc-key .sw.plan { background: var(--emh-battery); }
   .soc-key .sw.low { background: var(--emh-dim); }
-  .soc-key .sw.peak { background: rgba(77, 182, 172, .32);
-                      background: color-mix(in srgb, var(--emh-battery) 32%, transparent); }
+  .soc-key .sw.peak { background: rgba(10, 154, 130, .28);
+                      background: color-mix(in srgb, var(--emh-battery) 28%, transparent); }
 
-  /* --- value boxes ------------------------------------------------------ */
-  .stat .s { font-size: .68rem; color: var(--emh-dim); margin-top: 1px;
-             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .problems { margin-top: 14px; display: grid; gap: 6px; }
-  .note { display: flex; gap: 8px; align-items: flex-start; font-size: .8rem;
-          padding: 8px 10px; border-radius: 10px; background: var(--emh-surface);
-          color: var(--emh-dim); }
-  .note ha-icon { --mdc-icon-size: 18px; flex: 0 0 auto; }
+  .problems { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--emh-hairline);
+              display: grid; gap: 6px; }
+  .problems:empty { display: none; }
+  .note { display: flex; gap: 8px; align-items: flex-start; font-size: .78rem;
+          padding: 7px 10px; border-radius: 8px; background: var(--emh-surface);
+          border-left: 2px solid var(--emh-hairline); color: var(--emh-dim); }
+  .note ha-icon { --mdc-icon-size: 16px; flex: 0 0 auto; margin-top: 1px; }
   .note.snow { cursor: pointer; }
-  .note.bad { color: var(--emh-bad); background: rgba(219, 68, 55, .12);
-              background: color-mix(in srgb, var(--emh-bad) 12%, transparent); }
+  .note.bad { color: var(--emh-bad); border-left-color: var(--emh-bad);
+              background: rgba(219, 68, 55, .10);
+              background: color-mix(in srgb, var(--emh-bad) 10%, transparent); }
 `;
 
 /* --------------------------------------------------- status visual editor */

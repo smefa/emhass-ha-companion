@@ -9,7 +9,6 @@
 
 import {
   CardEditor,
-  COLORS,
   LiveCard,
   callService,
   findHub,
@@ -456,20 +455,21 @@ class EmhassReserveCard extends LiveCard {
 EmhassReserveCard.ticks = true;
 EmhassReserveCard.css = `
   .wrap {
-    padding: 16px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
   .head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
   }
   .title {
-    font-size: 16px;
-    font-weight: 500;
+    font-size: 1.08rem;
+    font-weight: 600;
+    letter-spacing: -.015em;
     color: var(--primary-text-color);
     cursor: pointer;
   }
@@ -477,26 +477,28 @@ EmhassReserveCard.css = `
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
+    padding: 4px 10px;
     border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    background: var(--em-surface, rgba(127, 127, 127, 0.14));
-    color: var(--secondary-text-color);
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .01em;
+    background: var(--emh-surface);
+    color: var(--emh-dim);
   }
   .pill[data-state="active"] {
-    background: color-mix(in srgb, ${COLORS.battery} 22%, transparent);
-    color: ${COLORS.battery};
+    background: color-mix(in srgb, var(--emh-battery) 16%, transparent);
+    color: var(--emh-battery);
   }
   .pill[data-state="scheduled"] {
-    background: color-mix(in srgb, ${COLORS.pv} 22%, transparent);
-    color: ${COLORS.pv};
+    background: color-mix(in srgb, var(--emh-solar) 16%, transparent);
+    color: var(--emh-solar);
   }
   .banner {
     padding: 10px 12px;
-    border-radius: var(--em-radius, 12px);
-    background: var(--em-surface, rgba(127, 127, 127, 0.1));
-    font-size: 13px;
+    border-radius: 10px;
+    background: var(--emh-surface);
+    border-left: 3px solid var(--emh-hairline);
+    font-size: .82rem;
     line-height: 1.4;
     color: var(--primary-text-color);
     display: flex;
@@ -504,12 +506,14 @@ EmhassReserveCard.css = `
     gap: 4px;
   }
   .banner.warn {
-    background: color-mix(in srgb, var(--emh-warn, #ffa600) 16%, transparent);
+    border-left-color: var(--emh-warn);
+    background: color-mix(in srgb, var(--emh-warn) 10%, transparent);
     color: var(--primary-text-color);
   }
   .banner .meta {
-    font-size: 12px;
-    color: var(--secondary-text-color);
+    font-size: .74rem;
+    color: var(--emh-dim);
+    font-variant-numeric: tabular-nums;
   }
   .banner-row {
     display: flex;
@@ -522,34 +526,40 @@ EmhassReserveCard.css = `
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--emh-hairline);
   }
   .chip {
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+    border: 1px solid var(--emh-hairline);
     background: transparent;
     color: var(--primary-text-color);
     border-radius: 999px;
-    padding: 5px 11px;
+    padding: 5px 12px;
     font: inherit;
-    font-size: 12px;
+    font-size: .74rem;
+    font-weight: 500;
     cursor: pointer;
+    transition: background 160ms var(--emh-ease), border-color 160ms;
   }
   .chip:hover {
-    background: var(--em-surface, rgba(127, 127, 127, 0.12));
+    background: var(--emh-surface);
   }
   .form {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--emh-hairline);
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
   .field-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 10px;
   }
   @media (max-width: 440px) {
     .field-row {
@@ -557,69 +567,95 @@ EmhassReserveCard.css = `
     }
   }
   label {
-    font-size: 12px;
-    color: var(--secondary-text-color);
+    font-size: .66rem;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--emh-dim);
     display: flex;
     justify-content: space-between;
     align-items: center;
   }
   .soc-value {
+    font-size: .82rem;
     font-weight: 600;
+    letter-spacing: -.01em;
+    text-transform: none;
     color: var(--primary-text-color);
     font-variant-numeric: tabular-nums;
   }
   input[type="range"] {
+    flex: 0 0 auto;
     width: 100%;
-    accent-color: ${COLORS.battery};
+    accent-color: var(--emh-battery);
   }
   input[type="datetime-local"],
   input[type="text"] {
     width: 100%;
     box-sizing: border-box;
-    padding: 7px 9px;
+    padding: 7px 10px;
     border-radius: 8px;
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
-    background: var(--card-background-color, transparent);
+    border: 1px solid var(--emh-hairline);
+    background: transparent;
     color: var(--primary-text-color);
     font: inherit;
-    font-size: 13px;
+    font-size: .82rem;
+    font-variant-numeric: tabular-nums;
   }
   .actions {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--emh-hairline);
   }
   .btn {
-    border: none;
-    border-radius: 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
     padding: 8px 14px;
     font: inherit;
-    font-size: 13px;
-    font-weight: 500;
+    font-size: .8rem;
+    font-weight: 600;
+    letter-spacing: -.005em;
     cursor: pointer;
-    background: var(--primary-color, ${COLORS.battery});
+    background: var(--emh-accent);
     color: var(--text-primary-color, #fff);
+    transition: transform 120ms var(--emh-ease), background 180ms;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--emh-accent);
+    filter: brightness(1.06);
   }
   .btn.secondary {
-    background: var(--em-surface, rgba(127, 127, 127, 0.16));
+    border-color: var(--emh-hairline);
+    background: transparent;
     color: var(--primary-text-color);
   }
+  .btn.secondary:hover:not(:disabled) {
+    background: var(--emh-surface);
+    filter: none;
+  }
   .btn.danger {
-    background: color-mix(in srgb, var(--emh-bad, #db4437) 18%, transparent);
-    color: var(--emh-bad, #db4437);
+    border-color: color-mix(in srgb, var(--emh-bad) 35%, transparent);
+    background: color-mix(in srgb, var(--emh-bad) 12%, transparent);
+    color: var(--emh-bad);
+  }
+  .btn.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--emh-bad) 20%, transparent);
+    filter: none;
   }
   .btn:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: default;
   }
   .feedback {
-    font-size: 12px;
-    color: var(--emh-bad, #db4437);
+    font-size: .74rem;
+    color: var(--emh-bad);
     min-height: 16px;
   }
   .feedback.ok {
-    color: var(--secondary-text-color);
+    color: var(--emh-dim);
   }
   .hidden {
     display: none !important;
