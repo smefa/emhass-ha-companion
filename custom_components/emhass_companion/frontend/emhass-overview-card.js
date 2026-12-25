@@ -62,9 +62,9 @@ function inferStep(points) {
 
 let _canvasGradId = 0;
 
-function addFadeGradient(defs, id, color, topOpacity, bottomOpacity, y1, y2) {
+function addFadeGradient(defs, id, color, topOpacity, bottomOpacity) {
   const grad = svg("linearGradient", {
-    id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1, y2,
+    id, x1: 0, y1: 0, x2: 0, y2: 1,
   }, defs);
   svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": topOpacity }, grad);
   svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": bottomOpacity }, grad);
@@ -97,12 +97,15 @@ function drawTimeTicks(root, ticks, t0, t1, x, height) {
  * bright 2px outer caps. Positive values rise above `mid`; negative values
  * hang below `mid`.
  *
- * Contiguous same-sign, same-era runs are merged into one fill path and one
- * cap path so dense recorder updates never overlap and compound alpha.
+ * Samples are bucketed to the rendered CSS pixel width (preserving peak
+ * magnitude per pixel column and separating sign and past/future boundaries),
+ * then consecutive equal-height columns are merged so both fill rects and cap
+ * paths stay aligned, bounded in node count, and free of overlapping alpha.
  */
 function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, scaleDn, colors, options) {
   if (!points.length) return;
   const fixed = (v) => v.toFixed(1);
+  const fixedX = (v) => v.toFixed(2);
   const midS = fixed(mid);
   const upHeight = options.upHeight;
   const dnHeight = options.dnHeight;
@@ -111,8 +114,18 @@ function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, sc
   const fillFuture = options.fillFuture;
   const capPast = options.capPast;
   const capFuture = options.capFuture;
-  const runs = [];
-  let current = null;
+  const pxWidth = Math.max(Math.round(options.width || 400), 1);
+  const binW = 1000 / pxWidth;
+  const nowPx = Number.isFinite(now)
+    ? Math.max(0, Math.min(pxWidth, Math.round((x(now) / 1000) * pxWidth)))
+    : pxWidth;
+
+  const groups = [
+    { isUp: true, isPast: true, minBin: 0, maxBin: nowPx - 1, bins: null, lo: pxWidth, hi: -1 },
+    { isUp: true, isPast: false, minBin: nowPx, maxBin: pxWidth - 1, bins: null, lo: pxWidth, hi: -1 },
+    { isUp: false, isPast: true, minBin: 0, maxBin: nowPx - 1, bins: null, lo: pxWidth, hi: -1 },
+    { isUp: false, isPast: false, minBin: nowPx, maxBin: pxWidth - 1, bins: null, lo: pxWidth, hi: -1 },
+  ];
 
   const pushSeg = (start, end, v, isPast) => {
     if (!(end > start)) return;
@@ -124,38 +137,39 @@ function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, sc
     if (!(scale > 0)) return;
     const maxTall = isUp ? upHeight : dnHeight;
     if (!(maxTall > 0)) return;
+    const g = groups[(isUp ? 0 : 2) + (isPast ? 0 : 1)];
+    if (g.maxBin < g.minBin) return;
+    let b0 = Math.floor((x0 / 1000) * pxWidth);
+    let b1 = Math.ceil((x1 / 1000) * pxWidth) - 1;
+    if (b1 < g.minBin || b0 > g.maxBin) return;
+    b0 = Math.max(g.minBin, b0);
+    b1 = Math.min(g.maxBin, b1);
     const tall = Math.max(2, (Math.abs(v) / scale) * maxTall);
     const capY = isUp ? mid - tall : mid + tall;
-    if (
-      !current ||
-      current.isUp !== isUp ||
-      current.isPast !== isPast ||
-      start > current.lastEnd + 1000
-    ) {
-      current = { isUp, isPast, lastEnd: end, segs: [] };
-      runs.push(current);
-    } else {
-      current.lastEnd = end;
+    if (!g.bins) g.bins = new Array(pxWidth);
+    const bins = g.bins;
+    for (let b = b0; b <= b1; b++) {
+      const prev = bins[b];
+      if (prev === undefined) {
+        bins[b] = capY;
+      } else {
+        bins[b] = isUp ? Math.min(prev, capY) : Math.max(prev, capY);
+      }
     }
-    current.segs.push({ x0, x1, capY });
+    if (b0 < g.lo) g.lo = b0;
+    if (b1 > g.hi) g.hi = b1;
   };
 
   for (let i = 0; i < points.length; i++) {
     const v = points[i].v;
-    if (positiveOnly ? v <= 0 : v === 0) {
-      current = null;
-      continue;
-    }
+    if (positiveOnly ? v <= 0 : v === 0) continue;
     const start = points[i].t;
     const rawEnd = i + 1 < points.length
       ? points[i + 1].t
       : Number.isFinite(step)
         ? start + step
         : NaN;
-    if (!Number.isFinite(rawEnd)) {
-      current = null;
-      continue;
-    }
+    if (!Number.isFinite(rawEnd)) continue;
     const end = Math.min(rawEnd, t1);
     if (end <= start) continue;
     if (start < now && end > now) {
@@ -166,44 +180,58 @@ function drawTelemetrySteps(root, points, step, t0, t1, now, x, mid, scaleUp, sc
     }
   }
 
-  for (const run of runs) {
-    const segs = run.segs;
-    if (!segs.length) continue;
-    const fixedX = (v) => v.toFixed(2);
-    const fillParts = [];
-    const capParts = [];
-    let prevX1 = "";
-    let prevY = "";
-    for (let i = 0; i < segs.length; i++) {
-      const sx0 = fixedX(segs[i].x0);
-      const sx1 = fixedX(segs[i].x1);
-      if (Number(sx1) <= Number(sx0)) continue;
-      const sy = fixed(segs[i].capY);
-      if (capParts.length && sx1 === prevX1 && sy === prevY) continue;
-      if (!capParts.length) {
-        fillParts.push(`M ${sx0} ${midS}`);
-        capParts.push(`M ${sx0} ${sy} L ${sx1} ${sy}`);
+  for (const g of groups) {
+    if (!g.bins || g.hi < g.lo) continue;
+    const rects = [];
+    for (let b = g.lo; b <= g.hi; b++) {
+      const capY = g.bins[b];
+      if (capY === undefined) continue;
+      const sy = fixed(capY);
+      const last = rects[rects.length - 1];
+      if (last && last.sy === sy && last.b1 === b) {
+        last.b1 = b + 1;
       } else {
-        capParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+        rects.push({ b0: b, b1: b + 1, sy });
       }
-      fillParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
-      prevX1 = sx1;
-      prevY = sy;
     }
-    if (!capParts.length) continue;
-    fillParts.push(`L ${prevX1} ${midS} Z`);
-    const fill = run.isUp ? colors.fillUp : colors.fillDown;
-    const stroke = run.isUp ? colors.strokeUp : colors.strokeDown;
-    svg("path", {
-      d: fillParts.join(" "),
+    if (!rects.length) continue;
+    const fill = g.isUp ? colors.fillUp : colors.fillDown;
+    const stroke = g.isUp ? colors.strokeUp : colors.strokeDown;
+    const fillGroup = svg("g", {
       fill,
-      "fill-opacity": run.isPast ? fillPast : fillFuture,
+      "fill-opacity": g.isPast ? fillPast : fillFuture,
+      "shape-rendering": "crispEdges",
     }, root);
+    const capParts = [];
+    let prevB1 = -1;
+    for (const r of rects) {
+      const sx0 = fixedX(r.b0 * binW);
+      const sx1 = fixedX(r.b1 * binW);
+      const rx0 = Number(sx0);
+      const rx1 = Number(sx1);
+      const capY = Number(r.sy);
+      const yTop = g.isUp ? r.sy : midS;
+      const tall = g.isUp ? mid - capY : capY - mid;
+      if (tall > 0 && rx1 > rx0) {
+        svg("rect", {
+          x: sx0,
+          y: yTop,
+          width: fixedX(rx1 - rx0),
+          height: fixed(tall),
+        }, fillGroup);
+      }
+      if (r.b0 === prevB1) {
+        capParts.push(`L ${sx0} ${r.sy} L ${sx1} ${r.sy}`);
+      } else {
+        capParts.push(`M ${sx0} ${r.sy} L ${sx1} ${r.sy}`);
+      }
+      prevB1 = r.b1;
+    }
     svg("path", {
       class: "cap",
       d: capParts.join(" "),
       stroke,
-      "stroke-opacity": run.isPast ? capPast : capFuture,
+      "stroke-opacity": g.isPast ? capPast : capFuture,
     }, root);
   }
 }
@@ -240,9 +268,9 @@ function energyCanvasSvg(options) {
   const solGrad = `emh-sol-${gid}`;
   const disGrad = `emh-dis-${gid}`;
   const chgGrad = `emh-chg-${gid}`;
-  addFadeGradient(defs, solGrad, "var(--emh-solar)", 0.36, 0.03, mid - upHeight, mid);
-  addFadeGradient(defs, disGrad, "var(--emh-battery)", 0.38, 0.04, mid - upHeight, mid);
-  addFadeGradient(defs, chgGrad, "var(--emh-accent)", 0.04, 0.38, mid, mid + Math.max(dnHeight, 1));
+  addFadeGradient(defs, solGrad, "var(--emh-solar)", 0.36, 0.03);
+  addFadeGradient(defs, disGrad, "var(--emh-battery)", 0.38, 0.04);
+  addFadeGradient(defs, chgGrad, "var(--emh-accent)", 0.04, 0.38);
 
   pastBand(root, now, x, t0, height);
   drawTimeTicks(root, options.ticks, t0, t1, x, height);
@@ -300,6 +328,7 @@ function energyCanvasSvg(options) {
         fillFuture: 1,
         capPast: 0.45,
         capFuture: 0.95,
+        width: options.width,
       },
     );
   }
@@ -330,6 +359,7 @@ function energyCanvasSvg(options) {
         fillFuture: 1,
         capPast: 0.5,
         capFuture: 0.95,
+        width: options.width,
       },
     );
   }
@@ -1407,6 +1437,7 @@ class EmhassOverviewCard extends LiveCard {
       to: t1,
       past: now,
       ticks,
+      width: this._laneWidth(),
       height: hasBattery ? 88 : 44,
     });
     ui.powerLane.textContent = "";
