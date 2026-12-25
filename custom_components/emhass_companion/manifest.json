@@ -26,5 +26,5 @@
   "issue_tracker": "https://github.com/smefa/emhass-ha-companion/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.4.4.5b15"
+  "version": "1.4.5"
 }
