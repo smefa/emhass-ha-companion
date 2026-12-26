@@ -18,6 +18,7 @@ with no user behind it (an automation, a script) is always allowed.
 | [`emhass_companion.set_battery_reserve`](#set_battery_reserve) | Schedules a temporary minimum battery SoC (EMHASS 0.19.0+) | `target_soc`, `start_time`, `end_time`, `reason` | anyone |
 | [`emhass_companion.clear_battery_reserve`](#clear_battery_reserve) | Cancels any active or scheduled battery reserve | none | anyone |
 | [`emhass_companion.export_settings`](#export_settings) | Saves Companion's static settings into EMHASS | none | administrators |
+| [`emhass_companion.set_advanced_options`](#set_advanced_options) | Sets expert-only options kept out of the UI | `start_control_off` | administrators |
 | [`emhass_companion.test_profile`](#test_profile) | Shows what a data source profile returns | `profile`, `options`, `limit` | administrators |
 | [`emhass_companion.typical_load_forecast`](#typical_load_forecast) | Builds the *Typical household* forecast | `day`, `average_w` | anyone |
 
@@ -124,6 +125,26 @@ EMHASS](hub_controls.md#write-settings-to-emhass) before using it.
 
 ```yaml
 action: emhass_companion.export_settings
+```
+
+## set_advanced_options
+
+*Administrators only.* Sets expert-only options that are intentionally kept out
+of the configuration UI. Settings persist across restarts and upgrades. Call
+without fields and with `response_variable` to inspect the current values.
+
+- `start_control_off` (`false` by default): when `true`, the master control
+  switch (`switch.emhass_companion_control_enabled`) starts off after every
+  Home Assistant restart or integration reload instead of restoring its
+  previous ON state. Advisory planning continues normally until control is
+  re-armed. Intended for installations with an external supervisor that runs
+  safety checks before handing over control.
+
+```yaml
+action: emhass_companion.set_advanced_options
+data:
+  start_control_off: true
+response_variable: result
 ```
 
 ## test_profile

@@ -38,7 +38,14 @@ from homeassistant.util import dt as dt_util
 from yarl import URL
 
 from . import snow_cover
-from .const import CONF_URL, DOMAIN, ML_MIN_HISTORY_DAYS, NET_HOUSE_LOAD_KEY, USER_PROFILE_DIR
+from .const import (
+    CONF_START_CONTROL_OFF,
+    CONF_URL,
+    DOMAIN,
+    ML_MIN_HISTORY_DAYS,
+    NET_HOUSE_LOAD_KEY,
+    USER_PROFILE_DIR,
+)
 from .coordinator import EmhassCoordinator
 from .deferrable import live_settings
 from .fleet import (
@@ -210,6 +217,7 @@ def _runtime_section(coordinator: EmhassCoordinator, entry: ConfigEntry) -> dict
     sections = {
         "control": lambda: {
             "enabled": coordinator.control_enabled,
+            "start_control_off": bool(entry.options.get(CONF_START_CONTROL_OFF, False)),
             "system_mode": coordinator.system_mode,
             "blind_sources": coordinator.blind_sources,
             "last_action": coordinator.data.last_action,

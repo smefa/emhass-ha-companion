@@ -1014,6 +1014,9 @@ SUBENTRY_TYPE_INVERTER: Final = "inverter"
 SUBENTRY_TYPE_PRIMARY_INVERTER: Final = "primary_inverter"
 DEFAULT_PRIMARY_INVERTER_TITLE: Final = "Inverter 1"
 CONF_FLEET_ENABLED: Final = "fleet_enabled"
+# Advanced action option: keep the master control switch off across HA restarts
+# and integration reloads instead of restoring its previous ON state.
+CONF_START_CONTROL_OFF: Final = "start_control_off"
 CONF_HAS_BATTERY: Final = "has_battery"
 CONF_HAS_SOLAR: Final = "has_solar"
 CONF_USE_PRIMARY_PV: Final = "use_primary_pv"

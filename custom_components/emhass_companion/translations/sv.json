@@ -1902,6 +1902,16 @@
           "description": "1–8 objekt med draw_start, draw_end, draw_energy_kwh samt valfria name och enabled."
         }
       }
+    },
+    "set_advanced_options": {
+      "name": "Ange avancerade alternativ",
+      "description": "Ställ in expertalternativ som medvetet hålls utanför gränssnittet. Endast administratörer. Anropa utan fält för att se aktuella värden.",
+      "fields": {
+        "start_control_off": {
+          "name": "Starta alltid med styrning av",
+          "description": "När detta är aktiverat startar huvudbrytaren för styrning avstängd efter varje omstart av Home Assistant eller omladdning av integrationen i stället för att återställa föregående PÅ-läge. Rådgivande planering fortsätter som vanligt."
+        }
+      }
     }
   },
   "config_subentries": {

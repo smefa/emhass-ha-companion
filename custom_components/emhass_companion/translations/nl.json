@@ -1902,6 +1902,16 @@
           "description": "1–8 objecten met draw_start, draw_end, draw_energy_kwh en optioneel name en enabled."
         }
       }
+    },
+    "set_advanced_options": {
+      "name": "Geavanceerde opties instellen",
+      "description": "Stel opties voor gevorderden in die bewust buiten de gebruikersinterface worden gehouden. Alleen voor beheerders. Roep zonder velden aan om de huidige waarden op te vragen.",
+      "fields": {
+        "start_control_off": {
+          "name": "Altijd starten met besturing uit",
+          "description": "Wanneer ingeschakeld, start de hoofdschakelaar voor besturing uit na elke herstart van Home Assistant of herladen van de integratie in plaats van de vorige AAN-status te herstellen. Adviserende planning blijft normaal doorgaan."
+        }
+      }
     }
   },
   "config_subentries": {

@@ -42,7 +42,9 @@ import {
   mergeHistory,
   moreInfo,
   num,
+  priceScale,
   readHistory,
+  readPriceReference,
   sectionGrid,
   series,
   showsSection,
@@ -354,8 +356,10 @@ class EmhassBriefingCard extends LiveCard {
   }
 
   /** What the card's contents depend on; see the horizon card for why. */
-  _signature(hass, hub, loads, past, now) {
+  _signature(hass, hub, loads, past, now, reference) {
     const parts = [Math.floor(now / 30000)];
+    // The price colours depend on it, and it lands after the first draw.
+    parts.push(reference ? `${reference.low}~${reference.high}` : "-");
     const stamp = (entityId) => {
       const state = stateOf(hass, entityId);
       parts.push(state ? `${state.state}@${state.last_updated}` : "-");
@@ -411,7 +415,8 @@ class EmhassBriefingCard extends LiveCard {
     const now = Date.now();
     const past = this._history(hass, hub, now);
     const loadList = findLoads(hass);
-    const signature = this._signature(hass, hub, loadList, past, now);
+    const reference = readPriceReference(this, hass, hub["sensor.buy_price"], now);
+    const signature = this._signature(hass, hub, loadList, past, now, reference);
     if (signature === this._drawn) return;
     this._drawn = signature;
 
@@ -494,7 +499,7 @@ class EmhassBriefingCard extends LiveCard {
     if (ui.day) {
       ui.day.style.display = hasPlan ? "" : "none";
       if (hasPlan) {
-        this._day({ plan, past, loads, t0, t1, now, step, priceStep, hass, context });
+        this._day({ plan, past, loads, t0, t1, now, step, priceStep, hass, context, reference });
       }
     }
     if (ui.agenda) this._agenda({ plan, loads, now, t1, step, priceStep, hass, hub, context });
@@ -627,6 +632,7 @@ class EmhassBriefingCard extends LiveCard {
         hi = Math.max(hi, point.v);
       }
       const spread = hi - lo || 1;
+      const colourOf = priceScale(lo, hi, data.reference);
       for (let i = 0; i < points.length; i++) {
         const end = Math.min(
           i + 1 < points.length ? points[i + 1].t : points[i].t + data.priceStep,
@@ -634,10 +640,10 @@ class EmhassBriefingCard extends LiveCard {
         );
         if (end <= points[i].t) continue;
         const share = (points[i].v - lo) / spread;
-        // Keep the graph heights, with the overview ribbon's cheap-to-dear colours.
+        // Keep the graph heights, with the overview ribbon's colour ramp.
         const tall = 4 + share * 14;
         const cell = svg("rect", {
-          fill: `color-mix(in srgb, var(--emh-bad) ${Math.round(share * 100)}%, var(--emh-ok))`,
+          fill: colourOf(points[i].v),
           x: fixed(x(points[i].t)),
           y: fixed(18 - tall),
           width: fixed(Math.max(x(end) - x(points[i].t) - 1, 0.5)),

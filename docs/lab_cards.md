@@ -329,6 +329,20 @@ only ever "is this hour cheap", and one dimension fits in colour. A load block
 under the greenest part of the ribbon, or a charge block under the fattest part
 of the solar curve, is the optimiser explaining itself.
 
+The colours run from light blue through green, yellow and orange to red, and are
+tied to what is normal for your home rather than to the visible window alone.
+The card reads up to 30 days of the buy price from Home Assistant's history
+(whatever the recorder keeps) and treats the range between the 5th and 90th
+percentile as the usual spread. A day of only low prices therefore stays in the
+blues and greens, and a day of only high prices in the oranges and reds, but a
+window always covers at least half of the scale so a quiet day still shows three
+colours. A price of zero or less is always light blue; if your buy price includes fees
+and never gets that low, the blue end is simply the cheapest few percent of your own
+prices. Green comes early on the scale, so ordinary cheap prices are green rather
+than blue. The reference is refreshed twice a day. With less than two days
+of history, or if the buy price sensor is excluded from the recorder, the window's
+own cheapest and dearest prices span the whole scale instead.
+
 - **Info boxes** — six value boxes, each set from a dropdown (see below).
 - **Import price** — the ribbon, with the cheapest and most expensive values
   under it. Hours the market has not published yet are hatched rather than

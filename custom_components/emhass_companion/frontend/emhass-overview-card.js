@@ -34,7 +34,9 @@ import {
   moreInfo,
   num,
   pastBand,
+  priceScale,
   readHistory,
+  readPriceReference,
   sectionGrid,
   series,
   showsSection,
@@ -1051,7 +1053,10 @@ class EmhassOverviewCard extends LiveCard {
     const priceStep = Number.isFinite(inferStep(planPrices)) ? inferStep(planPrices) : inferStep(prices);
     const solarStep = Number.isFinite(inferStep(planSolar)) ? inferStep(planSolar) : inferStep(solarPoints);
     const batteryStep = Number.isFinite(inferStep(planBattery)) ? inferStep(planBattery) : inferStep(batteryPoints);
-    if (ui.ribbon) this._ribbon(clipSeries(prices, t0, t1), buy, t0, t1, now, hass, priceStep, ticks, laneW);
+    if (ui.ribbon) {
+      const reference = readPriceReference(this, hass, hub["sensor.buy_price"], now);
+      this._ribbon(clipSeries(prices, t0, t1), buy, t0, t1, now, hass, priceStep, ticks, laneW, reference);
+    }
     if (ui.surplusNote) this._surplus(surplusStart, surplusEnd, surplusEnergy, hass);
     if (ui.power) {
       this._power(
@@ -1087,7 +1092,7 @@ class EmhassOverviewCard extends LiveCard {
    * the briefing card's price lane and aligned to the same SVG time axis as
    * the solar, battery and load lanes below.
    */
-  _ribbon(prices, buy, t0, t1, now, hass, knownStep, ticks, laneW) {
+  _ribbon(prices, buy, t0, t1, now, hass, knownStep, ticks, laneW, reference) {
     const ui = this._ui;
     ui.ribbon.textContent = "";
     ui.ribbonScale.textContent = "";
@@ -1120,6 +1125,7 @@ class EmhassOverviewCard extends LiveCard {
     }
     if (!bars.length) return;
     const span = hi - lo || 1;
+    const colourOf = priceScale(lo, hi, reference);
 
     const height = 22;
     const x = (t) => ((t - t0) / (t1 - t0 || 1)) * 1000;
@@ -1143,7 +1149,7 @@ class EmhassOverviewCard extends LiveCard {
       const cell = svg(
         "rect",
         {
-          fill: `color-mix(in srgb, var(--emh-bad) ${Math.round(share * 100)}%, var(--emh-ok))`,
+          fill: colourOf(bar.v),
           "fill-opacity": bar.end <= now ? 0.45 : null,
           x: fixed(x(bar.start)),
           y: fixed(height - tall),

@@ -96,3 +96,11 @@ typical_load_forecast:
         number:
           min: 0
           mode: box
+
+set_advanced_options:
+  fields:
+    start_control_off:
+      required: false
+      example: true
+      selector:
+        boolean:
