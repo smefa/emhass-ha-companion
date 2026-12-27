@@ -329,19 +329,20 @@ only ever "is this hour cheap", and one dimension fits in colour. A load block
 under the greenest part of the ribbon, or a charge block under the fattest part
 of the solar curve, is the optimiser explaining itself.
 
-The colours run from light blue through green, yellow and orange to red, and are
-tied to what is normal for your home rather than to the visible window alone.
-The card reads up to 30 days of the buy price from Home Assistant's history
-(whatever the recorder keeps) and treats the range between the 5th and 90th
-percentile as the usual spread. A day of only low prices therefore stays in the
-blues and greens, and a day of only high prices in the yellows, oranges and reds,
-while a narrow window still spans at least 40% of the scale so a quiet day keeps
-visible contrast. A price of zero or less is always light blue; if your buy price includes fees
-and never gets that low, the blue end is simply the cheapest few percent of your own
-prices. Green comes early on the scale, so ordinary cheap prices are green rather
-than blue. The reference is refreshed twice a day. With less than two days
-of history, or if the buy price sensor is excluded from the recorder, the window's
-own cheapest and dearest prices span the whole scale instead.
+The colours run from deep blue and light blue through teal, green, lime, yellow
+and orange to red and purple, and are tied to what is normal for your home
+rather than to the visible window alone. The card reads up to 30 days of the buy
+price from Home Assistant's history (whatever the recorder keeps) and anchors
+the main light-blue-to-red ramp between the 1st percentile (never below zero)
+and the 90th percentile. Prices below the 1st percentile (or at or below zero)
+show in deep blue, and spikes above the 90th percentile fade from red into
+purple by the 98th percentile. A day of only low prices therefore stays in the
+blues, teals and greens, and a day of only high prices in the yellows, oranges,
+reds and purples, while a narrow window still spans at least two intervals of
+the main ramp so a quiet day keeps visible contrast. The reference is refreshed
+twice a day. With less than two days of history, or if the buy price sensor is
+excluded from the recorder, the window's own cheapest and dearest prices span
+the main ramp instead.
 
 - **Info boxes** — six value boxes, each set from a dropdown (see below).
 - **Import price** — the ribbon, with the cheapest and most expensive values

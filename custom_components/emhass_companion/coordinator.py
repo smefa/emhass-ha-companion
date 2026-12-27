@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 import logging
+import math
 import re
 from typing import Any
 
@@ -211,6 +212,8 @@ _SNOW_SAVE_DELAY = 30
 _PRICE_CALIBRATION_STORE_VERSION = 1
 _PRICE_CALIBRATION_SAVE_DELAY = 60
 _RESERVE_STORE_VERSION = 1
+_TERMINAL_LOAD_STORE_VERSION = 1
+_TERMINAL_LOAD_MAX_AGE = timedelta(hours=24)
 _SETTINGS_REFRESH_DELAY = 3
 
 # How long the coordinator keeps building the load forecast itself after a run
@@ -752,6 +755,16 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         self._soc_history_merged_day: date | None = None
         self._soc_day_store: Store[dict[str, Any]] = Store(
             hass, _SOC_DAY_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_soc_day"
+        )
+        # Last plan's p_load series, persisted so a settings-only load profile
+        # (such as mlforecaster) can still optimise end_soc_target on the very
+        # first run after a Home Assistant restart instead of falling back to
+        # soc_final = soc_init.
+        self._last_plan_load: Series | None = None
+        self._last_plan_load_saved_at: datetime | None = None
+        self._last_plan_load_source: dict[str, Any] | None = None
+        self._terminal_load_store: Store[dict[str, Any]] = Store(
+            hass, _TERMINAL_LOAD_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_terminal_load"
         )
 
         self._unsub_tick: Callable[[], None] | None = None
@@ -2354,6 +2367,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if self._soc_day_range is not None:
                 publish_soc_day_range(self._soc_day_range, plan.series("soc_percent"), inputs.now)
                 await self._save_soc_day_range()
+            if last_run.ok and not last_run.infeasible:
+                p_load = plan.series("p_load")
+                if p_load:
+                    self._last_plan_load = p_load
+                    self._last_plan_load_saved_at = inputs.now
+                    self._last_plan_load_source = self._terminal_load_source_signature()
+                    await self._save_terminal_load(p_load, inputs.now)
 
         warnings = built.warnings
         if built.snapshot is not None:
@@ -2758,7 +2778,72 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             translation_placeholders={"entity": SOLCAST_DAY3_ENTITY},
         )
 
-    def _load_for_terminal(self, load: Series) -> tuple[Series | None, str]:
+    def _terminal_load_source_signature(self) -> dict[str, Any]:
+        """Fingerprint of the configured load source for cache validation."""
+        load_cfg = self.config.load
+        return {
+            "key": load_cfg.key,
+            "options": dict(load_cfg.options),
+        }
+
+    async def async_load_terminal_load(self) -> None:
+        """Restore the last plan's ``p_load`` series if still recent.
+
+        Gives ``decide_end_soc`` a load shape on the first post-restart solve
+        when the configured load profile delegates forecasting to EMHASS.
+        """
+        try:
+            stored = await self._terminal_load_store.async_load()
+        except Exception:  # a missing or corrupt store must not block setup
+            _LOGGER.debug("Could not load persisted terminal load series", exc_info=True)
+            return
+        if not isinstance(stored, dict):
+            return
+        expected_source = self._terminal_load_source_signature()
+        if stored.get("source") != expected_source:
+            return
+        saved_at_raw = stored.get("saved_at")
+        saved_at = dt_util.parse_datetime(saved_at_raw) if isinstance(saved_at_raw, str) else None
+        if saved_at is None or saved_at.tzinfo is None:
+            return
+        if dt_util.utcnow() - dt_util.as_utc(saved_at) > _TERMINAL_LOAD_MAX_AGE:
+            return
+        raw_points = stored.get("points")
+        if not isinstance(raw_points, list):
+            return
+        points: list[Point] = []
+        for item in raw_points:
+            if not isinstance(item, list | tuple) or len(item) != 2:
+                continue
+            ts_raw, val = item
+            ts = dt_util.parse_datetime(ts_raw) if isinstance(ts_raw, str) else None
+            if (
+                ts is None
+                or ts.tzinfo is None
+                or isinstance(val, bool)
+                or not isinstance(val, int | float)
+                or not math.isfinite(val)
+            ):
+                continue
+            points.append(Point(time=dt_util.as_utc(ts), value=float(val)))
+        if points:
+            self._last_plan_load = Series(points)
+            self._last_plan_load_saved_at = dt_util.as_utc(saved_at)
+            self._last_plan_load_source = expected_source
+
+    async def _save_terminal_load(self, series: Series, now: datetime) -> None:
+        try:
+            await self._terminal_load_store.async_save(
+                {
+                    "source": self._terminal_load_source_signature(),
+                    "saved_at": dt_util.as_utc(now).isoformat(),
+                    "points": [[point.time.isoformat(), point.value] for point in series],
+                }
+            )
+        except Exception:  # losing the cache only affects the first post-restart run
+            _LOGGER.debug("Could not store persisted terminal load series", exc_info=True)
+
+    def _load_for_terminal(self, load: Series, now: datetime | None = None) -> tuple[Series | None, str]:
         """The load series terminal.decide_end_soc should reason about.
 
         Most load profiles hand the companion a real forecast, used as-is.
@@ -2782,6 +2867,14 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             borrowed = self.data.plan.series("p_load")
             if borrowed:
                 return borrowed, LOAD_SOURCE_LAST_PLAN
+        if (
+            self._last_plan_load
+            and self._last_plan_load_source == self._terminal_load_source_signature()
+        ):
+            reference_now = now if now is not None else dt_util.utcnow()
+            saved_at = self._last_plan_load_saved_at
+            if saved_at is None or dt_util.as_utc(reference_now) - saved_at <= _TERMINAL_LOAD_MAX_AGE:
+                return self._last_plan_load, LOAD_SOURCE_LAST_PLAN
         return None, LOAD_SOURCE_PROFILE
 
     async def _build(self, action: str) -> tuple[PayloadInputs, PayloadResult]:
@@ -3066,7 +3159,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             )
         end_soc: EndSocDecision | None = None
         if battery_view.enabled and soc_init is not None:
-            load_for_terminal, load_source = self._load_for_terminal(load)
+            load_for_terminal, load_source = self._load_for_terminal(load, now)
             # The end-of-horizon target must count on the same sun the plan
             # does, or a snowed-in house ends the horizon empty, waiting for
             # a replenishment the scaled forecast never promised.

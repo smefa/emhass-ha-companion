@@ -26,10 +26,11 @@ from custom_components.emhass_companion.schedule import (
 )
 
 
-def _scheduler(hass: HomeAssistant, *, run_dayahead=None) -> Scheduler:
+def _scheduler(hass: HomeAssistant, *, run_dayahead=None, run_mpc=None) -> Scheduler:
     coordinator = Mock()
     coordinator.data = None
     coordinator.async_run_dayahead = run_dayahead or AsyncMock()
+    coordinator.async_run_mpc = run_mpc or AsyncMock()
     return Scheduler(hass, coordinator)
 
 
@@ -73,12 +74,14 @@ async def test_wait_blocks_until_the_started_event_fires(hass: HomeAssistant) ->
 
 @patch("custom_components.emhass_companion.schedule.asyncio.sleep", new_callable=AsyncMock)
 async def test_a_first_try_success_never_sleeps(sleep: AsyncMock, hass: HomeAssistant) -> None:
+    run_mpc = AsyncMock()
     run_dayahead = AsyncMock()
-    scheduler = _scheduler(hass, run_dayahead=run_dayahead)
+    scheduler = _scheduler(hass, run_dayahead=run_dayahead, run_mpc=run_mpc)
 
     await scheduler.async_run_initial()
 
-    run_dayahead.assert_awaited_once()
+    run_mpc.assert_awaited_once()
+    run_dayahead.assert_not_awaited()
     sleep.assert_not_awaited()
 
 
@@ -88,12 +91,12 @@ async def test_a_failure_is_retried_with_the_first_backoff_delay(
 ) -> None:
     """Solcast's entities are missing on the first attempt, present on the
     second -- the exact shape of the bug this exists to survive."""
-    run_dayahead = AsyncMock(side_effect=[RuntimeError("Entity not found"), None])
-    scheduler = _scheduler(hass, run_dayahead=run_dayahead)
+    run_mpc = AsyncMock(side_effect=[RuntimeError("Entity not found"), None])
+    scheduler = _scheduler(hass, run_mpc=run_mpc)
 
     await scheduler.async_run_initial()
 
-    assert run_dayahead.await_count == 2
+    assert run_mpc.await_count == 2
     sleep.assert_awaited_once_with(INITIAL_RUN_RETRY_DELAYS[0])
 
 
@@ -104,12 +107,12 @@ async def test_giving_up_after_every_retry_is_quiet_not_fatal(
     """A source still broken after every retry is left to the regular
     schedule -- the next MPC tick or price-horizon check -- exactly as if
     this retry loop did not exist."""
-    run_dayahead = AsyncMock(side_effect=RuntimeError("still broken"))
-    scheduler = _scheduler(hass, run_dayahead=run_dayahead)
+    run_mpc = AsyncMock(side_effect=RuntimeError("still broken"))
+    scheduler = _scheduler(hass, run_mpc=run_mpc)
 
     await scheduler.async_run_initial()
 
-    assert run_dayahead.await_count == len(INITIAL_RUN_RETRY_DELAYS) + 1
+    assert run_mpc.await_count == len(INITIAL_RUN_RETRY_DELAYS) + 1
     assert sleep.await_count == len(INITIAL_RUN_RETRY_DELAYS)
     assert "did not succeed" in caplog.text
 
@@ -119,13 +122,13 @@ async def test_retry_delays_are_overridable_per_instance(
     sleep: AsyncMock, hass: HomeAssistant
 ) -> None:
     """A real test suite must not sleep through minutes of real backoff."""
-    run_dayahead = AsyncMock(side_effect=RuntimeError("still broken"))
-    scheduler = _scheduler(hass, run_dayahead=run_dayahead)
+    run_mpc = AsyncMock(side_effect=RuntimeError("still broken"))
+    scheduler = _scheduler(hass, run_mpc=run_mpc)
     scheduler._retry_delays = (1, 2)
 
     await scheduler.async_run_initial()
 
-    assert run_dayahead.await_count == 3
+    assert run_mpc.await_count == 3
     sleep.assert_any_await(1)
     sleep.assert_any_await(2)
 
@@ -138,17 +141,64 @@ async def test_the_run_waits_for_startup_before_its_first_attempt(
     sleep: AsyncMock, hass: HomeAssistant
 ) -> None:
     hass.set_state(CoreState.not_running)
-    run_dayahead = AsyncMock()
-    scheduler = _scheduler(hass, run_dayahead=run_dayahead)
+    run_mpc = AsyncMock()
+    scheduler = _scheduler(hass, run_mpc=run_mpc)
 
     task = hass.async_create_background_task(scheduler.async_run_initial(), "test-run-initial")
     await asyncio.sleep(0)  # let it run up to the wait, and no further
-    run_dayahead.assert_not_awaited()
+    run_mpc.assert_not_awaited()
 
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await task
 
+    run_mpc.assert_awaited_once()
+
+
+@patch("custom_components.emhass_companion.schedule.asyncio.sleep", new_callable=AsyncMock)
+async def test_startup_mpc_does_not_suppress_subsequent_price_dayahead(
+    sleep: AsyncMock, hass: HomeAssistant
+) -> None:
+    """Running MPC at startup must not arm _last_dayahead and block a real
+    price-arrival day-ahead trigger right after a restart."""
+    run_dayahead = AsyncMock()
+    run_mpc = AsyncMock()
+    scheduler = _scheduler(hass, run_dayahead=run_dayahead, run_mpc=run_mpc)
+    scheduler.coordinator.data = Mock(
+        price_source_end=T0 + timedelta(hours=11),
+        sell_price_source_end=None,
+    )
+
+    await scheduler.async_run_initial()
+    run_mpc.assert_awaited_once()
+    run_dayahead.assert_not_awaited()
+
+    _observe(scheduler, T0 + timedelta(hours=35))
+    await hass.async_block_till_done()
+
     run_dayahead.assert_awaited_once()
+
+
+@patch("custom_components.emhass_companion.schedule.asyncio.sleep", new_callable=AsyncMock)
+async def test_startup_does_not_overwrite_existing_price_baseline(
+    sleep: AsyncMock, hass: HomeAssistant
+) -> None:
+    """If a regular tick already established a price baseline during startup
+    backoff, startup completion must not advance it before a queued day-ahead
+    run actually succeeds."""
+    run_dayahead = AsyncMock()
+    run_mpc = AsyncMock()
+    scheduler = _scheduler(hass, run_dayahead=run_dayahead, run_mpc=run_mpc)
+    earlier = T0 + timedelta(hours=11)
+    extended = T0 + timedelta(hours=35)
+    scheduler._price_horizon = earlier
+    scheduler.coordinator.data = Mock(
+        price_source_end=extended,
+        sell_price_source_end=None,
+    )
+
+    await scheduler.async_run_initial()
+
+    assert scheduler._price_horizon == earlier
 
 
 # --- the day-ahead trigger ---------------------------------------------------

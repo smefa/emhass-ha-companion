@@ -278,6 +278,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     await coordinator.async_load_snow_cover()
     await coordinator.async_load_price_calibration()
     await coordinator.async_load_battery_reserve()
+    await coordinator.async_load_terminal_load()
     _report_profile_errors(hass, coordinator)
     await coordinator.async_ensure_emhass_baseline()
     await coordinator.async_check_heat_topology()
