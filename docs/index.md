@@ -15,6 +15,106 @@ This integration answers that. Install the EMHASS add-on, install this, answer a
 !!! note "Status: early"
     Plan retrieval, scheduling, deferrable loads, dashboard cards and battery control are implemented. Control ships **off** — see [Handing over control](handing_over_control.md).
 
+<style>
+.docs-ai-search {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-left: 4px solid var(--md-primary-fg-color);
+  border-radius: 0.4rem;
+  background: var(--md-code-bg-color);
+}
+.docs-ai-search__title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.55rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+.docs-ai-search__title svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: var(--md-primary-fg-color);
+  flex-shrink: 0;
+}
+.docs-ai-search__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.docs-ai-search__input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: 0.55rem 0.8rem;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--md-default-fg-color);
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.25rem;
+}
+.docs-ai-search__input:focus {
+  outline: 2px solid var(--md-primary-fg-color);
+  outline-offset: 1px;
+  border-color: var(--md-primary-fg-color);
+}
+.docs-ai-search__button {
+  padding: 0.55rem 1rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--md-primary-bg-color);
+  background: var(--md-primary-fg-color);
+  border: 0;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.docs-ai-search__button:hover,
+.docs-ai-search__button:focus-visible {
+  opacity: 0.9;
+}
+.docs-ai-search__hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+}
+</style>
+
+<div class="docs-ai-search" role="search" aria-label="Ask the docs with Google AI">
+  <p class="docs-ai-search__title">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
+    Ask the docs with Google AI
+  </p>
+  <form id="docs-ai-search-form" class="docs-ai-search__form" action="https://www.google.com/search" method="get" target="_blank" rel="noopener noreferrer">
+    <input type="hidden" name="udm" value="50">
+    <input id="docs-ai-search-q" type="hidden" name="q" value="site:smefa.github.io/emhass-ha-companion">
+    <input id="docs-ai-search-input" class="docs-ai-search__input" type="search" placeholder="Ask a question, e.g. How do I set up a deferrable load?" aria-label="Question about EMHASS Companion documentation" required>
+    <button class="docs-ai-search__button" type="submit">Ask Google AI</button>
+  </form>
+  <p class="docs-ai-search__hint">Opens Google AI Mode scoped to this documentation in a new tab.</p>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById("docs-ai-search-form");
+  var input = document.getElementById("docs-ai-search-input");
+  var hiddenQ = document.getElementById("docs-ai-search-q");
+  if (!form || !input || !hiddenQ) return;
+  form.addEventListener("submit", function (event) {
+    var question = input.value.trim();
+    if (!question) {
+      event.preventDefault();
+      input.focus();
+      return;
+    }
+    hiddenQ.value = "site:smefa.github.io/emhass-ha-companion " + question;
+  });
+})();
+</script>
+
 ## How it works
 
 Home Assistant owns all state. EMHASS is treated as a **stateless calculator**: every run is sent its inputs and the Companion's settings through the API. EMHASS still keeps its own connection settings, a saved baseline configuration and any trained load-forecast model (see [Settings ownership](settings_ownership.md)).
