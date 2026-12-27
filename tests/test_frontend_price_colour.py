@@ -64,10 +64,10 @@ def _distinct(colours: list[str]) -> int:
     return len(set(colours))
 
 
-def test_a_cheap_day_stays_between_blue_and_yellow() -> None:
+def test_a_cheap_day_stays_between_blue_and_green() -> None:
     colours = _colours([0.20, 0.25, 0.30, 0.35], REF)
     assert colours[0] == BLUE
-    assert colours[-1] == YELLOW
+    assert colours[-1] == GREEN
     assert _distinct(colours) >= 3
 
 
@@ -78,9 +78,9 @@ def test_an_expensive_day_stays_between_yellow_and_red() -> None:
 
 
 def test_a_wide_day_uses_the_whole_ramp() -> None:
-    # REF spans 0.2 to 1.0; the colours sit at 0, 12%, 40%, 70% and 100% of it.
-    colours = _colours([0.20, 0.296, 0.52, 0.76, 1.0], REF)
-    assert colours == [BLUE, GREEN, YELLOW, ORANGE, RED]
+    # REF spans 0.2 to 1.0; colours sit at 0%, 12%-25% (green plateau), 50%, 75% and 100%.
+    colours = _colours([0.20, 0.296, 0.36, 0.40, 0.60, 0.80, 1.0], REF)
+    assert colours == [BLUE, GREEN, GREEN, GREEN, YELLOW, ORANGE, RED]
 
 
 def test_green_comes_early_so_cheap_prices_are_not_mostly_blue() -> None:

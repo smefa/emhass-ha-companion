@@ -334,9 +334,9 @@ tied to what is normal for your home rather than to the visible window alone.
 The card reads up to 30 days of the buy price from Home Assistant's history
 (whatever the recorder keeps) and treats the range between the 5th and 90th
 percentile as the usual spread. A day of only low prices therefore stays in the
-blues and greens, and a day of only high prices in the oranges and reds, but a
-window always covers at least half of the scale so a quiet day still shows three
-colours. A price of zero or less is always light blue; if your buy price includes fees
+blues and greens, and a day of only high prices in the yellows, oranges and reds,
+while a narrow window still spans at least 40% of the scale so a quiet day keeps
+visible contrast. A price of zero or less is always light blue; if your buy price includes fees
 and never gets that low, the blue end is simply the cheapest few percent of your own
 prices. Green comes early on the scale, so ordinary cheap prices are green rather
 than blue. The reference is refreshed twice a day. With less than two days

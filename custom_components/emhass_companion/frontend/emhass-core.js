@@ -508,16 +508,24 @@ const PRICE_REFERENCE_RETRY_MS = 30 * 60000;
 /** The share of a price's low and high tails that no longer move the scale. */
 const PRICE_REFERENCE_LOW = 0.05;
 const PRICE_REFERENCE_HIGH = 0.9;
-/** Light blue, green, yellow, orange, red; green and red follow the theme. */
-const PRICE_RAMP = ["#4fc3f7", "var(--emh-ok)", "#fdd835", "#fb8c00", "var(--emh-bad)"];
+/** Light blue, green plateau, yellow, orange, red; green and red follow the theme. */
+const PRICE_RAMP = [
+  "#4fc3f7",
+  "var(--emh-ok)",
+  "var(--emh-ok)",
+  "#fdd835",
+  "#fb8c00",
+  "var(--emh-bad)",
+];
 /**
  * Where each colour sits along the home's usual price range. Not evenly
- * spaced: blue is only the very cheapest prices, so green comes early and
- * covers the usual cheap-to-average range, and the warm colours share the rest.
+ * spaced: blue is only the very cheapest prices, green holds across a wide
+ * cheap-to-ordinary plateau (12% to 25%), and the warm colours share the upper
+ * half (yellow at 50%, orange at 75%, red at 100%).
  */
-const PRICE_STOPS = [0, 0.12, 0.4, 0.7, 1];
-/** A window of prices always spans this much of the ramp: three colours. */
-const PRICE_MIN_SPAN = 0.5;
+const PRICE_STOPS = [0, 0.12, 0.25, 0.5, 0.75, 1];
+/** A window of prices always spans at least this much of the ramp (two intervals). */
+const PRICE_MIN_SPAN = 0.4;
 
 /**
  * The prices this home normally sees, as the low and high end of a scale.
@@ -691,10 +699,10 @@ function rampPlace(position) {
  * `lo` and `hi` are the window's own cheapest and dearest prices; `ref` is
  * the home's usual range, or null. With a reference the colour is tied to
  * what the price means -- a day of only low prices stays in the blues and
- * greens, a day of only high ones in the oranges and reds -- but the window is
- * never allowed to cover less than half of the ramp, so a dull day still
- * shows three colours. Without one, the window's own range fills the ramp.
- * A price of zero or less is always the coolest colour.
+ * greens, a day of only high ones in the yellows, oranges and reds -- while a
+ * narrow window still spans at least `PRICE_MIN_SPAN` of the ramp. Without one,
+ * the window's own range fills the ramp. A price of zero or less is always the
+ * coolest colour.
  *
  * Returns a function from a price to a CSS colour.
  */
@@ -720,7 +728,7 @@ function priceScale(lo, hi, ref) {
     const where = v <= 0 ? 0 : clamp(place(v), 0, 1) * stops;
     const index = Math.min(Math.floor(where), stops - 1);
     const mix = Math.round((where - index) * 100);
-    if (mix <= 0) return PRICE_RAMP[index];
+    if (mix <= 0 || PRICE_RAMP[index] === PRICE_RAMP[index + 1]) return PRICE_RAMP[index];
     if (mix >= 100) return PRICE_RAMP[index + 1];
     return `color-mix(in srgb, ${PRICE_RAMP[index + 1]} ${mix}%, ${PRICE_RAMP[index]})`;
   };

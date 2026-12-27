@@ -7,13 +7,15 @@ sources you actually have installed**.
 |---|---|
 | Connect | Where EMHASS is, and its API token if authentication is enabled |
 | Where the prices come from | A fixed price, or an integration you already use, and its settings |
-| Buy and sell prices | What you pay and are paid, compared with the integration's price |
+| Buy and sell prices | What you pay and are paid, compared with the integration's price (skipped for a fixed price unless a separate sell price source is chosen) |
+| Look further ahead (optional) | Optional multi-day price forecast for hours not yet published (skipped for a fixed price or a source that already includes a forecast) |
 | Solar forecast | Which forecast source, or *No solar* |
 | House consumption | Which sensor, and how to forecast from it |
 | Battery | Capacity and limits, or leave it off |
 | Inverter | The inverter's AC power limits and conversion efficiencies |
 | Inverter profile | Which profile writes the plan to hardware, or none to stay read-only |
 | Grid and schedule | Connection limits, curtailment, time resolution, how often to recalculate |
+| EMHASS entity names | Shown only when Home Assistant already has EMHASS sensors, to optionally keep those entity IDs |
 
 Most of these can be revisited any time from **Settings → Devices & Services
 → EMHASS Companion → Configure**:
@@ -35,11 +37,13 @@ it, or when a picker's saved choice is in it.
 
 - **Nothing you must fill in is hidden.** A field with no default always
   stays in the main view.
-- **Source pickers** (price, solar, outdoor temperature) list the
-  common sources first. The others are under *Advanced settings* and numbered,
-  with a matching numbered explanation underneath. If none of the common
-  sources is installed, all of them are listed together. House consumption uses
-  one list for creating a house load sensor and choosing an existing source.
+- **Source pickers** (solar, outdoor temperature) list the common sources
+  first. The others are under *Advanced settings* and numbered, with a matching
+  numbered explanation underneath. If none of the common sources is installed,
+  all of them are listed together. Price uses a fixed-versus-integration choice
+  with a dropdown of installed integrations (and *Sell price source* under
+  *Advanced*), while house consumption uses one list for creating a house load
+  sensor and choosing an existing source.
 - **Storage is unchanged.** Settings you saved before still load and save the
   same way; moving a field into or out of *Advanced settings* never resets it.
 
@@ -283,10 +287,10 @@ not (without a battery, only the maximum AC output matters).
 
 | Setting | Meaning |
 |---|---|
-| Shared inverter (hybrid) | On if PV and the battery share one inverter's AC-side power limit (true for most home battery systems). Off if they are two independent inverters, each with its own limit. When hybrid is on, EMHASS treats the PV forecast as **DC** power (before inverter conversion losses and AC clipping) |
+| Shared inverter (hybrid) | Shown on single-inverter installs. On if PV and the battery share one inverter's AC-side power limit (true for most home battery systems). Off if they are two independent inverters, each with its own limit. When hybrid is on, EMHASS treats the PV forecast as **DC** power (before inverter conversion losses and AC clipping) |
 | Maximum AC output (discharge/export) | The inverter's AC output ceiling in W, separate from the battery's own discharge limit |
-| Maximum AC input (charge/import) | The inverter's AC input ceiling in W (asked when hybrid is on), separate from the battery's own charge limit |
-| Fuse phase | Which phase of the main fuse the inverter is wired to (`L1`, `L2`, `L3`, or `All` for three-phase split evenly). Used by the phase guard; left blank, the guard hands this battery back to the inverter's own logic. See [Dynamic grid limits](grid_limits.md) |
+| Maximum AC input (charge/import) | The inverter's AC input ceiling in W (used when hybrid is on, ignored otherwise), separate from the battery's own charge limit |
+| Fuse phase | Shown only on multi-inverter installs (replaces *Shared inverter (hybrid)*). Which phase of the main fuse the inverter is wired to (`L1`, `L2`, `L3`, or `All` for three-phase split evenly). Used by the phase guard; left blank, the guard hands this battery back to the inverter's own logic. See [Dynamic grid limits](grid_limits.md) |
 | DC to AC / AC to DC efficiency | Conversion losses, in *Advanced settings* |
 | Live PV power sensor | Optional, in *Advanced settings*. Used for [Blending live PV/load into MPC](#blending-live-pvload-into-mpc) and [Snow on the panels](#snow-on-the-panels) |
 
@@ -356,7 +360,7 @@ optional price forecast.
 | Where do the prices come from? | Prices come from | **A fixed price** (flat or day/night) or **An integration I already use** (Nord Pool, Tibber, ENTSO-E, Amber, Energy Price Forecast EU, Entity attribute, etc.) |
 | | Which integration? | The price integration to read when using an integration |
 | | Sell price source | In *Advanced*. Leave as *Same as import* unless sell prices come from a separate integration |
-| Fixed price options | Day price / Night price / Day starts at / Day ends at / Sell price | Shown when **A fixed price** is chosen. Buy price, Sell price and Price forecast pages are skipped |
+| Fixed price options | Day price / Night price / Day starts at / Day ends at / Sell price | Shown when **A fixed price** is chosen. Buy price and Price forecast pages are skipped; Sell price is also skipped unless a separate sell price source is selected under *Advanced* (in which case the *Sell price* field here is omitted) |
 | Buy price | Does the price include everything? | **Yes, it is the full price** (use as-is) or **No, add VAT and a fee** (`price × VAT factor + fee per kWh`) |
 | | VAT factor / Fee per kWh | Linear adjustment applied when *No, add VAT and a fee* is selected. Enter fees in the same currency per kWh as the integration (for example €/kWh, not ct/kWh) |
 | | My own formula | In *Advanced*. A Jinja template with `spot` and `time` (local `datetime`) that replaces the choice above |

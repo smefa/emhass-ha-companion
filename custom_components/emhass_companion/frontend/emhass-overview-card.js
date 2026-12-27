@@ -811,15 +811,18 @@ class EmhassOverviewCard extends LiveCard {
         const entityKey = this._powerEntity || (ui.showBattery ? "sensor.battery_power" : "sensor.pv_forecast");
         moreInfo(this, this._hubId(entityKey));
       });
+      ui.axis = tag("div", "axis", pad);
       ui.powerKey = tag("div", "key", pad);
     }
+
+    if (!ui.axis && ui.priceRow) ui.axis = tag("div", "axis", pad);
 
     if (shows("show_loads")) {
       ui.loadsSection = tag("div", "section", pad, "");
       ui.gantt = tag("div", "gantt", pad);
     }
 
-    if (ui.priceRow || ui.power || ui.gantt) ui.axis = tag("div", "axis", pad);
+    if (!ui.axis && ui.gantt) ui.axis = tag("div", "axis", pad);
     this._captions(this._hass);
     this._observe();
   }
@@ -1076,7 +1079,18 @@ class EmhassOverviewCard extends LiveCard {
       );
     }
     if (ui.gantt) this._gantt(loads, t0, t1, now, hass, ticks);
-    if (ui.axis) this._axis(t0, t1, hass, ticks, laneW);
+    if (ui.axis) {
+      if (ui.axis.parentNode) {
+        const powerVisible = Boolean(ui.power) && ui.power.style.display !== "none";
+        const target = powerVisible
+          ? ui.powerKey
+          : ui.priceRow
+            ? ui.loadsSection || null
+            : null;
+        if (ui.axis.nextSibling !== target) ui.axis.parentNode.insertBefore(ui.axis, target);
+      }
+      this._axis(t0, t1, hass, ticks, laneW);
+    }
   }
 
   /** Each info box asks its own metric for a caption and a value. */
