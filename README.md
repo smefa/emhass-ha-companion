@@ -62,8 +62,8 @@ Three consequences worth knowing:
 
 ## Requirements
 
-- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source, and logs EMHASS being unreachable (for example during an add-on update) as information rather than an error.
-- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. EMHASS 0.20.0 is supported. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20 refuses unknown server names with a 403).
+- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source. 
+- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20 refuses unknown server names with a 403).
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.
 
@@ -82,7 +82,7 @@ A **deferrable load** is anything whose *timing* the optimiser may choose — a 
 
 See **[docs/deferrable_loads.md](docs/deferrable_loads.md)** and **[docs/thermal_loads.md](docs/thermal_loads.md)** for the entities, on-demand (event-triggered) loads, and calibration advice. There's also **[docs/surplus_loads.md](docs/surplus_loads.md)** for loads that only ever run on spare solar. It now supports deferrable loads without battery usage.
 
-## Several batteries or inverters (beta)
+## Several batteries or inverters
 
 Sites with more than one battery or inverter can plan them together, see each battery's plan on a dedicated card, and optionally control them, all behind separate off-by-default switches. Turn it on under **Configure → Advanced settings**. See **[docs/multiple_inverters.md](docs/multiple_inverters.md)**.
 
