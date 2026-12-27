@@ -91,10 +91,3 @@ With several inverters the phase guard looks at all batteries together. Give
 each inverter its **Fuse phase**, and every battery a power sensor. A battery
 without both is handed back to its inverter's own control. See
 **[Dynamic grid limits](../grid_limits.md#several-inverters)**.
-
-## Growatt SPA
-
-**Growatt SPA 3000–6000TL-BL (Growatt Modbus TCP)** is a ready-made profile
-for AC-coupled Growatt SPA inverters, one profile per inverter. It needs the
-Growatt Modbus TCP integration (not the Growatt cloud one) and is untested:
-tell us how it goes. See **[Inverter control](inverter_control.md)**.
