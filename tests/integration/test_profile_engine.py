@@ -995,7 +995,7 @@ _GRID_CHARGE_PROFILES = {
         "discharge_limit_number": "number.discharge",
         "discharge_limit_switch": "switch.discharge",
     },
-    "inverter/huawei_sun2000": {"battery_device": "dev1"},
+    "inverter/huawei_sun2000": {"battery_device": "dev1", "mode_standby": "timed_hold"},
 }
 
 
@@ -1008,7 +1008,7 @@ def test_grid_charging_is_only_on_for_a_forced_charge(
 ) -> None:
     """On before a forced charge draws from the grid, off after anything else."""
     profile = _builtin(key)
-    # Huawei has no idle or restore; the executor falls back to self_consume.
+    # Huawei uses self_consume for restore.
     rendered = action if profile.defines(action) else "self_consume"
     options = {
         **_options(profile),

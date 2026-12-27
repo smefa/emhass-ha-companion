@@ -268,6 +268,79 @@ def calls(hass: HomeAssistant) -> list[ServiceCall]:
     return recorded
 
 
+@pytest.mark.parametrize("limit", [1800, 6200])
+async def test_huawei_timed_hold_transitions(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer, limit: int
+) -> None:
+    """Run the built-in profile against recording services only."""
+    executor, coordinator = await _build(hass)
+    coordinator.config.inverter.key = "inverter/huawei_sun2000"
+    coordinator.config.inverter.options = {
+        "battery_device": "dev1",
+        "grid_charge_switch": "switch.grid",
+        "mode_standby": "timed_hold",
+    }
+    coordinator.config.battery.charge_power_max_w = limit
+    coordinator.config.battery.discharge_power_max_w = limit
+    coordinator.control_enabled = True
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    for service in ("forcible_charge", "forcible_discharge", "stop_forcible_charge"):
+        hass.services.async_register("huawei_solar", service, record)
+
+    for watts, grid, expected, power in [
+        (-8000, 9000, ["turn_on", "forcible_charge"], limit),
+        (0, 500, ["forcible_discharge", "turn_off"], 0),
+        (0, 500, ["forcible_discharge", "turn_off"], 0),
+        (8000, -7000, ["forcible_discharge", "turn_off"], limit),
+        (0, 0, ["stop_forcible_charge", "turn_off"], None),
+        (0, 500, ["forcible_discharge", "turn_off"], 0),
+        (-8000, 9000, ["turn_on", "forcible_charge"], limit),
+        (0, 500, ["forcible_discharge", "turn_off"], 0),
+    ]:
+        calls.clear()
+        coordinator.data = EmhassData(plan=_plan(watts, p_grid=grid), last_success=dt_util.utcnow())
+        decision = await executor.async_apply()
+        assert decision.applied and not decision.error
+        assert [c.service for c in calls] == expected
+        if power is not None:
+            forced = next(c for c in calls if c.domain == "huawei_solar")
+            assert forced.data["power"] == power and forced.data["duration"] == 30
+        calls.clear()
+        freezer.tick(timedelta(minutes=14))
+        await executor.async_apply()
+        assert calls == []
+        freezer.tick(timedelta(minutes=1))
+
+    await executor.async_restore("release")
+    assert [c.service for c in calls] == ["stop_forcible_charge", "turn_off"]
+    assert calls[-1].data["entity_id"] == "switch.grid"
+
+
+async def test_huawei_fallbacks_and_targets(hass: HomeAssistant, calls: list[ServiceCall]) -> None:
+    executor, coordinator = await _build(hass)
+    coordinator.control_enabled = False
+    coordinator.config.inverter.key = "inverter/huawei_sun2000"
+    options = coordinator.config.inverter.options = {"battery_device": "dev1"}
+    coordinator.data = EmhassData(plan=_plan(0, p_grid=500), last_success=dt_util.utcnow())
+    decision = await executor.async_apply()
+    assert [s["service"] for s in decision.steps] == ["huawei_solar.stop_forcible_charge"]
+    options.update(grid_charge_switch="switch.grid", mode_standby="release")
+    decision = await executor.async_apply()
+    assert [s["service"] for s in decision.steps] == [
+        "huawei_solar.stop_forcible_charge",
+        "switch.turn_off",
+    ]
+    options.update(battery_device="", mode_standby="timed_hold")
+    for watts in (-1200, 0):
+        coordinator.data = EmhassData(plan=_plan(watts, p_grid=500), last_success=dt_util.utcnow())
+        decision = await executor.async_apply()
+        assert decision.error and not decision.steps
+    assert calls == []
+
+
 # --- the dry-run gate --------------------------------------------------------
 
 
@@ -1828,6 +1901,51 @@ def _settle(coordinator: EmhassCoordinator, freezer) -> None:
     freezer.tick(timedelta(seconds=11))
     assert coordinator.phase_guard is not None
     coordinator.phase_guard.async_update()
+
+
+@pytest.mark.parametrize(
+    ("phase_w", "service", "power"),
+    [(2600, "forcible_charge", 2550), (3500, "forcible_discharge", 0)],
+)
+async def test_huawei_phase_cut(
+    hass: HomeAssistant, phase_w: int, service: str, power: int
+) -> None:
+    executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    coordinator.config.inverter.key = "inverter/huawei_sun2000"
+    coordinator.config.inverter.options = {"battery_device": "dev1", "mode_standby": "timed_hold"}
+    coordinator.control_enabled = False
+    _phases(hass, coordinator, phase_w)
+    coordinator.data = EmhassData(plan=_plan(-5000), last_success=dt_util.utcnow())
+    decision = await executor.async_apply()
+    assert decision.phase_cut_w == pytest.approx(5000 - power)
+    assert [s["service"] for s in decision.steps] == [f"huawei_solar.{service}"]
+    # The guard floors fractional watts before Huawei rounds down to 10 W.
+    written = decision.steps[0]["data"]["power"]
+    assert max(0, power - 10) <= written <= power and written % 10 == 0
+
+
+async def test_huawei_phase_relief_with_export_blocked(hass: HomeAssistant, freezer) -> None:
+    """A confirmed overload must still reach the inverter as a discharge request."""
+    executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    coordinator.control_enabled = False
+    coordinator.config.inverter.key = "inverter/huawei_sun2000"
+    coordinator.config.inverter.options = {
+        "battery_device": "dev1",
+        "grid_charge_switch": "switch.grid",
+        "mode_standby": "timed_hold",
+    }
+    coordinator.config.battery.no_discharge_to_grid = True
+    _phases(hass, coordinator, 4500)
+    coordinator.data = EmhassData(plan=_plan(-5000), last_success=dt_util.utcnow())
+    _settle(coordinator, freezer)
+    decision = await executor.async_apply()
+    assert decision.action == MODE_FORCE_DISCHARGE
+    assert decision.power_w == pytest.approx(3150)
+    assert [step["service"] for step in decision.steps] == [
+        "huawei_solar.forcible_discharge",
+        "switch.turn_off",
+    ]
+    assert 3140 <= decision.steps[0]["data"]["power"] <= 3150
 
 
 async def test_a_heater_on_one_phase_caps_the_planned_charge(

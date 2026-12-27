@@ -1,6 +1,7 @@
 name: Huawei SUN2000 M1 / MB0 + LUNA2000 (huawei_solar)
 kind: inverter
 version: 2
+revision: 2
 
 brand: Huawei
 
@@ -54,18 +55,15 @@ notes: >-
   watch the first few slots and confirm the battery does not quietly stop
   partway through a plan.
 
-  **Grid charging is a separate permission.** If you leave the optional
-  "Charge from grid" switch below blank, this profile never touches it and a
-  forced charge will only ever use PV surplus — EMHASS will plan a cheap-hours
-  grid charge that silently does not happen. Fill it in to have forced charges
-  turn it on; every other mode and handing control back turn it off again, so
-  the battery never charges from the grid outside a planned charge. The
-  inverter's own "Grid charge cutoff SOC" still bounds it.
+  **Grid charging is a separate permission.** Only map the switch if grid
+  charging is permitted and Companion owns it with an off baseline. Permission
+  can outlast the timer if communication fails. For PV-only operation leave
+  it unmapped and disable grid charging on the inverter.
 
-  **There is no true idle.** The hardware has no hold-the-battery state, so
-  this profile deliberately defines no `idle` action and the executor falls
-  back to handing control back (`stop_forcible_charge`), recording the
-  substitution in the battery action's reason rather than pretending.
+  **Timed hold** uses a 0 W forced discharge without changing the persistent
+  discharge limit. Hold and automatic expiry were reported on one M1 with
+  LUNA2000. Verify surplus PV behaviour and expiry on your firmware first.
+  With hold disabled, idle hands control back to the configured working mode.
 
   **Check the sensor entity ids.** The integration names entities after the
   device, and its battery device is called "Batteries" (plural) — so the SOC
@@ -108,9 +106,22 @@ options:
       device:
         integration: huawei_solar
 
+  mode_standby:
+    advanced: true
+    name: Standby mode
+    description: Choose timed discharge only after verifying hold, PV production and automatic expiry on your installation.
+    default: release
+    selector:
+      select:
+        options:
+          - value: release
+            label: Return to configured working mode
+          - value: timed_hold
+            label: Timed 0 W discharge
+
   grid_charge_switch:
     name: Charge from grid switch
-    description: Optional. When set, a forced charge turns it on first so cheap-hours grid charging actually happens, and every other mode, including restore, turns it off. Left blank, this profile never touches it and forced charges use PV surplus only.
+    description: Optional. Allow grid charging on every forced charge and switch it off in other modes and on release. Leave blank to preserve the inverter setting.
     required: false
     suggest:
       - switch.storage_charge_from_grid_function
@@ -136,13 +147,11 @@ limits:
 
 actions:
   force_charge:
-    # Assert the grid-charge permission first, so the charge that follows can
-    # actually draw from the grid. force_discharge and self_consume (which
-    # also stands in for idle and restore) turn it off again. Every step on
-    # this switch is skipped when the option is left unset.
+    # Validate the battery target before enabling grid charging.
     - service: switch.turn_on
-      target: { entity_id: "{{ options.grid_charge_switch }}" }
+      target: { entity_id: "{{ options.get('grid_charge_switch', '') }}" }
     - service: huawei_solar.forcible_charge
+      required_target: true
       target: { device_id: "{{ options.battery_device }}" }
       data:
         power: "{{ power }}"
@@ -157,9 +166,18 @@ actions:
     - service: switch.turn_off
       target: { entity_id: "{{ options.grid_charge_switch }}" }
 
-  # No `idle`: the hardware has no hold state. The executor falls back to
-  # self_consume and says so, rather than this profile inventing one out of a
-  # zero-watt forced charge whose behaviour nobody has confirmed.
+  idle:
+    - service: huawei_solar.forcible_discharge
+      target:
+        device_id: "{{ options.battery_device if options.get('mode_standby') == 'timed_hold' else '' }}"
+      data:
+        power: 0
+        duration: "{{ duration_min }}"
+    - service: switch.turn_off
+      target:
+        entity_id: >-
+          {{ options.get('grid_charge_switch', '')
+             if options.get('mode_standby') == 'timed_hold' and options.get('battery_device', '') | trim else '' }}
 
   self_consume:
     # Cancels the override and hands the battery back to whatever Working Mode
@@ -167,9 +185,10 @@ actions:
     # itself -- someone running Time Of Use should not have it silently
     # rewritten to Maximise Self Consumption.
     - service: huawei_solar.stop_forcible_charge
+      required_target: true
       target: { device_id: "{{ options.battery_device }}" }
     - service: switch.turn_off
-      target: { entity_id: "{{ options.grid_charge_switch }}" }
+      target: { entity_id: "{{ options.get('grid_charge_switch', '') }}" }
 
   curtail:
     - service: huawei_solar.set_maximum_feed_grid_power
