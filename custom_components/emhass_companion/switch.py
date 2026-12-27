@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_COMMAND_RUNTIME_SECONDS,
+    ATTR_COMMANDED,
     ATTR_COMPLETION_AT,
     ATTR_COMPLETION_REASON,
     ATTR_DEADLINE_AT,
@@ -181,6 +182,7 @@ def _requested_attrs(load: DeferrableRuntime) -> dict[str, Any]:
         # is the clock the run is actually judged against, so a restart that
         # lands mid-span must not roll it back to the last closed one.
         ATTR_COMMAND_RUNTIME_SECONDS: load.elapsed_commanded(now).total_seconds(),
+        ATTR_COMMANDED: load.is_commanded,
         ATTR_SEEN_RUNNING: load.seen_running,
         ATTR_IDLE_SINCE: load.idle_since.isoformat() if load.idle_since else None,
         ATTR_COMPLETION_REASON: load.last_completion_reason,
@@ -217,6 +219,11 @@ def _restore_requested(load: DeferrableRuntime, attributes: dict[str, Any]) -> N
     if isinstance(commanded, (int, float)) and commanded > 0:
         load.command_runtime = timedelta(seconds=commanded)
     load.seen_running = bool(attributes.get(ATTR_SEEN_RUNNING))
+    load.restored_mid_program = (
+        bool(attributes.get(ATTR_COMMANDED))
+        and load.seen_running
+        and load.command_runtime > timedelta()
+    )
     if (raw := attributes.get(ATTR_IDLE_SINCE)) and (parsed := dt_util.parse_datetime(raw)):
         # Restored rather than restarted: an appliance that finished a minute
         # before the restart has already served most of its idle window, and

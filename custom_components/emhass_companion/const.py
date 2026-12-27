@@ -768,6 +768,7 @@ ATTR_REQUEST_RUNTIME_SECONDS: Final = "request_runtime_seconds"
 # would wait a fresh idle window to be noticed, and one that never started would
 # look like it had merely not started *yet*.
 ATTR_COMMAND_RUNTIME_SECONDS: Final = "command_runtime_seconds"
+ATTR_COMMANDED: Final = "commanded"
 ATTR_SEEN_RUNNING: Final = "seen_running"
 ATTR_IDLE_SINCE: Final = "idle_since"
 # Why the last run ended, and when. Deliberately outlives the request itself --
