@@ -468,7 +468,8 @@
               "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
               "deadband_w": "Zone morte (W)",
               "round_to": "Pas du taux (%)",
-              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+              "standby_mode": "Mode veille"
             }
           }
         }
@@ -1069,7 +1070,8 @@
               "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
               "deadband_w": "Zone morte (W)",
               "round_to": "Pas du taux (%)",
-              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+              "standby_mode": "Mode veille"
             }
           }
         }
@@ -2781,7 +2783,8 @@
                 "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
                 "deadband_w": "Zone morte (W)",
                 "round_to": "Pas du taux (%)",
-                "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+                "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+                "standby_mode": "Mode veille"
               }
             }
           }

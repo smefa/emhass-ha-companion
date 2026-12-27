@@ -106,7 +106,7 @@ options:
       device:
         integration: huawei_solar
 
-  mode_standby:
+  standby_mode:
     advanced: true
     name: Standby mode
     description: Choose timed discharge only after verifying hold, PV production and automatic expiry on your installation.
@@ -159,17 +159,18 @@ actions:
 
   force_discharge:
     - service: huawei_solar.forcible_discharge
+      required_target: true
       target: { device_id: "{{ options.battery_device }}" }
       data:
         power: "{{ power }}"
         duration: "{{ duration_min }}"
     - service: switch.turn_off
-      target: { entity_id: "{{ options.grid_charge_switch }}" }
+      target: { entity_id: "{{ options.get('grid_charge_switch', '') }}" }
 
   idle:
     - service: huawei_solar.forcible_discharge
       target:
-        device_id: "{{ options.battery_device if options.get('mode_standby') == 'timed_hold' else '' }}"
+        device_id: "{{ options.battery_device if options.get('standby_mode') == 'timed_hold' else '' }}"
       data:
         power: 0
         duration: "{{ duration_min }}"
@@ -177,7 +178,7 @@ actions:
       target:
         entity_id: >-
           {{ options.get('grid_charge_switch', '')
-             if options.get('mode_standby') == 'timed_hold' and options.get('battery_device', '') | trim else '' }}
+             if options.get('standby_mode') == 'timed_hold' and options.get('battery_device', '') | trim else '' }}
 
   self_consume:
     # Cancels the override and hands the battery back to whatever Working Mode

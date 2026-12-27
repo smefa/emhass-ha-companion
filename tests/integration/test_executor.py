@@ -278,7 +278,7 @@ async def test_huawei_timed_hold_transitions(
     coordinator.config.inverter.options = {
         "battery_device": "dev1",
         "grid_charge_switch": "switch.grid",
-        "mode_standby": "timed_hold",
+        "standby_mode": "timed_hold",
     }
     coordinator.config.battery.charge_power_max_w = limit
     coordinator.config.battery.discharge_power_max_w = limit
@@ -327,14 +327,14 @@ async def test_huawei_fallbacks_and_targets(hass: HomeAssistant, calls: list[Ser
     coordinator.data = EmhassData(plan=_plan(0, p_grid=500), last_success=dt_util.utcnow())
     decision = await executor.async_apply()
     assert [s["service"] for s in decision.steps] == ["huawei_solar.stop_forcible_charge"]
-    options.update(grid_charge_switch="switch.grid", mode_standby="release")
+    options.update(grid_charge_switch="switch.grid", standby_mode="release")
     decision = await executor.async_apply()
     assert [s["service"] for s in decision.steps] == [
         "huawei_solar.stop_forcible_charge",
         "switch.turn_off",
     ]
-    options.update(battery_device="", mode_standby="timed_hold")
-    for watts in (-1200, 0):
+    options.update(battery_device="", standby_mode="timed_hold")
+    for watts in (-1200, 0, 1200):
         coordinator.data = EmhassData(plan=_plan(watts, p_grid=500), last_success=dt_util.utcnow())
         decision = await executor.async_apply()
         assert decision.error and not decision.steps
@@ -1912,7 +1912,7 @@ async def test_huawei_phase_cut(
 ) -> None:
     executor, coordinator = await _build(hass, grid=PHASE_GRID)
     coordinator.config.inverter.key = "inverter/huawei_sun2000"
-    coordinator.config.inverter.options = {"battery_device": "dev1", "mode_standby": "timed_hold"}
+    coordinator.config.inverter.options = {"battery_device": "dev1", "standby_mode": "timed_hold"}
     coordinator.control_enabled = False
     _phases(hass, coordinator, phase_w)
     coordinator.data = EmhassData(plan=_plan(-5000), last_success=dt_util.utcnow())
@@ -1932,7 +1932,7 @@ async def test_huawei_phase_relief_with_export_blocked(hass: HomeAssistant, free
     coordinator.config.inverter.options = {
         "battery_device": "dev1",
         "grid_charge_switch": "switch.grid",
-        "mode_standby": "timed_hold",
+        "standby_mode": "timed_hold",
     }
     coordinator.config.battery.no_discharge_to_grid = True
     _phases(hass, coordinator, 4500)

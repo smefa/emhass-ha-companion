@@ -995,7 +995,7 @@ _GRID_CHARGE_PROFILES = {
         "discharge_limit_number": "number.discharge",
         "discharge_limit_switch": "switch.discharge",
     },
-    "inverter/huawei_sun2000": {"battery_device": "dev1", "mode_standby": "timed_hold"},
+    "inverter/huawei_sun2000": {"battery_device": "dev1", "standby_mode": "timed_hold"},
 }
 
 
