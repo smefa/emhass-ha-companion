@@ -20,7 +20,7 @@ in much more depth.
    load runs only on spare solar.
 6. **[Inverter control](inverter_control.md)** — letting the integration
    command your battery.
-7. **[Several batteries or inverters (beta)](multiple_inverters.md)** — for
+7. **[Several batteries or inverters](multiple_inverters.md)** — for
    sites with more than one inverter.
 8. **[Hub controls](hub_controls.md)** — the switches, selects and sensors on
    the integration's own device.

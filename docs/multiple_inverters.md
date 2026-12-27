@@ -1,4 +1,4 @@
-# Several batteries and inverters (beta)
+# Several batteries and inverters
 
 Companion can plan and, optionally, control a site with more than one battery
 or inverter. The screen-by-screen steps are in the

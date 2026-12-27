@@ -502,7 +502,7 @@ screens above; the rest:
 - **EMHASS entity names** — renames the plan sensors to the ids EMHASS
   publishes under, for dashboards written against a bare EMHASS install.
 - **Advanced settings** — the solver time limit and accepted gap, and
-  **Several batteries or inverters (beta)**, which adds an **Add inverter**
+  **Several batteries or inverters**, which adds an **Add inverter**
   entry to the Add menu. See
   **[Several batteries or inverters](multiple_inverters.md)**.
 

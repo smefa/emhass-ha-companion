@@ -1,18 +1,18 @@
-# Several batteries or inverters (beta)
+# Several batteries or inverters
 
 For a site with more than one inverter, for example two AC-coupled battery
-inverters, or a solar-only inverter next to a battery one. This is a beta:
-read-only use is safe, and anything that writes to hardware is off until you
-switch it on yourself.
+inverters, or a solar-only inverter next to a battery one. Read-only use is
+safe, and anything that writes to hardware is off until you switch it on
+yourself.
 
 Needs EMHASS 0.19.0 or newer (the add-on is told to plan several batteries).
 
 ## Turn it on
 
 **Settings → Devices & Services → EMHASS Companion → Configure → Advanced
-settings → Several batteries or inverters (beta)**.
+settings → Several batteries or inverters**.
 
-This adds an **Add inverter (beta)** entry to the integration's **Add**
+This adds an **Add inverter** entry to the integration's **Add**
 menu, and gives your existing inverter a row of its own on the integration
 page (named after its inverter profile without the connection part, or "Inverter 1"). Turning it off
 again keeps the inverters you already added.
@@ -32,7 +32,7 @@ right away.
 
 ## Add another inverter
 
-**Add → Add inverter (beta)**:
+**Add → Add inverter**:
 
 1. **Name**, and tick what is behind this inverter: a battery, solar, or both.
    A solar-only inverter can also take over the solar array you already

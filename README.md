@@ -82,7 +82,7 @@ A **deferrable load** is anything whose *timing* the optimiser may choose — a 
 
 See **[docs/deferrable_loads.md](docs/deferrable_loads.md)** and **[docs/thermal_loads.md](docs/thermal_loads.md)** for the entities, on-demand (event-triggered) loads, and calibration advice. There's also **[docs/surplus_loads.md](docs/surplus_loads.md)** for loads that only ever run on spare solar. It now supports deferrable loads without battery usage.
 
-## Several batteries or inverters (beta)
+## Several batteries or inverters
 
 Sites with more than one battery or inverter can plan them together, see each battery's plan on a dedicated card, and optionally control them, all behind separate off-by-default switches. Turn it on under **Configure → Advanced settings**. See **[docs/multiple_inverters.md](docs/multiple_inverters.md)**.
 
