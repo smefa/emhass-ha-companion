@@ -1,8 +1,11 @@
 # Dashboard cards
 
-Two cards ship with the integration and register themselves — no separate
-Marketplace install, and no way for the cards and the integration to drift to
-different versions.
+The dashboard cards ship with the integration and register themselves as
+separate per-family Lovelace resources (no separate Marketplace install, and no
+way for the cards and the integration to drift to different versions). Additional
+shipped cards for household overview, inverter status, optimiser health,
+network tariffs and compact deferrable loads are documented in
+[Additional dashboard cards](lab_cards.md).
 
 **`custom:emhass-plan-card`** — the whole plan in one view: solar as a filled
 area, consumption and grid as lines, battery charge level and both prices
@@ -151,5 +154,5 @@ type: custom:emhass-reserve-card
 | `entity` | auto-detected (`sensor.*_battery_reserve`) | override the battery reserve sensor entity |
 
 > If you manage Lovelace resources in YAML rather than through the UI, the
-> integration cannot register the module for you. It logs the exact snippet to
-> add at startup; look for it in the log after a restart.
+> integration cannot register the modules for you. It logs the exact snippets to
+> add at startup; look for them in the log after a restart.

@@ -326,18 +326,31 @@ that are wrong. Later, under **Configure → Battery**, only empty fields are
 filled this way.
 
 Under **Advanced settings** you'll find the charge taper, the battery's own
-efficiencies, the cycle, comfort and stress costs, the target charge level,
-End SOC, blocking charging from the grid, the self-consumption threshold and
-the dynamic limits. The inverter's own settings are on the next screen.
+efficiencies and self-discharge, the cycle, comfort and stress costs, the
+target charge level, End SOC, blocking charging from the grid, drain-first
+priority, the self-consumption threshold and the ramp limits. The inverter's
+own settings are on the next screen.
 
 - **Usable capacity** — in Wh.
 - **Maximum charge power** / **Maximum discharge power** — the battery's own
   limits, in W.
+- **Block battery export to grid**: when on, the battery only covers the house
+  and never sells to the grid. Solar surplus can still be exported and grid
+  charging still works. Supported inverter profiles (such as Fronius) cap the
+  discharge to match.
 - **Charge slower as the battery fills** — optional. A BMS often lowers the
   allowed charge current as the battery fills, so a plan that assumes full
   power the whole way starts too late. Each row is "from this charge level,
   charge at most this percent of Maximum charge power" — for example 50% →
   84%, 70% → 42%, 90% → 23%. Leave empty to keep the flat maximum.
+- **Battery charge efficiency** / **Battery discharge efficiency**: the
+  battery's own DC-side conversion efficiencies, in *Advanced settings*
+  (separate from the inverter efficiencies on the next screen).
+- **Battery self-discharge power**: optional, in *Advanced settings*. Constant
+  DC power lost to battery and BMS standby drain while idle, in watts. EMHASS
+  subtracts it from the state-of-charge balance and recharges as needed to stay
+  above the minimum charge level. 0 turns it off (default). Needs EMHASS 0.21.0
+  or newer.
 - **Discharge cycle cost** / **Charge cycle cost** — what a kWh through the
   battery costs you in wear, in the same currency as your prices. The
   optimiser charges it against the profit it's chasing, so the battery only
@@ -387,6 +400,17 @@ the dynamic limits. The inverter's own settings are on the next screen.
   it doesn't flip modes every recalculation. Default 100 W; keep it below
   your night base load, or a small planned import is covered from the
   battery. 0 hands over only when the plan wants no grid exchange at all.
+- **Drain battery before grid import**: optional, in *Advanced settings*. Soft
+  preference to use up the battery (above its minimum charge level) before
+  importing from the grid. Mainly useful on a flat tariff; the optimiser can
+  still import when needed so it never makes a plan infeasible.
+- **Limit (dis)charge ramp rate** / **Max discharge ramp** / **Max charge
+  ramp**: optional, in *Advanced settings*. Caps how much discharge or charge
+  power may increase in a single timestep, as a percentage of the battery's
+  maximum power. Off by default.
+- **Block charging from grid**: optional, in *Advanced settings*. Restricts the
+  battery to charging from excess solar only; it will never buy grid power to
+  charge. House power and export are unaffected.
 - **Battery SOC sensor** — read at the start of every plan.
 - **Battery power sensor** — optional, and nothing in the optimisation
   reads it: EMHASS *plans* battery power rather than measuring it. The
@@ -409,6 +433,10 @@ without a battery.
 - **Maximum AC output (discharge/export)** / **Maximum AC input
   (charge/import)** — the shared inverter's own ceiling. Required while
   hybrid is on.
+- **Fuse phase**: which phase of the main fuse this inverter is wired to (`all`
+  for a three-phase inverter split evenly). Used by the phase guard; if left
+  blank when phase protection is enabled, this battery is handed back to the
+  inverter's own logic. See **[Dynamic grid limits](../grid_limits.md)**.
 - **DC to AC efficiency** / **AC to DC efficiency** — conversion losses,
   under *Advanced settings*.
 - **Live PV power sensor** — optional, under *Advanced settings*. Its
@@ -498,9 +526,11 @@ screens above; the rest:
   where you go to add a profile you skipped, or to swap one.
 - **Network tariff** — time-of-day network fees and demand charges, see
   **[Network tariffs](network_tariffs.md)**.
-- **Cost and savings** — how today's cost and savings are measured.
-- **EMHASS entity names** — renames the plan sensors to the ids EMHASS
-  publishes under, for dashboards written against a bare EMHASS install.
+- **Cost and savings**: how today's cost and savings are measured. See
+  **[Cost and savings](../savings.md)**.
+- **EMHASS entity names**: renames the plan sensors to the ids EMHASS
+  publishes under, for dashboards written against a bare EMHASS install. See
+  **[EMHASS entity names](../entities.md#emhass-entity-names)**.
 - **Advanced settings** — the solver time limit and accepted gap, and
   **Several batteries or inverters**, which adds an **Add inverter**
   entry to the Add menu. See

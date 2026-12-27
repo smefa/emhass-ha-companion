@@ -1,15 +1,15 @@
-# Lab cards (experimental)
+# Additional dashboard cards
 
-Five card designs that are being tried on real dashboards before any of them
-replaces what [Dashboard cards](dashboard_cards.md) documents. They ship in
-their own bundle, `frontend/emhass-cards-lab.js`, registered as a second
-Lovelace resource alongside the stable one — so an experiment cannot break a
-card an existing dashboard depends on, and the whole set can be withdrawn by
-deleting one file and one entry in `frontend.py`'s `BUNDLES`.
+Six more cards ship alongside the core cards in
+[Dashboard cards](dashboard_cards.md): two compact deferrable-load layouts,
+three status and overview cards, and a network tariff card. Each card family
+ships in its own Lovelace resource under `frontend.py`'s `BUNDLES` (sharing
+`emhass-core.js`) and registers automatically.
 
-They appear in the card picker as "EMHASS … (lab)". None of them is stable:
-names, options and behaviour will change, and the ones that do not earn their
-place will be deleted outright.
+They appear in the Home Assistant card picker under **EMHASS Companion**
+(for example **EMHASS Companion overview**, **EMHASS Companion status**,
+**EMHASS Companion health**, **EMHASS Companion tariff**,
+**EMHASS Companion load (swipe)**, and **EMHASS Companion load (strip)**).
 
 ## Two takes on one deferrable load
 
@@ -36,9 +36,9 @@ wrong. Dots below double as buttons on a desktop.
   as `13:30 – 15:30 · 3.0 kW`.
 
 **Enabled** is not on this card or the strip below, for the same reason it is
-not on the [shipping card](dashboard_cards.md): it takes the load out of the
-optimisation entirely, which is a setup decision rather than a daily one. The
-header still reads "Disabled" while it is off.
+not on the [deferrable load card](dashboard_cards.md): it takes the load out of
+the optimisation entirely, which is a setup decision rather than a daily one.
+The header still reads "Disabled" while it is off.
 
 ```yaml
 type: custom:emhass-deferrable-swipe-card
@@ -504,13 +504,12 @@ card, ribboned and desaturated so it never reads as broken.
 
 ## Notes for anyone editing these
 
-- Same constraints as the shipping bundle, on purpose, so a design that wins
-  moves across unchanged: plain custom elements, inline SVG, no Lit, no build
-  step, ES2017 only — no optional chaining, no nullish coalescing. Both are
-  checked by `tests/test_packaging.py`.
-- Unlike the shipping cards, these build their DOM once and update it in
-  place. A rebuild on every `hass` object would throw away the element under a
-  finger mid-drag, several times a second.
+- Same constraints across all card bundles: plain custom elements, inline SVG,
+  no Lit, no build step, ES2017 only (no optional chaining, no nullish
+  coalescing). Both are checked by `tests/test_packaging.py`.
+- These cards build their DOM once and update it in place. A rebuild on every
+  `hass` object would throw away the element under a finger mid-drag, several
+  times a second.
 - Hub entities are looked up by `domain.translation_key`, not by
   `translation_key` alone: `solar_surplus` is published twice, once as a
   sensor and once as a binary sensor.

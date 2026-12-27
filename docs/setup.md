@@ -176,6 +176,7 @@ The inverter's own limits and losses. This step is always there, battery or not.
 |---|---|
 | Shared inverter (hybrid) | On if PV and the battery share one inverter's AC-side power limit — true for most home battery systems. Off if they are two independent inverters, each with its own limit. Note: when hybrid is on, EMHASS treats the PV forecast as **DC** power (before inverter conversion losses and AC clipping) |
 | Maximum AC output / input | Only asked if hybrid — the shared inverter's own throughput ceiling, separate from the battery's own charge/discharge limits |
+| Fuse phase | Which phase of the main fuse the inverter is wired to (`all` = three-phase, split evenly). Used by the phase guard; left blank, the guard hands this battery back to the inverter's own logic. See [Dynamic grid limits](grid_limits.md) |
 | DC to AC / AC to DC efficiency | Conversion losses, in the collapsed *Advanced settings* section |
 | Live PV power sensor | Optional, in *Advanced settings*. See "Blending live PV/load into MPC" below |
 
@@ -189,8 +190,9 @@ the optimiser plans around PV, load and price alone.
 The main view has capacity, charge and discharge power, the charge levels, the
 SOC and power sensors, and *Block battery export to grid*. Everything else on this page
 is under *Advanced settings*: the charge taper, the two battery efficiencies,
-cycle and comfort costs, stress cost, target charge level, End SOC, *Block
-charging from grid*, the self-consumption threshold and the dynamic limits.
+self-discharge power, cycle and comfort costs, stress cost, target charge
+level, End SOC, *Block charging from grid*, *Drain battery before grid import*,
+the self-consumption threshold and the ramp limits.
 The inverter's own limits and the live PV sensor are on the
 [Inverter](#inverter) step.
 
@@ -207,7 +209,10 @@ only fills fields that are empty.
 | That sensor is positive when charging | Which way round it counts. EMHASS's own convention is the opposite — positive is discharge — and getting it wrong labels a charging battery as discharging |
 | Usable capacity | In Wh |
 | Maximum charge / discharge power | The battery's own limits |
+| Block battery export to grid | On: the battery only covers the house and never sells to the grid. Solar surplus can still be exported and grid charging still works. Supported inverter profiles cap the discharge to match |
 | Charge slower as the battery fills | Optional SOC taper: from this charge level, charge at most this % of max. Empty keeps the flat maximum. |
+| Battery charge / discharge efficiency | The battery's own DC-side efficiencies, in *Advanced settings* |
+| Battery self-discharge power | Optional, in *Advanced settings*. Constant DC standby drain while idle, in watts (0 = off). Needs EMHASS 0.21.0 or newer |
 | Minimum / maximum charge level | The optimiser will not plan the battery outside this range |
 | Target charge level | Where the optimiser aims to leave the battery at the end of the horizon. What it means depends on End SOC below |
 | End SOC | How that end-of-horizon level is chosen. See below |
@@ -218,6 +223,9 @@ only fills fields that are empty.
 | Stress cost detail | How finely the stress cost curve is approximated — 10 is a good balance |
 | High-power stress cost | Discourages fast charge/discharge, growing with the square of the power. See below |
 | Self-consumption handoff threshold | See below |
+| Drain battery before grid import | Optional, in *Advanced settings*. Soft preference to drain the battery before importing from the grid; mainly useful on a flat tariff |
+| Limit (dis)charge ramp rate / Max discharge & charge ramp | Optional, in *Advanced settings*. Caps how much discharge or charge power may increase per timestep, as a % of max power |
+| Block charging from grid | Optional, in *Advanced settings*. Restricts the battery to charging from excess solar only |
 
 **Discharge cycle cost / charge cycle cost.** A battery that is worked hard
 wears out sooner, and a plan that only reads prices will happily cycle for a

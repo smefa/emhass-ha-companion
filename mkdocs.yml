@@ -69,7 +69,7 @@ nav:
           - Battery lockout: battery_lockout.md
           - Request-run service (planned): request_run_service.md
       - Dashboard cards: dashboard_cards.md
-      - Lab cards (experimental): lab_cards.md
+      - Additional dashboard cards: lab_cards.md
       - Entities: entities.md
       - Cost and savings: savings.md
       - End SOC: end_soc.md
