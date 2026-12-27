@@ -287,9 +287,11 @@ function clipSeries(points, from, to) {
  * The compressed form is what that call returns with `minimal_response`: `s`
  * for the state and `lu` for the time it was set, in seconds. Non-numeric
  * states -- `unavailable` while an inverter reboots -- are dropped rather than
- * read as zero, which would draw a dead inverter as a battery at rest.
+ * read as zero, which would draw a dead inverter as a battery at rest. With
+ * `keepGaps` they stay in as NaN points, so the time before the next reading
+ * is not credited to the last good one.
  */
-function recordedSeries(result, entityId, invert, binary) {
+function recordedSeries(result, entityId, invert, binary, keepGaps) {
   const rows = result && entityId ? result[entityId] : null;
   if (!Array.isArray(rows)) return [];
   const points = [];
@@ -307,7 +309,12 @@ function recordedSeries(result, entityId, invert, binary) {
       value = raw === "on" ? 1 : 0;
     } else {
       value = Number(raw);
-      if (!Number.isFinite(value)) continue;
+      if (!Number.isFinite(value)) {
+        // A caller that weighs values by how long they held asks for the gap:
+        // an `unavailable` state ends the value before it, it is not a reading.
+        if (keepGaps) points.push({ t: Number(seconds) * 1000, v: NaN });
+        continue;
+      }
       if (invert) value = -value;
     }
     points.push({ t: Number(seconds) * 1000, v: value });
@@ -479,6 +486,244 @@ function mergeHistory(history, plan) {
   if (!plan.length) return history.slice();
   const cut = plan[0].t;
   return history.filter((point) => point.t < cut).concat(plan);
+}
+
+/* ------------------------------------------------------- price colouring */
+
+/**
+ * How far back the "what is a normal price" reference looks. The recorder
+ * answers with whatever it actually keeps (ten days by default), so this is
+ * a ceiling, not a promise.
+ */
+const PRICE_REFERENCE_DAYS = 30;
+/** A reference built from less than this is a day's mood, not a norm. */
+const PRICE_REFERENCE_MIN_MS = 2 * 86400000;
+/**
+ * A month of prices moves slowly, so a reference is kept for half a day. One
+ * that could not be built (not recorded yet, too little history) is tried again
+ * sooner, so a new install picks it up as the history grows.
+ */
+const PRICE_REFERENCE_REFRESH_MS = 12 * 3600000;
+const PRICE_REFERENCE_RETRY_MS = 30 * 60000;
+/** The share of a price's low and high tails that no longer move the scale. */
+const PRICE_REFERENCE_LOW = 0.05;
+const PRICE_REFERENCE_HIGH = 0.9;
+/** Light blue, green, yellow, orange, red; green and red follow the theme. */
+const PRICE_RAMP = ["#4fc3f7", "var(--emh-ok)", "#fdd835", "#fb8c00", "var(--emh-bad)"];
+/**
+ * Where each colour sits along the home's usual price range. Not evenly
+ * spaced: blue is only the very cheapest prices, so green comes early and
+ * covers the usual cheap-to-average range, and the warm colours share the rest.
+ */
+const PRICE_STOPS = [0, 0.12, 0.4, 0.7, 1];
+/** A window of prices always spans this much of the ramp: three colours. */
+const PRICE_MIN_SPAN = 0.5;
+
+/**
+ * The prices this home normally sees, as the low and high end of a scale.
+ *
+ * Time-weighted percentiles of a recorded, stepped price series: each price
+ * counts for as long as it was in force, so a sensor that logs every few
+ * minutes does not outvote one that logs on change. The tails are left out,
+ * since one negative-price hour or one spike would otherwise stretch the scale
+ * and squash every ordinary day into a single colour. The low end is never
+ * below zero: a free or negative price is always the coolest colour.
+ *
+ * Null when the series is shorter than two days or has no spread, which makes
+ * the caller fall back on the window's own range.
+ */
+function priceReference(points, now) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  if (!(now - points[0].t >= PRICE_REFERENCE_MIN_MS)) return null;
+  const spans = [];
+  let total = 0;
+  for (let i = 0; i < points.length; i++) {
+    const end = i + 1 < points.length ? points[i + 1].t : now;
+    const ms = end - points[i].t;
+    if (!(ms > 0) || !Number.isFinite(points[i].v)) continue;
+    spans.push({ v: points[i].v, ms });
+    total += ms;
+  }
+  if (!spans.length || total < PRICE_REFERENCE_MIN_MS) return null;
+  spans.sort((a, b) => a.v - b.v);
+  const at = (fraction) => {
+    let seen = 0;
+    for (const span of spans) {
+      seen += span.ms;
+      if (seen >= fraction * total) return span.v;
+    }
+    return spans[spans.length - 1].v;
+  };
+  const low = Math.max(at(PRICE_REFERENCE_LOW), 0);
+  const high = at(PRICE_REFERENCE_HIGH);
+  return high > low ? { low, high } : null;
+}
+
+const priceReferences = new Map();
+const PRICE_REFERENCE_STORAGE_PREFIX = "emhass-companion.price-ref.";
+
+function loadStoredPriceReference(entityId, now) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(PRICE_REFERENCE_STORAGE_PREFIX + entityId);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (
+      !saved ||
+      saved.p0 !== PRICE_REFERENCE_LOW ||
+      saved.p1 !== PRICE_REFERENCE_HIGH ||
+      !Number.isFinite(saved.low) ||
+      saved.low < 0 ||
+      !Number.isFinite(saved.high) ||
+      !(saved.high > saved.low) ||
+      !Number.isFinite(saved.at)
+    ) {
+      return null;
+    }
+    return {
+      ref: { low: saved.low, high: saved.high },
+      at: saved.at <= now ? saved.at : 0,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveStoredPriceReference(entityId, ref, at) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    const key = PRICE_REFERENCE_STORAGE_PREFIX + entityId;
+    if (ref) {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({
+          low: ref.low,
+          high: ref.high,
+          at,
+          p0: PRICE_REFERENCE_LOW,
+          p1: PRICE_REFERENCE_HIGH,
+        }),
+      );
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch (_) {
+    // Storage disabled or full: keep using the in-memory cache only.
+  }
+}
+
+/**
+ * The reference for one price entity, from the recorder, shared by the cards.
+ *
+ * One cheap call for a single entity, twice a day at most, answered
+ * synchronously from memory or localStorage so reloads render the right colours
+ * straight away without flashing the fallback. A page with several price cards
+ * fetches once, and every card that asked is refreshed when it lands. Null
+ * until the first reference is built, when the sensor is not recorded, or when
+ * there is too little history -- the colours then follow the window alone.
+ */
+function readPriceReference(card, hass, entityId, now) {
+  if (!entityId || typeof hass.callWS !== "function") return null;
+  let entry = priceReferences.get(entityId);
+  if (!entry) {
+    const saved = loadStoredPriceReference(entityId, now);
+    entry = {
+      at: saved ? saved.at : 0,
+      ref: saved ? saved.ref : null,
+      pending: false,
+      waiting: new Set(),
+    };
+    priceReferences.set(entityId, entry);
+  }
+  // Cards wait only while a request is in flight: one that stayed registered
+  // after the page was left would be kept alive by this module-level cache.
+  const every = entry.ref ? PRICE_REFERENCE_REFRESH_MS : PRICE_REFERENCE_RETRY_MS;
+  const starting = !entry.pending && now - entry.at >= every;
+  if (starting || entry.pending) entry.waiting.add(card);
+  if (starting) {
+    entry.pending = true;
+    entry.at = now;
+    hass
+      .callWS({
+        type: "history/history_during_period",
+        start_time: new Date(now - PRICE_REFERENCE_DAYS * 86400000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: [entityId],
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      })
+      .then((result) => {
+        entry.ref = priceReference(recordedSeries(result, entityId, false, false, true), now);
+        saveStoredPriceReference(entityId, entry.ref, now);
+      })
+      .catch(() => {
+        // Excluded from the recorder: a choice, not a fault.
+        entry.ref = null;
+        saveStoredPriceReference(entityId, null, now);
+      })
+      .then(() => {
+        entry.pending = false;
+        const cards = Array.from(entry.waiting);
+        entry.waiting.clear();
+        for (const waiting of cards) {
+          if (waiting.isConnected !== false && typeof waiting.refresh === "function") {
+            waiting.refresh();
+          }
+        }
+      });
+  }
+  return entry.ref;
+}
+
+/** A place in the usual price range, as a share of the evenly spaced ramp. */
+function rampPlace(position) {
+  let index = 0;
+  while (index < PRICE_STOPS.length - 2 && position >= PRICE_STOPS[index + 1]) index++;
+  const from = PRICE_STOPS[index];
+  const share = (position - from) / (PRICE_STOPS[index + 1] - from);
+  return (index + share) / (PRICE_STOPS.length - 1);
+}
+
+/**
+ * Colour for each price in a window, on a blue-to-red ramp.
+ *
+ * `lo` and `hi` are the window's own cheapest and dearest prices; `ref` is
+ * the home's usual range, or null. With a reference the colour is tied to
+ * what the price means -- a day of only low prices stays in the blues and
+ * greens, a day of only high ones in the oranges and reds -- but the window is
+ * never allowed to cover less than half of the ramp, so a dull day still
+ * shows three colours. Without one, the window's own range fills the ramp.
+ * A price of zero or less is always the coolest colour.
+ *
+ * Returns a function from a price to a CSS colour.
+ */
+function priceScale(lo, hi, ref) {
+  const clamp = (value, from, to) => Math.min(Math.max(value, from), to);
+  const flat = !(hi > lo);
+  let place;
+  if (!ref || !(ref.high > ref.low)) {
+    place = (v) => (flat ? 0.25 : (v - lo) / (hi - lo));
+  } else {
+    const absolute = (v) => rampPlace(clamp((v - ref.low) / (ref.high - ref.low), 0, 1));
+    const from = absolute(lo);
+    const to = absolute(hi);
+    if (flat || to - from >= PRICE_MIN_SPAN) {
+      place = absolute;
+    } else {
+      const start = clamp((from + to) / 2 - PRICE_MIN_SPAN / 2, 0, 1 - PRICE_MIN_SPAN);
+      place = (v) => start + (PRICE_MIN_SPAN * (v - lo)) / (hi - lo);
+    }
+  }
+  const stops = PRICE_RAMP.length - 1;
+  return (v) => {
+    const where = v <= 0 ? 0 : clamp(place(v), 0, 1) * stops;
+    const index = Math.min(Math.floor(where), stops - 1);
+    const mix = Math.round((where - index) * 100);
+    if (mix <= 0) return PRICE_RAMP[index];
+    if (mix >= 100) return PRICE_RAMP[index + 1];
+    return `color-mix(in srgb, ${PRICE_RAMP[index + 1]} ${mix}%, ${PRICE_RAMP[index]})`;
+  };
 }
 
 /**
@@ -1510,7 +1755,9 @@ export {
   num,
   pastBand,
   pressButton,
+  priceScale,
   readHistory,
+  readPriceReference,
   recordedRuns,
   sectionGrid,
   series,

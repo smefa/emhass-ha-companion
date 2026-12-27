@@ -1902,6 +1902,16 @@
           "description": "1 à 8 objets avec draw_start, draw_end, draw_energy_kwh, et en option name et enabled."
         }
       }
+    },
+    "set_advanced_options": {
+      "name": "Définir les options avancées",
+      "description": "Définit des options expertes volontairement absentes de l'interface. Administrateurs uniquement. Appelez sans champ pour consulter les valeurs actuelles.",
+      "fields": {
+        "start_control_off": {
+          "name": "Toujours démarrer avec le contrôle désactivé",
+          "description": "Lorsque cette option est activée, l'interrupteur principal de contrôle démarre désactivé après chaque redémarrage de Home Assistant ou rechargement de l'intégration au lieu de restaurer son état précédent. La planification consultative continue normalement."
+        }
+      }
     }
   },
   "config_subentries": {

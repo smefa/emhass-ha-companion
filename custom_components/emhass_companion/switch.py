@@ -28,6 +28,7 @@ from .const import (
     ATTR_REQUESTED_AT,
     ATTR_SEEN_RUNNING,
     CONF_INVERTER_ENABLED,
+    CONF_START_CONTROL_OFF,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime
@@ -400,7 +401,10 @@ class EmhassControlSwitch(EmhassEntity, SwitchEntity, RestoreEntity):
         # A switch's value *is* its state, so plain RestoreEntity is correct
         # here; number and select entities need their typed Restore* variants
         # because those restore a formatted string rather than a native value.
-        if (last_state := await self.async_get_last_state()) is not None:
+        if (
+            not self.coordinator.config_entry.options.get(CONF_START_CONTROL_OFF)
+            and (last_state := await self.async_get_last_state()) is not None
+        ):
             self._is_on = last_state.state == STATE_ON
         self._publish()
 

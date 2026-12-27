@@ -1902,6 +1902,16 @@
           "description": "1–8 objects with draw_start, draw_end, draw_energy_kwh, and optional name and enabled."
         }
       }
+    },
+    "set_advanced_options": {
+      "name": "Set advanced options",
+      "description": "Set expert-only options that are intentionally kept out of the UI. Administrators only. Call with no fields to inspect the current values.",
+      "fields": {
+        "start_control_off": {
+          "name": "Always start with control off",
+          "description": "When enabled, the master control switch starts off after every Home Assistant restart or integration reload instead of restoring its previous ON state. Advisory planning continues normally."
+        }
+      }
     }
   },
   "config_subentries": {

@@ -21,7 +21,13 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from . import battery_reserve, snow_cover
-from .const import ACTION_DAYAHEAD, ACTION_MPC, DOMAIN, PROFILE_KIND_NETWORK
+from .const import (
+    ACTION_DAYAHEAD,
+    ACTION_MPC,
+    CONF_START_CONTROL_OFF,
+    DOMAIN,
+    PROFILE_KIND_NETWORK,
+)
 from .hot_water_plan import async_set_plan
 from .models import row_zero_start
 from .network_calendar import HolidayCache, NetworkCalendar, NetworkCalendarError
@@ -41,6 +47,13 @@ SERVICE_SET_HOT_WATER_PLAN = "set_hot_water_plan"
 SERVICE_SET_SNOW_COVER = "set_snow_cover"
 SERVICE_SET_BATTERY_RESERVE = "set_battery_reserve"
 SERVICE_CLEAR_BATTERY_RESERVE = "clear_battery_reserve"
+SERVICE_SET_ADVANCED_OPTIONS = "set_advanced_options"
+
+SET_ADVANCED_OPTIONS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_START_CONTROL_OFF): cv.boolean,
+    }
+)
 
 TEST_PROFILE_SCHEMA = vol.Schema(
     {
@@ -349,6 +362,30 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def _clear_battery_reserve(call: ServiceCall) -> None:
         await _coordinator(hass).async_clear_battery_reserve()
 
+    async def _set_advanced_options(call: ServiceCall) -> ServiceResponse:
+        """Persist expert-only options that are intentionally kept out of the UI."""
+        await _require_admin(hass, call)
+        entry = _coordinator(hass).config_entry
+        options = dict(entry.options)
+        changed = False
+
+        if CONF_START_CONTROL_OFF in call.data:
+            value = bool(call.data[CONF_START_CONTROL_OFF])
+            if value:
+                if options.get(CONF_START_CONTROL_OFF) is not True:
+                    options[CONF_START_CONTROL_OFF] = True
+                    changed = True
+            elif CONF_START_CONTROL_OFF in options:
+                options.pop(CONF_START_CONTROL_OFF, None)
+                changed = True
+
+        if changed:
+            hass.config_entries.async_update_entry(entry, options=options)
+
+        return {
+            CONF_START_CONTROL_OFF: bool(entry.options.get(CONF_START_CONTROL_OFF, False)),
+        }
+
     hass.services.async_register(DOMAIN, SERVICE_RUN_DAYAHEAD, _run_dayahead)
     hass.services.async_register(DOMAIN, SERVICE_RUN_MPC, _run_mpc)
     hass.services.async_register(DOMAIN, SERVICE_TRAIN_LOAD_FORECASTER, _train_load_forecaster)
@@ -383,6 +420,13 @@ def async_register_services(hass: HomeAssistant) -> None:
         schema=TYPICAL_LOAD_FORECAST_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_ADVANCED_OPTIONS,
+        _set_advanced_options,
+        schema=SET_ADVANCED_OPTIONS_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 @callback
@@ -398,5 +442,6 @@ def async_unregister_services(hass: HomeAssistant) -> None:
         SERVICE_SET_SNOW_COVER,
         SERVICE_SET_BATTERY_RESERVE,
         SERVICE_CLEAR_BATTERY_RESERVE,
+        SERVICE_SET_ADVANCED_OPTIONS,
     ):
         hass.services.async_remove(DOMAIN, service)
