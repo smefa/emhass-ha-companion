@@ -468,7 +468,8 @@
               "min_write_interval_s": "Minimum seconds between writes",
               "deadband_w": "Deadband (W)",
               "round_to": "Rate step (%)",
-              "ac_charge_enabled_option": "AC charge enabled: option name"
+              "ac_charge_enabled_option": "AC charge enabled: option name",
+              "standby_mode": "Standby mode"
             }
           }
         }
@@ -1069,7 +1070,8 @@
               "min_write_interval_s": "Minimum seconds between writes",
               "deadband_w": "Deadband (W)",
               "round_to": "Rate step (%)",
-              "ac_charge_enabled_option": "AC charge enabled: option name"
+              "ac_charge_enabled_option": "AC charge enabled: option name",
+              "standby_mode": "Standby mode"
             }
           }
         }
@@ -2781,7 +2783,8 @@
                 "min_write_interval_s": "Minimum seconds between writes",
                 "deadband_w": "Deadband (W)",
                 "round_to": "Rate step (%)",
-                "ac_charge_enabled_option": "AC charge enabled: option name"
+                "ac_charge_enabled_option": "AC charge enabled: option name",
+                "standby_mode": "Standby mode"
               }
             }
           }

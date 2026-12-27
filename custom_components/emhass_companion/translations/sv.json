@@ -468,7 +468,8 @@
               "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
               "deadband_w": "Dödband (W)",
               "round_to": "Stegstorlek för effekt (%)",
-              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+              "standby_mode": "Standbyläge"
             }
           }
         }
@@ -1069,7 +1070,8 @@
               "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
               "deadband_w": "Dödband (W)",
               "round_to": "Stegstorlek för effekt (%)",
-              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+              "standby_mode": "Standbyläge"
             }
           }
         }
@@ -2781,7 +2783,8 @@
                 "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
                 "deadband_w": "Dödband (W)",
                 "round_to": "Stegstorlek för effekt (%)",
-                "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+                "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+                "standby_mode": "Standbyläge"
               }
             }
           }

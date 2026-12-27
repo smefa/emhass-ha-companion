@@ -468,7 +468,8 @@
               "min_write_interval_s": "Minimum aantal seconden tussen schrijfacties",
               "deadband_w": "Dode band (W)",
               "round_to": "Stapgrootte vermogen (%)",
-              "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam"
+              "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam",
+              "standby_mode": "Stand-bymodus"
             }
           }
         }
@@ -1069,7 +1070,8 @@
               "min_write_interval_s": "Minimum aantal seconden tussen schrijfacties",
               "deadband_w": "Dode band (W)",
               "round_to": "Stapgrootte vermogen (%)",
-              "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam"
+              "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam",
+              "standby_mode": "Stand-bymodus"
             }
           }
         }
@@ -2781,7 +2783,8 @@
                 "min_write_interval_s": "Minimum aantal seconden tussen schrijfacties",
                 "deadband_w": "Dode zone (W)",
                 "round_to": "Stapgrootte (%)",
-                "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam"
+                "ac_charge_enabled_option": "AC-laden ingeschakeld: optienaam",
+                "standby_mode": "Stand-bymodus"
               }
             }
           }
