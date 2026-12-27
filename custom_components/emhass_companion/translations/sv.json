@@ -1202,7 +1202,7 @@
         "data": {
           "lp_solver_timeout": "Lösarens tidsgräns",
           "lp_solver_mip_rel_gap": "Lösarens godtagna avvikelse",
-          "fleet_enabled": "Flera batterier eller växelriktare (beta)"
+          "fleet_enabled": "Flera batterier eller växelriktare"
         },
         "data_description": {
           "lp_solver_timeout": "Sekunder som lösaren får söka innan den måste stoppa (lp_solver_timeout). Standard 45, högst 240 (anropet till EMHASS ger upp efter 300). Långa horisonter eller många styrbara laster och värmetankar kan behöva mer.",
@@ -2357,13 +2357,13 @@
     "inverter": {
       "entry_type": "Växelriktare",
       "initiate_flow": {
-        "user": "Lägg till växelriktare (beta)",
+        "user": "Lägg till växelriktare",
         "reconfigure": "Redigera växelriktare"
       },
       "step": {
         "user": {
           "title": "Lägg till en växelriktare",
-          "description": "Ytterligare en växelriktare på anläggningen, med batteri och/eller sol bakom sig. Den första växelriktaren ställs in under Konfigurera. Detta är en beta för anläggningar med flera batterier eller växelriktare; EMHASS {min_version} eller nyare krävs.",
+          "description": "Ytterligare en växelriktare på anläggningen, med batteri och/eller sol bakom sig. Den första växelriktaren ställs in under Konfigurera. EMHASS {min_version} eller nyare krävs.",
           "data": {
             "name": "Namn",
             "has_battery": "Det finns ett batteri på den här växelriktaren",

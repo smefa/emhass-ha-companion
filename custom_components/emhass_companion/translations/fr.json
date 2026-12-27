@@ -1202,7 +1202,7 @@
         "data": {
           "lp_solver_timeout": "Limite de temps du solveur",
           "lp_solver_mip_rel_gap": "Écart accepté par le solveur",
-          "fleet_enabled": "Plusieurs batteries ou onduleurs (bêta)"
+          "fleet_enabled": "Plusieurs batteries ou onduleurs"
         },
         "data_description": {
           "lp_solver_timeout": "Secondes pendant lesquelles le solveur peut chercher avant de devoir s'arrêter (lp_solver_timeout). Par défaut 45, maximum 240 (la requête vers EMHASS abandonne après 300). Des horizons longs ou de nombreuses charges différables et ballons thermiques peuvent en exiger plus.",
@@ -2357,13 +2357,13 @@
     "inverter": {
       "entry_type": "Onduleur",
       "initiate_flow": {
-        "user": "Ajouter un onduleur (bêta)",
+        "user": "Ajouter un onduleur",
         "reconfigure": "Modifier l'onduleur"
       },
       "step": {
         "user": {
           "title": "Ajouter un onduleur",
-          "description": "Un onduleur supplémentaire sur le site, avec la batterie et/ou le solaire derrière lui. Configurez le premier onduleur sous Configurer. Il s'agit d'une bêta pour les sites avec plusieurs batteries ou onduleurs ; EMHASS {min_version} ou plus récent est requis.",
+          "description": "Un onduleur supplémentaire sur le site, avec la batterie et/ou le solaire derrière lui. Configurez le premier onduleur sous Configurer. EMHASS {min_version} ou plus récent est requis.",
           "data": {
             "name": "Nom",
             "has_battery": "Il y a une batterie sur cet onduleur",

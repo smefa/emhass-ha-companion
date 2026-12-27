@@ -1202,7 +1202,7 @@
         "data": {
           "lp_solver_timeout": "Tijdslimiet solver",
           "lp_solver_mip_rel_gap": "Geaccepteerde afwijking solver",
-          "fleet_enabled": "Meerdere batterijen of omvormers (bèta)"
+          "fleet_enabled": "Meerdere batterijen of omvormers"
         },
         "data_description": {
           "lp_solver_timeout": "Seconden die de solver mag zoeken voordat hij moet stoppen (lp_solver_timeout). Standaard 45, maximaal 240 (het verzoek aan EMHASS geeft na 300 op). Lange horizons of veel uitstelbare verbruikers en thermische tanks kunnen meer nodig hebben.",
@@ -2357,13 +2357,13 @@
     "inverter": {
       "entry_type": "Omvormer",
       "initiate_flow": {
-        "user": "Omvormer toevoegen (bèta)",
+        "user": "Omvormer toevoegen",
         "reconfigure": "Omvormer bewerken"
       },
       "step": {
         "user": {
           "title": "Een omvormer toevoegen",
-          "description": "Nog een omvormer op de locatie, met de batterij en/of zonnepanelen erachter. Stel de eerste omvormer in onder Configureren. Dit is een bèta voor locaties met meerdere batterijen of omvormers; EMHASS {min_version} of nieuwer is vereist.",
+          "description": "Nog een omvormer op de locatie, met de batterij en/of zonnepanelen erachter. Stel de eerste omvormer in onder Configureren. EMHASS {min_version} of nieuwer is vereist.",
           "data": {
             "name": "Naam",
             "has_battery": "Er zit een batterij op deze omvormer",

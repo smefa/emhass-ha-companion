@@ -1202,7 +1202,7 @@
         "data": {
           "lp_solver_timeout": "Solver time limit",
           "lp_solver_mip_rel_gap": "Solver accepted gap",
-          "fleet_enabled": "Several batteries or inverters (beta)"
+          "fleet_enabled": "Several batteries or inverters"
         },
         "data_description": {
           "lp_solver_timeout": "Seconds the solver may search before it must stop (lp_solver_timeout). Default 45, maximum 240 (the request to EMHASS gives up after 300). Long horizons or many deferrable loads and thermal tanks can need more.",
@@ -2357,13 +2357,13 @@
     "inverter": {
       "entry_type": "Inverter",
       "initiate_flow": {
-        "user": "Add inverter (beta)",
+        "user": "Add inverter",
         "reconfigure": "Edit inverter"
       },
       "step": {
         "user": {
           "title": "Add an inverter",
-          "description": "One more inverter on the site, with the battery and/or solar behind it. Set up the first inverter under Configure. This is a beta for sites with several batteries or inverters; EMHASS {min_version} or newer is required.",
+          "description": "One more inverter on the site, with the battery and/or solar behind it. Set up the first inverter under Configure. EMHASS {min_version} or newer is required.",
           "data": {
             "name": "Name",
             "has_battery": "There is a battery on this inverter",
