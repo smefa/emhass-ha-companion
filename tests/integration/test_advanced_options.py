@@ -130,7 +130,9 @@ async def test_control_switch_restores_on_by_default_across_reload(hass: HomeAss
     entry = await _setup(hass)
     entity_id = _control_entity_id(hass, entry)
 
-    await hass.services.async_call("switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True)
+    await hass.services.async_call(
+        "switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True
+    )
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == STATE_ON
 
@@ -150,7 +152,9 @@ async def test_control_switch_starts_off_across_reload_when_enabled(hass: HomeAs
         {CONF_START_CONTROL_OFF: True},
         blocking=True,
     )
-    await hass.services.async_call("switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True)
+    await hass.services.async_call(
+        "switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True
+    )
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == STATE_ON
     assert entry.runtime_data.coordinator.control_enabled is True
@@ -161,7 +165,9 @@ async def test_control_switch_starts_off_across_reload_when_enabled(hass: HomeAs
     assert entry.runtime_data.coordinator.control_enabled is False
 
     # Re-arming manually or via an external supervisor still works normally.
-    await hass.services.async_call("switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True)
+    await hass.services.async_call(
+        "switch", SERVICE_TURN_ON, {"entity_id": entity_id}, blocking=True
+    )
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == STATE_ON
     assert entry.runtime_data.coordinator.control_enabled is True
