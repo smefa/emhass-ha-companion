@@ -557,6 +557,12 @@ class EmhassData:
     sell_price_valid_until: datetime | None = None
     """Exclusive end of the last real published sell-price interval, derived
     from the unblended sell source for live metering."""
+    price_forecast_from: datetime | None = None
+    """Start of the first forecast-only buy-price slot, computed before
+    ``buy_price`` is trimmed to the rolling window."""
+    sell_price_forecast_from: datetime | None = None
+    """Start of the first forecast-only sell-price slot, computed before
+    ``sell_price`` is trimmed to the rolling window."""
     last_infeasibility: list[Finding] = field(default_factory=list)
     """What infeasibility.py found when this run came back infeasible.
 
@@ -569,6 +575,15 @@ class EmhassData:
             return self.load_order.index(subentry_id)
         except ValueError:
             return None
+
+
+def _first_forecast_time(
+    series: Series | None, source_end: datetime | None
+) -> datetime | None:
+    """First timestamp in ``series`` strictly after ``source_end``, or None."""
+    if not series or source_end is None:
+        return None
+    return next((p.time for p in series if p.time > source_end), None)
 
 
 def _set_load_forecast_method(settings: dict[str, Any], method: str) -> None:
@@ -2385,6 +2400,15 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if plan is not None:
                 warnings.extend(plan.warnings)
 
+        buy_source_end = inputs.price_source_end or (
+            inputs.buy_price.end if inputs.buy_price else None
+        )
+        sell_source_end = (
+            inputs.sell_price_source_end
+            if inputs.sell_price_source_end is not None
+            else buy_source_end
+        )
+
         return EmhassData(
             plan=plan,
             last_run=last_run,
@@ -2411,10 +2435,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             soc_day_range=self._soc_day_range,
             last_action=action,
             # Before the trim above, deliberately -- see the field's docstring.
-            price_source_end=inputs.price_source_end
-            or (inputs.buy_price.end if inputs.buy_price else None),
+            price_source_end=buy_source_end,
             sell_price_source_end=inputs.sell_price_source_end,
             sell_price_valid_until=inputs.sell_price_valid_until,
+            price_forecast_from=_first_forecast_time(inputs.buy_price, buy_source_end),
+            sell_price_forecast_from=_first_forecast_time(inputs.sell_price, sell_source_end),
             # Only a genuinely successful solve counts. "no-run" trips the
             # staleness watchdog outright; infeasible leaves it counting down
             # from the kept plan's own solve (above). Either way the executor

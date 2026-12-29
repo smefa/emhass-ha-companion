@@ -9,13 +9,17 @@ from, the zeros then came back as tomorrow's forecast.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from homeassistant.core import State
 
 from custom_components.emhass_companion.deferrable import DeferrableRuntime
+from custom_components.emhass_companion.models import Point, Series
 from custom_components.emhass_companion.savings import Ledger
 from custom_components.emhass_companion.sensor import (
     _battery_attributes,
     _deferred_watts,
+    _price_attributes,
     _savings_attributes,
     _solar_attributes,
 )
@@ -116,3 +120,83 @@ def test_an_unreadable_source_contributes_nothing():
 def test_a_load_with_no_source_at_all_is_skipped():
     loads = [_load(subentry_id="hot_water", name="Hot water")]
     assert _deferred_watts(loads, _states()) == 0.0
+
+
+def test_price_attributes_omits_forecast_from_when_all_published():
+    series = Series(
+        [
+            Point(datetime(2026, 12, 29, 22, 0, tzinfo=UTC), 0.70),
+            Point(datetime(2026, 12, 29, 23, 0, tzinfo=UTC), 0.50),
+        ]
+    )
+    attrs = _price_attributes(series, datetime(2026, 12, 29, 23, 0, tzinfo=UTC), 0)
+    assert attrs == {"projected_periods": 0}
+
+
+def test_price_attributes_sets_forecast_from_first_point_after_source_end():
+    t_real_end = datetime(2026, 12, 29, 23, 45, tzinfo=UTC)
+    t_fc_start = datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
+    series = Series(
+        [
+            Point(datetime(2026, 12, 29, 23, 30, tzinfo=UTC), 0.60),
+            Point(t_real_end, 0.55),
+            Point(t_fc_start, 0.42),
+            Point(datetime(2026, 12, 30, 1, 0, tzinfo=UTC), 0.36),
+        ]
+    )
+    attrs = _price_attributes(series, t_real_end, 0)
+    assert attrs["projected_periods"] == 0
+    assert datetime.fromisoformat(attrs["forecast_from"]).astimezone(UTC) == t_fc_start
+
+
+def test_price_attributes_marks_whole_series_when_source_end_precedes_start():
+    t0 = datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
+    series = Series(
+        [
+            Point(t0, 0.42),
+            Point(datetime(2026, 12, 30, 1, 0, tzinfo=UTC), 0.36),
+        ]
+    )
+    attrs = _price_attributes(series, datetime(2026, 12, 29, 23, 59, 59, tzinfo=UTC), 0)
+    assert datetime.fromisoformat(attrs["forecast_from"]).astimezone(UTC) == t0
+
+
+def test_price_attributes_preserves_pre_trim_forecast_from():
+    t_fc_start = datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
+    trimmed = Series(
+        [
+            Point(datetime(2026, 12, 30, 0, 15, tzinfo=UTC), 0.42),
+            Point(datetime(2026, 12, 30, 0, 30, tzinfo=UTC), 0.36),
+        ]
+    )
+    attrs = _price_attributes(
+        trimmed,
+        datetime(2026, 12, 29, 23, 45, tzinfo=UTC),
+        0,
+        forecast_from=t_fc_start,
+    )
+    assert datetime.fromisoformat(attrs["forecast_from"]).astimezone(UTC) == t_fc_start
+
+
+def test_price_attributes_omits_forecast_from_beyond_trimmed_window():
+    trimmed = Series(
+        [
+            Point(datetime(2026, 12, 29, 22, 0, tzinfo=UTC), 0.70),
+            Point(datetime(2026, 12, 29, 23, 0, tzinfo=UTC), 0.50),
+        ]
+    )
+    attrs = _price_attributes(
+        trimmed,
+        datetime(2026, 12, 29, 23, 0, tzinfo=UTC),
+        0,
+        forecast_from=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    assert attrs == {"projected_periods": 0}
+
+
+def test_price_attributes_handles_empty_series_and_missing_source_end():
+    series = Series([Point(datetime(2026, 12, 29, 22, 0, tzinfo=UTC), 0.70)])
+    assert _price_attributes(series, None, 2) == {"projected_periods": 2}
+    assert _price_attributes(Series.empty(), datetime(2026, 12, 29, 22, 0, tzinfo=UTC), 0) == {
+        "projected_periods": 0
+    }

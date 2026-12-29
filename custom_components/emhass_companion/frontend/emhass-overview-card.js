@@ -73,6 +73,41 @@ function addFadeGradient(defs, id, color, topOpacity, bottomOpacity) {
 }
 
 /**
+ * Diagonal 45-degree hatch in screen CSS pixels, compensating for the ribbon
+ * SVG's non-uniform viewBox scaling (`preserveAspectRatio="none"`). Built from
+ * plain polygons so it stays sharp on slim 15-minute bars and avoids browser
+ * `non-scaling-stroke` quirks inside `<pattern>`.
+ */
+function addForecastHatch(defs, id, laneWidth, laneHeight, viewHeight) {
+  const periodPx = 8;
+  const fillFrac = 0.22;
+  const sx = 1000 / Math.max(laneWidth || 400, 1);
+  const sy = viewHeight / Math.max(laneHeight || viewHeight, 1);
+  const w = periodPx * sx;
+  const h = periodPx * sy;
+  const hf = fillFrac / 2;
+  const f = (n) => n.toFixed(2);
+  const pat = svg("pattern", {
+    id,
+    width: f(w),
+    height: f(h),
+    patternUnits: "userSpaceOnUse",
+  }, defs);
+  svg("polygon", {
+    class: "price-hatch-stripe",
+    points: `0,0 ${f(w * hf)},0 0,${f(h * hf)}`,
+  }, pat);
+  svg("polygon", {
+    class: "price-hatch-stripe",
+    points: `0,${f(h * (1 - hf))} ${f(w * (1 - hf))},0 ${f(w)},0 ${f(w)},${f(h * hf)} ${f(w * hf)},${f(h)} 0,${f(h)}`,
+  }, pat);
+  svg("polygon", {
+    class: "price-hatch-stripe",
+    points: `${f(w)},${f(h)} ${f(w * (1 - hf))},${f(h)} ${f(w)},${f(h * (1 - hf))}`,
+  }, pat);
+}
+
+/**
  * Draw subtle vertical timeline gridlines at whole-hour tick positions, with a
  * dashed day divider at midnight so every lane reads against the same clock.
  */
@@ -549,7 +584,9 @@ const TILE_METRICS = {
         k:
           Number.isFinite(watts) && watts < 0
             ? t(c.hass, "overview.tile.battery.caption_charging")
-            : t(c.hass, "overview.tile.battery.caption"),
+            : Number.isFinite(watts) && watts > 0
+              ? t(c.hass, "overview.tile.battery.caption_discharging")
+              : t(c.hass, "overview.tile.battery.caption"),
         v: `${formatPower(Math.abs(watts))}${
           isUsable(c.soc) ? ` · ${num(c.soc).toFixed(0)}%` : ""
         }`,
@@ -1143,6 +1180,13 @@ class EmhassOverviewCard extends LiveCard {
     const colourOf = priceScale(lo, hi, reference);
 
     const height = 40;
+    const rawForecastFrom = buy && buy.attributes ? buy.attributes.forecast_from : null;
+    const forecastFrom = rawForecastFrom ? Date.parse(rawForecastFrom) : NaN;
+    const firstForecastBar = Number.isFinite(forecastFrom)
+      ? bars.find((bar) => bar.start >= forecastFrom)
+      : null;
+    const hasForecast = Boolean(firstForecastBar);
+
     const x = (t) => ((t - t0) / (t1 - t0 || 1)) * 1000;
     const fixed = (value) => value.toFixed(1);
     const root = svg(
@@ -1150,7 +1194,37 @@ class EmhassOverviewCard extends LiveCard {
       { viewBox: `0 0 1000 ${height}`, preserveAspectRatio: "none", role: "img" },
       ui.ribbon,
     );
+    // Measure after appending the SVG so .ribbon:not(:empty) { min-height: 36px }
+    // is active instead of reading the collapsed empty-container height.
+    const width = ui.ribbon.clientWidth || (laneW > 0 ? laneW : 0);
+    const laneHeight = ui.ribbon.clientHeight || height;
+    let hatchId = null;
+    if (hasForecast) {
+      _canvasGradId = (_canvasGradId + 1) % 1000000;
+      hatchId = `emh-fc-${_canvasGradId}`;
+      const defs = svg("defs", null, root);
+      addForecastHatch(defs, hatchId, width || 400, laneHeight, height);
+    }
     pastBand(root, now, x, t0, height);
+
+    if (hasForecast && hatchId) {
+      const fcStart = Math.max(0, x(firstForecastBar.start));
+      const fcEnd = Math.min(1000, x(bars[bars.length - 1].end));
+      if (fcEnd > fcStart) {
+        svg(
+          "rect",
+          {
+            class: "price-forecast-zone",
+            fill: `url(#${hatchId})`,
+            x: fixed(fcStart),
+            y: 0,
+            width: fixed(fcEnd - fcStart),
+            height,
+          },
+          root,
+        );
+      }
+    }
 
     // Prices rarely cover the entire axis before tomorrow's day-ahead prices
     // publish. Unknown stretches get a muted gap rect instead of stretching
@@ -1160,26 +1234,72 @@ class EmhassOverviewCard extends LiveCard {
     for (const bar of bars) {
       const share = (bar.v - lo) / span;
       const tall = 4 + share * (height - 4);
+      const isForecast = hasForecast && bar.start >= forecastFrom;
+      const isPast = bar.end <= now;
+      const col = colourOf(bar.v);
+      const bx = fixed(x(bar.start));
+      const by = fixed(height - tall);
+      const bw = fixed(Math.max(x(bar.end) - x(bar.start) - 1, 0.5));
+      const bh = fixed(tall);
       const cell = svg(
         "rect",
         {
-          fill: colourOf(bar.v),
-          "fill-opacity": bar.end <= now ? 0.45 : null,
-          x: fixed(x(bar.start)),
-          y: fixed(height - tall),
-          width: fixed(Math.max(x(bar.end) - x(bar.start) - 1, 0.5)),
-          height: fixed(tall),
+          fill: col,
+          "fill-opacity": isPast ? (isForecast ? 0.30 : 0.45) : isForecast ? 0.50 : null,
+          x: bx,
+          y: by,
+          width: bw,
+          height: bh,
         },
         root,
       );
       const tip = svg("title", null, cell);
-      tip.textContent = `${formatTime(bar.start, hass)} · ${bar.v.toFixed(3)}`;
+      tip.textContent = isForecast
+        ? t(hass, "overview.price.bar_forecast", {
+            time: formatTime(bar.start, hass),
+            value: bar.v.toFixed(3),
+          })
+        : `${formatTime(bar.start, hass)} · ${bar.v.toFixed(3)}`;
+      if (isForecast) {
+        svg(
+          "rect",
+          {
+            class: "price-fc-cap",
+            fill: col,
+            "fill-opacity": isPast ? 0.55 : 0.95,
+            x: bx,
+            y: by,
+            width: bw,
+            height: fixed(Math.min(2.2, tall)),
+          },
+          root,
+        );
+      }
     }
 
     const covered = bars[bars.length - 1].end;
     if (covered < t1) this._ribbonGap(root, covered, t1, x, height, hass);
 
     drawTimeTicks(root, ticks, t0, t1, x, height);
+
+    if (
+      hasForecast &&
+      firstForecastBar !== bars[0] &&
+      firstForecastBar.start > t0 &&
+      firstForecastBar.start < t1
+    ) {
+      svg(
+        "line",
+        {
+          class: "forecast-boundary",
+          x1: fixed(x(firstForecastBar.start)),
+          x2: fixed(x(firstForecastBar.start)),
+          y1: 0,
+          y2: height,
+        },
+        root,
+      );
+    }
 
     if (now > t0 && now < t1) {
       svg(
@@ -1189,7 +1309,6 @@ class EmhassOverviewCard extends LiveCard {
       );
     }
 
-    const width = ui.ribbon.clientWidth || (laneW > 0 ? laneW : 0);
     if (hi > lo && width >= 100 && t1 > t0) {
       const extremeRuns = (target) => {
         const runs = [];
@@ -1271,6 +1390,15 @@ class EmhassOverviewCard extends LiveCard {
     }
 
     tag("span", null, ui.ribbonScale, t(hass, "overview.price.cheapest", { value: lo.toFixed(3) }));
+    if (hasForecast) {
+      const fcKey = tag("span", "price-fc-key", ui.ribbonScale);
+      tag("i", "price-fc-sw", fcKey);
+      const fcText =
+        forecastFrom > t0
+          ? t(hass, "overview.price.forecast_from", { time: formatTime(forecastFrom, hass) })
+          : t(hass, "overview.price.forecast_only");
+      tag("span", null, fcKey, fcText);
+    }
     tag(
       "span",
       null,
@@ -1589,6 +1717,11 @@ EmhassOverviewCard.css = `
   .ribbon-dot.hi { top: 0; background: var(--emh-bad); }
   .ribbon-dot.lo { bottom: 2px; background: var(--emh-ok); }
   .ribbon .price-gap { fill: var(--emh-surface-2); fill-opacity: .35; }
+  .ribbon .price-forecast-zone, .ribbon .price-fc-cap { pointer-events: none; }
+  .ribbon .price-hatch-stripe { fill: var(--emh-s-ink); fill-opacity: .09; }
+  .ribbon .forecast-boundary { stroke: var(--emh-s-ink); stroke-opacity: .48;
+                               stroke-width: 1.2; stroke-dasharray: 3 2;
+                               vector-effect: non-scaling-stroke; pointer-events: none; }
   .ribbon .tick-line, .power-lane .tick-line { stroke: var(--emh-hairline); stroke-width: 1;
                                                stroke-opacity: .65;
                                                vector-effect: non-scaling-stroke;
@@ -1598,10 +1731,21 @@ EmhassOverviewCard.css = `
                                                                  stroke-dasharray: 2 3; }
   .ribbon .now { stroke: var(--emh-s-ink); stroke-width: 1.5;
                  vector-effect: non-scaling-stroke; }
-  .scale { display: flex; justify-content: space-between; font-size: .66rem;
+  .scale { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+           gap: 2px 8px; font-size: .66rem;
            color: var(--emh-dim); font-variant-numeric: tabular-nums; margin-top: 4px;
            padding-left: calc(var(--gcol-label) + var(--gcol-gap));
            padding-right: calc(var(--gcol-figure) + var(--gcol-gap)); }
+  .scale .price-fc-key { display: inline-flex; align-items: center; gap: 5px; }
+  .scale .price-fc-sw { width: 12px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+                        box-sizing: border-box;
+                        background: repeating-linear-gradient(
+                          -45deg,
+                          color-mix(in srgb, var(--emh-dim) 42%, transparent) 0 1.5px,
+                          color-mix(in srgb, var(--emh-dim) 14%, transparent) 1.5px 4px
+                        );
+                        border: 1px solid color-mix(in srgb, var(--emh-dim) 35%, transparent);
+                        border-top: 2px solid color-mix(in srgb, var(--emh-dim) 90%, transparent); }
   .surplus { display: flex; align-items: center; gap: 6px; font-size: .78rem;
              font-weight: 500; color: var(--emh-solar); margin-top: 10px; }
   .surplus ha-icon { --mdc-icon-size: 16px; }
