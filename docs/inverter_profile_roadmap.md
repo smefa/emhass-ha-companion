@@ -30,7 +30,7 @@ Shipped built-in inverter profiles (12 hardware profiles plus Scripts):
 - **Fronius GEN24** *(experimental, untested)*: core Home Assistant Fronius integration. No write read-back; see [Fronius GEN24 native profile](#fronius-gen24-native-profile) and [Fronius GEN24 scripts](fronius_gen24_scripts.md).
 - **Growatt MOD / MID TL3-XH** *(untested)*: `solax_modbus`, the first `tou_rewrite` profile and the first using `percent_of_rated`.
 - **Growatt SPA 3000-6000TL-BL** *(untested)*: `0xAHA/Growatt_ModbusTCP` (SPA profile), `percent_of_rated` charge and discharge rates plus priority mode. Entity names come from a real SPA3000TL-BL install; Battery First charging is confirmed by the integration developer, while Grid First and 0 % Battery First idle hold remain untested.
-- **Huawei SUN2000 M1 / MB0 + LUNA2000** *(untested)*: `wlcrs/huawei_solar`, `command_with_duration`, the first profile using `lifetime: expires`.
+- **Huawei SUN2000 M1 / MB0 + LUNA2000** *(tested OK, user report)*: `wlcrs/huawei_solar`, `command_with_duration`, the first profile using `lifetime: expires`.
 - **Sigenergy SigenStor** *(untested)*: `TypQxQ/Sigenergy-Local-Modbus`, the first profile to use `prepare`, and the first in kilowatts.
 - **SolaX X3-Hybrid G4 / X3-Ultra** *(untested)*: `solax_modbus`, the first `signed_power` profile and the first using `invert_sign`.
 - **Solis S6-EH3P Gen6 HV Hybrid** *(untested)*: `solax_modbus` (`plugin_solis_fb00`), separate charge and discharge power registers.
@@ -200,7 +200,7 @@ Fronius GEN24                    (needs core Fronius integration, no read-back) 
 GoodWe ET / EH                   (needs the goodwe integration)                     [not yet shipped]
 Growatt MOD / MID TL3-XH         (needs solax_modbus, not growatt_server)           - UNTESTED
 Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)                    - UNTESTED
-Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                         - UNTESTED
+Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                         - TESTED OK (user report)
 Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)                     - UNTESTED
 SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus, not core solax)               - UNTESTED
 SolarEdge Home Hybrid            (needs solaredge-modbus-multi, not core solaredge) [not yet shipped]
@@ -430,12 +430,12 @@ notable AC-coupled systems like Growatt SPA when contributed). Rebadges
 (SolaX GEN2/GEN3), and off-grid-only lines (Growatt SPF) are out; they are
 served by the script escape hatch, not by a profile.
 
-**Phase 1 (four of seven shipped, one validated):**
+**Phase 1 (four of seven shipped, one validated, one tested OK):**
 
 | Profile | Route | Archetype | Lifetime | Confidence |
 |---|---|---|---|---|
 | Sungrow SH-RT | mkaiser Modbus package or `ha-modbus-manager` | `mode_and_magnitude` | persistent | **shipped**: validated against a live install |
-| Huawei SUN2000 M1 / MB0 | `wlcrs/huawei_solar` | `command_with_duration` | expires | **shipped, untested**: services and units confirmed from source; what the inverter does at duration expiry is firmware behaviour nobody has documented |
+| Huawei SUN2000 M1 / MB0 | `wlcrs/huawei_solar` | `command_with_duration` | expires | **shipped, tested OK (user report)**: reported working on M1 + LUNA2000 (PR #94), including opt-in timed 0 W hold |
 | SolaX X3-Hybrid G4 / X3-Ultra | `solax_modbus` | `signed_power` | watchdog | **shipped, untested**: one plugin serves both; entity ids may carry a "(mode 1)" suffix on a recent install |
 | Fox ESS H1 / H3 | `nathanmarlor/foxess_modbus` | `mode_and_magnitude` | watchdog | not yet shipped (high confidence) |
 | SolarEdge Home Hybrid | `solaredge_modbus_multi` | `mode_and_magnitude` | watchdog (writable timeout) | not yet shipped (high confidence) |
@@ -501,7 +501,7 @@ per profile:
 |---|---|
 | Sungrow SH-T | Register 13052 is Watts per Sungrow's V1.1.9 spec, which lists these models in the same table, but no field report from a T-series owner exists. The export-limit register has had a factor-of-ten bug on SH15T |
 | Sungrow iSolarCloud | Exact `select.battery_mode` option strings and battery/grid power sensor sign conventions on a live plant; rate-limit behaviour under the 300 s write floor |
-| Huawei | What the inverter does when a `forcible_charge` duration elapses; whether power 0 is a genuine hold (which is why the profile defines no `idle`); the exact battery sensor entity ids |
+| Huawei | Reported working on one SUN2000 M1 + LUNA2000 (including opt-in timed 0 W hold and automatic expiry); MB0 models, surplus PV behaviour under timed hold, and behaviour across firmware versions remain unverified |
 | Deye | The battery and grid power sign (the two integrations that read this hardware disagree, one negating what the other passes through). The TOU-toggle workaround is reported working with all six programs at Charging = Disabled and SOC 10; program times/power values and behavior across all listed models/firmware remain unverified |
 | SolaX | Whether a recent install's entity ids carry the "(mode 1)" suffix the current display names imply |
 | Solis S6-EH3P | Whether `battery_control_override_switch = Force charge` requires the "Self-Use" (grid-charging-allowed) gate open or bypasses it; raw `battery_power` (33149) and `meter_active_power_total` (33263) sign conventions relative to EMHASS |

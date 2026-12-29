@@ -514,11 +514,22 @@ class EmhassPlanCard extends HTMLElement {
         }, root);
       }
 
-      // Solar as a soft gradient curve; Grid and Battery as translucent step
-      // bars with crisp outer caps so overlapping pulses stay legible without
-      // vertical barcode lines; Consumption as a haloed curve on top.
+      // Solar as a soft gradient curve; Grid as translucent step bars with
+      // horizontal-only caps (no vertical risers); Battery as translucent step
+      // bars with crisp outer caps; Consumption as a haloed curve on top.
       this._area(root, pv, x, y, COLORS.pv, yZero, `url(#${pvGrad})`);
-      this._stepBars(root, gridSlots, data.now, x, y, yZero, `url(#${gridUpGrad})`, `url(#${gridDnGrad})`, COLORS.gridIn);
+      this._stepBars(
+        root,
+        gridSlots,
+        data.now,
+        x,
+        y,
+        yZero,
+        `url(#${gridUpGrad})`,
+        `url(#${gridDnGrad})`,
+        COLORS.gridIn,
+        { connectSteps: false },
+      );
       this._stepBars(root, batterySlots, data.now, x, y, yZero, `url(#${battUpGrad})`, `url(#${battDnGrad})`, COLORS.battery);
       this._haloLine(root, houseLoad, x, y, COLORS.load, 1.8, null, cardBg);
       this._axis(ctx, top, powerH, [lo, hi], formatPower);
@@ -773,9 +784,12 @@ class EmhassPlanCard extends HTMLElement {
    *
    * Contiguous same-sign, same-era runs are merged into one fill path and one
    * cap path so dense recorder history never stacks translucent rectangles on
-   * top of the same pixels and uses far fewer SVG nodes.
+   * top of the same pixels and uses far fewer SVG nodes. When `connectSteps`
+   * is false, caps are drawn as horizontal segments without vertical risers
+   * between adjacent steps of different heights.
    */
-  _stepBars(root, slots, now, x, y, y0, gradUp, gradDn, strokeColor) {
+  _stepBars(root, slots, now, x, y, y0, gradUp, gradDn, strokeColor, options) {
+    const connectSteps = !options || options.connectSteps !== false;
     const fixed = (v) => v.toFixed(1);
     const y0s = fixed(y0);
     const runs = [];
@@ -834,8 +848,12 @@ class EmhassPlanCard extends HTMLElement {
         if (!capParts.length) {
           fillParts.push(`M ${sx0} ${y0s}`);
           capParts.push(`M ${sx0} ${sy} L ${sx1} ${sy}`);
-        } else {
+        } else if (connectSteps) {
           capParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
+        } else if (sy === prevY && sx0 === prevX1) {
+          capParts.push(`L ${sx1} ${sy}`);
+        } else {
+          capParts.push(`M ${sx0} ${sy} L ${sx1} ${sy}`);
         }
         fillParts.push(`L ${sx0} ${sy} L ${sx1} ${sy}`);
         prevX1 = sx1;

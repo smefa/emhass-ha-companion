@@ -24,7 +24,8 @@ requires: >-
 
 docs: https://github.com/wlcrs/huawei_solar
 
-untested: true
+# Reported working on SUN2000 M1 + LUNA2000 (PR #94); not verified on every model/firmware.
+untested: false
 
 description: >-
   Huawei SUN2000 M1 and MB0 hybrids with a LUNA2000 battery, over local Modbus.
