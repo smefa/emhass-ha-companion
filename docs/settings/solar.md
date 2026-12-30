@@ -2,7 +2,7 @@
 
 Revisit this screen under **Settings → Devices & Services → EMHASS Companion → Configure → Solar**. It picks your PV production forecast source and optional live PV power sensor. Revisit it after updates too: a profile's default entity list can gain new entries that are offered here rather than applied automatically.
 
-![The Solar step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
+![The Solar step, with Solcast PV Forecast selected, a Live PV power sensor picked, and other sources under Advanced settings](../assets/setup-solar-temp.png)
 
 ## Main fields
 

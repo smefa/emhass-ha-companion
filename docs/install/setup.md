@@ -42,7 +42,7 @@ If your price source does not already include a multi-day forecast, an optional 
 
 ## 3. Solar
 
-![The Solar step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
+![The Solar step, with Solcast PV Forecast selected, a Live PV power sensor picked, and other sources under Advanced settings](../assets/setup-solar-temp.png)
 
 Pick your solar forecast source (Solcast PV Forecast or Forecast.Solar on HA 2026.12+; EMHASS built-in, Entity attribute, and No solar are under **Advanced settings**), and optionally select a **Live PV power sensor** for MPC blending and snow detection.
 
