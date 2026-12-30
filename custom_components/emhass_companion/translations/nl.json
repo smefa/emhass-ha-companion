@@ -174,7 +174,7 @@
         }
       },
       "pv": {
-        "title": "Zonneprognose",
+        "title": "Zonne-energie",
         "description": "Kies waar de prognose van de PV-opbrengst vandaan komt.\n\n{profiles}\n\nGeen zonnepanelen, of een andere bron? Open **Geavanceerde instellingen**.",
         "data": {
           "profile": "Bron van de zonneprognose"
@@ -195,6 +195,12 @@
       "pv_options": {
         "title": "{profile} configureren",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Live PV-vermogensensor"
+        },
+        "data_description": {
+          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
+        },
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",
@@ -328,14 +334,10 @@
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",
-            "description": "Omzettingsrendementen tussen DC en AC, en een optionele live PV-vermogensensor. De standaardwaarden passen bij de meeste omvormers.",
+            "description": "Omzettingsrendementen tussen DC en AC. De standaardwaarden passen bij de meeste omvormers.",
             "data": {
               "inverter_efficiency_dc_ac": "Rendement DC naar AC",
-              "inverter_efficiency_ac_dc": "Rendement AC naar DC",
-              "pv_entity": "Live PV-vermogensensor"
-            },
-            "data_description": {
-              "pv_entity": "Optioneel. Wordt gemengd in de eerste stap van elke MPC-prognose, gewogen met de nummerentiteit \"Gewicht live waarde\". Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor -- daar is geen aparte entiteit voor nodig."
+              "inverter_efficiency_ac_dc": "Rendement AC naar DC"
             }
           }
         }
@@ -567,7 +569,7 @@
         "title": "EMHASS Companion",
         "menu_options": {
           "load": "Woningverbruik",
-          "pv": "Zonneprognose",
+          "pv": "Zonne-energie",
           "battery": "Batterij",
           "inverter_settings": "Omvormer",
           "primary_inverter": "Primaire omvormer",
@@ -625,7 +627,7 @@
         "data": {}
       },
       "pv": {
-        "title": "Zonneprognose",
+        "title": "Zonne-energie",
         "description": "Wijzig waar de PV-prognose vandaan komt, of stem de bron die je gebruikt opnieuw af. Na een update kunnen de standaardwaarden van een profiel nieuwe items krijgen; die worden hier aangeboden in plaats van automatisch toegepast.\n\n{profiles}",
         "data": {
           "profile": "Bron van de zonneprognose"
@@ -646,13 +648,18 @@
       "pv_options": {
         "title": "{profile} configureren",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Live PV-vermogensensor"
+        },
+        "data_description": {
+          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
+        },
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",
             "description": "Details over het inlezen en vaste optienamen. De standaardwaarden passen bij de meeste opstellingen."
           }
-        },
-        "data": {}
+        }
       },
       "battery": {
         "title": "Batterij",
@@ -741,14 +748,10 @@
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",
-            "description": "Omzettingsrendementen tussen DC en AC, en een optionele live PV-vermogensensor. De standaardwaarden passen bij de meeste omvormers.",
+            "description": "Omzettingsrendementen tussen DC en AC. De standaardwaarden passen bij de meeste omvormers.",
             "data": {
               "inverter_efficiency_dc_ac": "Rendement DC naar AC",
-              "inverter_efficiency_ac_dc": "Rendement AC naar DC",
-              "pv_entity": "Live PV-vermogensensor"
-            },
-            "data_description": {
-              "pv_entity": "Optioneel. Wordt gemengd in de eerste stap van elke MPC-prognose, gewogen met de nummerentiteit \"Gewicht live waarde\". Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor -- daar is geen aparte entiteit voor nodig."
+              "inverter_efficiency_ac_dc": "Rendement AC naar DC"
             }
           }
         }
@@ -2529,7 +2532,7 @@
       },
       "abort": {
         "emhass_too_old": "Meerdere batterijen en omvormers vereisen EMHASS {min_version} of nieuwer.",
-        "primary_pv_native": "De eerste omvormer gebruikt de eigen zonneprognose van EMHASS, die meerdere omvormers niet kunnen gebruiken. Kies eerst onder Configureren → Zonneprognose een andere bron.",
+        "primary_pv_native": "De eerste omvormer gebruikt de eigen zonneprognose van EMHASS, die meerdere omvormers niet kunnen gebruiken. Kies eerst onder Configureren → Zonne-energie een andere bron.",
         "no_profiles": "Er zijn geen profielen voor de zonneprognose beschikbaar."
       }
     },
@@ -2643,14 +2646,10 @@
           "sections": {
             "advanced": {
               "name": "Geavanceerde instellingen",
-              "description": "Omzettingsrendementen tussen DC en AC, en een optionele live PV-vermogenssensor. De standaardwaarden passen bij de meeste omvormers.",
+              "description": "Omzettingsrendementen tussen DC en AC. De standaardwaarden passen bij de meeste omvormers.",
               "data": {
                 "inverter_efficiency_dc_ac": "Rendement DC naar AC",
-                "inverter_efficiency_ac_dc": "Rendement AC naar DC",
-                "pv_entity": "Live PV-vermogenssensor"
-              },
-              "data_description": {
-                "pv_entity": "Optioneel. Wordt gemengd in de eerste stap van elke MPC-prognose, gewogen met de nummerentiteit \"Gewicht live waarde\". Verbruik wordt automatisch op dezelfde manier gemengd, met de sensor onder Woningverbruik > Sensor woningverbruik -- daar is geen aparte entiteit nodig."
+                "inverter_efficiency_ac_dc": "Rendement AC naar DC"
               }
             }
           }

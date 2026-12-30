@@ -199,9 +199,9 @@ uncovered tail uses the existing price back-fill. Check that the forecast area
 matches your price source. The service is for personal,
 non-commercial use only.
 
-## 4. Solar forecast
+## 4. Solar
 
-![The Solar forecast step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
+![The Solar step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
 
 - **Solar forecast source**:
     - **Solcast PV Forecast** — reads the `detailedForecast` attribute of the
@@ -251,7 +251,15 @@ non-commercial use only.
   **Timestamp field**, **Power field** and **Scale factor** (values must end
   up in watts, so use `1000` if the source reports kW).
 
-Changeable later under **Configure → Solar forecast**, source and all. Worth
+- **Live PV power sensor** (optional, shown for all solar sources except
+  *No solar*) - its current reading is sent to EMHASS as
+  `sensor_power_photovoltaics` when fetching MPC history, blended into the
+  first step of every model-predictive PV forecast (weighted by the **Live
+  value weight** number on the hub device), and used for snow-cover detection.
+  Load is blended the same way automatically when the load source is *House
+  load sensor*.
+
+Changeable later under **Configure → Solar**, source and all. Worth
 revisiting after an update: a source's default entity list can gain entries,
 and those are offered there rather than applied for you. Solcast users should
 add `sensor.solcast_pv_forecast_forecast_day_3`, which lets
@@ -447,11 +455,6 @@ without a battery.
   inverter's own logic. See **[Dynamic grid limits](../grid_limits.md)**.
 - **DC to AC efficiency** / **AC to DC efficiency** — conversion losses,
   under *Advanced settings*.
-- **Live PV power sensor** — optional, under *Advanced settings*. Its
-  current reading is blended into the first step of every model-predictive PV
-  forecast, weighted by the **Live value weight** number on the hub device.
-  Load is blended the same way automatically when the load source is *House
-  load sensor*.
 
 ## 8. Inverter profile
 
@@ -522,7 +525,7 @@ Services → EMHASS Companion → Configure**:
 
 ![The Configure menu](../assets/setup-configure-menu.png)
 
-The menu holds **House consumption**, **Solar forecast**, **Battery**,
+The menu holds **House consumption**, **Solar**, **Battery**,
 **Inverter**, **Grid and schedule**, **Buy and sell prices**, **Inverter
 profile**, **Outdoor temperature**, **Network tariff**, **Cost and savings**,
 **EMHASS entity names** and **Advanced settings**. The first eight are the

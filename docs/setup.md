@@ -13,7 +13,7 @@ sources you actually have installed**.
 | Where the prices come from | A fixed price, or an integration you already use, and its settings |
 | Buy and sell prices | What you pay and are paid, compared with the integration's price (skipped for a fixed price unless a separate sell price source is chosen) |
 | Look further ahead (optional) | Optional multi-day price forecast for hours not yet published (skipped for a fixed price or a source that already includes a forecast) |
-| Solar forecast | Which forecast source, or *No solar* |
+| Solar | Which forecast source (or *No solar*) and optional live PV power sensor |
 | House consumption | Which sensor, and how to forecast from it |
 | Battery | Capacity and limits, or leave it off |
 | Inverter | The inverter's AC power limits and conversion efficiencies |
@@ -96,9 +96,9 @@ The built-in load sources are:
 - **Load forecast from an entity attribute**: the escape hatch for any
   integration exposing a forecast as a list attribute.
 
-### Solar forecast
+### Solar
 
-Where the PV production forecast comes from. Revisit this page to switch
+Where the PV production forecast and optional live PV power sensor come from. Revisit this page to switch
 sources or retune your current source (including picking up new default fields
 added after an update).
 
@@ -108,13 +108,13 @@ added after an update).
 | Other solar forecast source | In *Advanced settings*: **EMHASS built-in** (weather-based forecast from your array parameters, no API key), **Entity attribute** (reads a list-valued attribute from any entity), or **No solar** (no PV array) |
 
 After picking a source, the next page asks for that source's sensors or
-parameters (see [Data sources](data_sources.md)).
+parameters (see [Data sources](data_sources.md)) plus an optional **Live PV power sensor** (used as `sensor_power_photovoltaics` for MPC history fetching, for [Blending live PV/load into MPC](#blending-live-pvload-into-mpc), and for [Snow on the panels](#snow-on-the-panels)).
 
 #### Blending live PV/load into MPC
 
 An MPC run's very first forecast step covers the next few minutes, which a
 live sensor reading knows better than any forecast. If a **Live PV power
-sensor** is set under [Inverter](#inverter) (*Advanced settings*), its current
+sensor** is set under [Solar](#solar), its current
 reading is blended into the first step of every MPC PV forecast. Load is
 blended the same way automatically whenever the load profile is **House load
 sensor** (**Configure → House consumption**); that profile already asks for a
@@ -131,7 +131,7 @@ now.
 
 Snow on the panels leaves the solar forecast high and the output near zero.
 There is nothing to configure: when measured output (the **Live PV power
-sensor** under [Inverter](#inverter)) stays below about 20 % of the raw
+sensor** under [Solar](#solar)) stays below about 20 % of the raw
 forecast over an hour of real sun, and the outdoor temperature has been at or
 below about +2 °C at some point in the last 48 hours, the whole forecast is
 scaled by that ratio until output recovers above about 60 %. The temperature
@@ -298,7 +298,6 @@ not (without a battery, only the maximum AC output matters).
 | Maximum AC input (charge/import) | The inverter's AC input ceiling in W (used when hybrid is on, ignored otherwise), separate from the battery's own charge limit |
 | Fuse phase | Shown only on multi-inverter installs (replaces *Shared inverter (hybrid)*). Which phase of the main fuse the inverter is wired to (`L1`, `L2`, `L3`, or `All` for three-phase split evenly). Used by the phase guard; left blank, the guard hands this battery back to the inverter's own logic. See [Dynamic grid limits](grid_limits.md) |
 | DC to AC / AC to DC efficiency | Conversion losses, in *Advanced settings* |
-| Live PV power sensor | Optional, in *Advanced settings*. Used for [Blending live PV/load into MPC](#blending-live-pvload-into-mpc) and [Snow on the panels](#snow-on-the-panels) |
 
 ### Grid and schedule
 

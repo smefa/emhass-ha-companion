@@ -39,7 +39,7 @@ fallback, and which inputs were assumed, shows up in the sensor's
 attributes below.
 
 Solcast users: adding `sensor.solcast_pv_forecast_forecast_day_3` to your
-solar forecast entities (**Configure → Solar forecast**) lets *Optimized*
+solar forecast entities (**Configure → Solar**) lets *Optimized*
 see one more day of sun past the horizon, instead of inferring it from the
 previous day's shape.
 

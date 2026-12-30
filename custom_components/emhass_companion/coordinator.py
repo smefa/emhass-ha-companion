@@ -3110,10 +3110,19 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if fleet_mode
             else (bool(config.pv.key) and settings.get("set_use_pv", True) is not False)
         )
-        pv_sent = bool(pv) and all(bool(series) for series in pv_array_series.values())
+        if fleet_mode:
+            pv_sent = bool(topology.pv_arrays) and all(
+                bool(pv if array.id == PRIMARY_PV_ARRAY_ID else pv_array_series.get(array.id))
+                for array in topology.pv_arrays
+            )
+        else:
+            pv_sent = bool(pv)
         if action == ACTION_MPC and pv_used and (not load or not pv_sent):
             load = (
-                await self._ensure_history_fetchable(settings, now, horizon_end, bool(load)) or load
+                await self._ensure_history_fetchable(
+                    settings, now, horizon_end, bool(load), pv_sent=pv_sent
+                )
+                or load
             )
 
         # Whether this request will carry a load series at all -- read off the
@@ -4196,6 +4205,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         now: datetime,
         horizon_end: datetime,
         has_load_series: bool = False,
+        *,
+        pv_sent: bool = True,
     ) -> Series | None:
         """Make the history fetch of a series-less MPC run succeed, or avoid it.
 
@@ -4208,9 +4219,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         for any day". It surfaced when the load forecaster finished training,
         the first time a request carried no series. The PV sensor is named
         here: the profile's own, else the live PV entity. With neither, nothing
-        can satisfy the fetch, so the in-house series is returned to send instead
-        (which only avoids the fetch when a PV series is sent as well; with native
-        PV forecasting EMHASS fetches regardless, and the run is left to report it).
+        can satisfy the fetch, so when a PV series is sent the in-house load
+        series is returned to send instead (which lets EMHASS skip history
+        retrieval). With native PV forecasting (``pv_sent=False``), EMHASS
+        fetches history regardless of whether a load series is sent, so falling
+        back would only downgrade the load forecast without avoiding the fetch;
+        in that case the configured load forecast is kept and EMHASS uses its
+        own saved ``sensor_power_photovoltaics``.
         """
         if settings.get(EMHASS_CONF_SENSOR_PV):
             return None
@@ -4218,11 +4233,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             settings[EMHASS_CONF_SENSOR_PV] = self.config.pv_live_entity
             return None
         sensor = settings.get(EMHASS_CONF_SENSOR_LOAD)
-        if not sensor or has_load_series:
+        if not sensor or has_load_series or not pv_sent:
             return None
         _LOGGER.warning(
-            "No live PV sensor is configured, so EMHASS cannot fetch the history it "
-            "needs without a load series; sending the integration's own load series"
+            "No live PV sensor is configured (Configure -> Solar), so EMHASS cannot "
+            "fetch the history it needs without a load series; sending the "
+            "integration's own load series"
         )
         method, series = await self._load_forecast_fallback(sensor, now, horizon_end)
         _set_load_forecast_method(settings, method)
