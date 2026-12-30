@@ -20,7 +20,7 @@ user-facing feature, plus one optional switch —
 want served at the front of the sun rather than wherever the day suits it
 best.
 
-![The Add a deferrable load dialog, with On spare solar chosen under Runs](assets/deferrable-add-load.png)
+![The Add a deferrable load dialog, with On spare solar chosen under Runs](assets/setup-deferrable.png)
 
 ![A surplus load's Controls and Sensors: Requested switch, next start, running, runtime today, scheduled power, should run](assets/surplus-load-controls-sensors.png)
 

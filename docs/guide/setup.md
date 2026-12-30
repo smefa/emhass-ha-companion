@@ -16,7 +16,7 @@ creating a house load sensor and selecting an existing source.
 
 ## 1. Connect
 
-![The Connect to EMHASS step, with the EMHASS address field filled in](../assets/install-connect-to-emhass.png)
+![The Connect to EMHASS step, with the EMHASS address prefilled and an empty API token field](../assets/install-connect-to-emhass.png)
 
 - **EMHASS address** — where EMHASS is running, for example
   `http://192.168.1.10:5000`. Filled in for you if you use the add-on.
@@ -26,6 +26,8 @@ creating a house load sensor and selecting an existing source.
 
 Prices are set up over a few short pages. The first asks where the prices
 come from:
+
+![The Where do the prices come from step, with Nord Pool (Home Assistant core) selected](../assets/install-electricity-prices.png)
 
 - **A fixed price** — you pay the same price every day, or one price for day
   and one for night. Nothing is fetched and no integration is needed.
@@ -67,7 +69,7 @@ forecast page.
 The next page asks for whatever that particular integration needs, and nothing
 else:
 
-![The Configure Nord Pool (custom-components/nordpool) step, with an entity picker](../assets/install-electricity-prices-config.png)
+![The Connect to Nord Pool (Home Assistant core) step, with Nord Pool configuration and price area](../assets/install-electricity-prices-config.png)
 
 - **Nord Pool (Home Assistant core)** — **Nord Pool configuration** (which
   config entry to read) and **Price area** (the bidding zone, for example
@@ -143,6 +145,8 @@ pay and get paid. A fixed price skips them.
 **Buy price** — does the price from your integration already include VAT, grid
 fees and your supplier's markup?
 
+![The Buy price step, adding VAT and a fee per kWh](../assets/setup-buy-price.png)
+
 - **Yes, it is the full price** — you pay exactly this per kWh.
 - **No, add VAT and a fee** — the buy price is the price × **VAT factor** +
   **Fee per kWh**. For example, 25% VAT is a factor of `1.25`, and a fee can be
@@ -151,6 +155,8 @@ fees and your supplier's markup?
 
 **Sell price** — is the price from your integration what you are paid when you
 sell?
+
+![The Sell price step, using the integration price directly](../assets/setup-sell-price.png)
 
 - **Yes, I get that price** — the market price, nothing added or taken off.
 - **No, adjust it** — the price × **Factor** + **Amount per kWh**. A factor of
@@ -195,7 +201,7 @@ non-commercial use only.
 
 ## 4. Solar forecast
 
-![The Solar forecast step, listing the four sources](../assets/setup-solar-temp.png)
+![The Solar forecast step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
 
 - **Solar forecast source**:
     - **Solcast PV Forecast** — reads the `detailedForecast` attribute of the
@@ -423,6 +429,8 @@ own settings are on the next screen.
 
 ## 7. Inverter
 
+![The Inverter step, with shared hybrid inverter toggle, AC output and input limits, and collapsed Advanced settings](../assets/setup-inverter.png)
+
 The inverter's own limits and losses. This step is always there, with or
 without a battery.
 
@@ -542,7 +550,7 @@ It walks through the same pages as setup, with your current choices filled in.
 To move EMHASS itself to a different address, use **Reconfigure** instead —
 everything else you've set up is left untouched:
 
-![The Change the EMHASS address dialog](../assets/setup-reconfigure-address.png)
+![The Change the EMHASS connection dialog, with EMHASS address, API token, and Remove saved token](../assets/setup-reconfigure-address.png)
 
 ## Next
 

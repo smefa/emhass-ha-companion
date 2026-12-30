@@ -3,6 +3,14 @@
 A plain walkthrough of every screen in EMHASS Companion — what each button
 and field does, in order, with no explanation of *why* it works that way.
 
+!!! tip "Video walkthrough: Complete Beginner Installation Guide"
+    Prefer to watch the full setup step by step?
+
+    [![EMHASS Companion: Complete Beginner Installation Guide](../assets/video-installation-guide.png)](https://youtu.be/wtoHoIQpen8)
+
+    **[▶ Watch on YouTube: Complete Beginner Installation Guide](https://youtu.be/wtoHoIQpen8)**
+    (covers installation, prices, solar, house load, battery and inverter, dashboard cards, and your first deferrable load).
+
 If you want the reasoning behind a setting, how the integration works
 internally, or you're writing a profile or a PR, see the
 **[Technical reference](../index.md)** instead — it covers the same ground

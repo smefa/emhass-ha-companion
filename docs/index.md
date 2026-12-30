@@ -9,6 +9,145 @@ A Home Assistant integration that makes [EMHASS](https://github.com/davidusb-gee
     setting, and how the integration works internally.
 
 <style>
+.docs-video-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+  margin: 1.5rem 0;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-left: 4px solid var(--md-primary-fg-color);
+  border-radius: 0.5rem;
+  background: var(--md-code-bg-color);
+}
+@media (max-width: 44rem) {
+  .docs-video-hero {
+    grid-template-columns: 1fr;
+  }
+}
+.docs-video-hero__thumb {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 0.4rem;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  line-height: 0;
+}
+.docs-video-hero__thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.2s ease;
+}
+.docs-video-hero__thumb:hover img,
+.docs-video-hero__thumb:focus-visible img {
+  transform: scale(1.02);
+}
+.docs-video-hero__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.14);
+  transition: background 0.2s ease;
+}
+.docs-video-hero__thumb:hover .docs-video-hero__play,
+.docs-video-hero__thumb:focus-visible .docs-video-hero__play {
+  background: rgba(0, 0, 0, 0.04);
+}
+.docs-video-hero__play-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.6rem;
+  height: 2.5rem;
+  border-radius: 0.6rem;
+  background: rgba(255, 0, 0, 0.92);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.docs-video-hero__thumb:hover .docs-video-hero__play-badge,
+.docs-video-hero__thumb:focus-visible .docs-video-hero__play-badge {
+  transform: scale(1.08);
+  background: #ff0000;
+}
+.docs-video-hero__play-badge svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: currentColor;
+}
+.docs-video-hero__eyebrow {
+  display: inline-block;
+  margin: 0 0 0.45rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--md-primary-bg-color);
+  background: var(--md-primary-fg-color);
+}
+.docs-video-hero__title {
+  margin: 0 0 0.45rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--md-default-fg-color);
+}
+.docs-video-hero__desc {
+  margin: 0 0 0.9rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+.docs-video-hero__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  color: var(--md-primary-bg-color) !important;
+  background: var(--md-primary-fg-color);
+}
+.docs-video-hero__cta:hover,
+.docs-video-hero__cta:focus-visible {
+  opacity: 0.92;
+}
+.docs-video-hero__cta svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+</style>
+
+<div class="docs-video-hero">
+  <a class="docs-video-hero__thumb" href="https://youtu.be/wtoHoIQpen8" target="_blank" rel="noopener noreferrer" aria-label="Watch Complete Beginner Installation Guide on YouTube">
+    <img src="assets/video-installation-guide.png" alt="EMHASS Companion: Complete Beginner Installation Guide">
+    <span class="docs-video-hero__play" aria-hidden="true">
+      <span class="docs-video-hero__play-badge">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </span>
+    </span>
+  </a>
+  <div>
+    <p class="docs-video-hero__eyebrow">Video walkthrough</p>
+    <p class="docs-video-hero__title">Complete Beginner Installation Guide</p>
+    <p class="docs-video-hero__desc">Follow the full setup from scratch: installing EMHASS and EMHASS Companion, connecting prices, solar, house load, battery and inverter, exploring the dashboard cards, and adding your first deferrable load.</p>
+    <a class="docs-video-hero__cta" href="https://youtu.be/wtoHoIQpen8" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      Watch on YouTube
+    </a>
+  </div>
+</div>
+
+<style>
 .docs-ai-search {
   margin: 1.5rem 0;
   padding: 1rem 1.25rem;

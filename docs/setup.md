@@ -1,5 +1,9 @@
 # Setup
 
+!!! tip "Prefer a video walkthrough?"
+    Watch the **[Complete Beginner Installation Guide on YouTube](https://youtu.be/wtoHoIQpen8)**
+    for a step-by-step tour of installing and configuring EMHASS Companion.
+
 The config flow asks a few questions at a time, and **only ever offers data
 sources you actually have installed**.
 
@@ -65,7 +69,7 @@ If EMHASS moves to a new host or port, change just the connection via the
 integration's **Reconfigure** option, without touching anything else you have
 configured:
 
-![The Change the EMHASS address dialog, with a URL field and a note that everything else stays as configured](assets/setup-reconfigure-address.png)
+![The Change the EMHASS connection dialog, with EMHASS address, API token, and Remove saved token](assets/setup-reconfigure-address.png)
 
 ## Configure
 
@@ -76,7 +80,7 @@ the menu.
 
 How EMHASS predicts your household's baseline consumption:
 
-![The House consumption step, with three source options](assets/setup-house-consumption.png)
+![The House consumption step, listing the four load forecast source options](assets/setup-house-consumption.png)
 
 | Setting | Meaning |
 |---|---|
@@ -148,7 +152,7 @@ it: see [Actions](guide/actions.md#set_snow_cover).
 
 ### Battery
 
-![The Battery step, with capacity, power limits, hybrid inverter fields, efficiencies and charge levels](assets/setup-battery.png)
+![The Battery step, with capacity, power limits, charge levels, SOC and power sensors, and collapsed Advanced settings](assets/setup-battery.png)
 
 Leave **I have a battery** off and everything else on this page is ignored:
 the optimiser plans around PV, load and price alone.
@@ -282,6 +286,8 @@ Actually commanding the battery is a separate step: see
 
 ### Inverter
 
+![The Inverter step, with shared hybrid inverter toggle, AC output and input limits, and collapsed Advanced settings](assets/setup-inverter.png)
+
 The inverter's own limits and losses. This step is always available, battery or
 not (without a battery, only the maximum AC output matters).
 
@@ -296,7 +302,7 @@ not (without a battery, only the maximum AC output matters).
 
 ### Grid and schedule
 
-![The Grid connection and schedule step, with import/export limits, PV curtailment, time resolution, recalculation interval, planning horizon and day-ahead fallback time](assets/setup-grid-schedule.png)
+![The Grid connection and schedule step, with import and export limits, time resolution, and collapsed Advanced settings](assets/setup-grid-schedule.png)
 
 The main view has the fixed import and export limits and the time resolution.
 Everything else on this page is under *Advanced settings*.

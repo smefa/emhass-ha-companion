@@ -7,11 +7,25 @@
 
 EMHASS automatically analyzes your solar forecasts, household usage patterns, and dynamic grid pricing to schedule your batteries and heavy appliances for maximum financial savings.
 
+🎬 **[Watch the Complete Beginner Installation Guide (YouTube)](https://youtu.be/wtoHoIQpen8)**
 📖 **[Full documentation](https://smefa.github.io/emhass-ha-companion/)**
 💬 **[Join the Discord](https://discord.gg/wvavNscm8)** for questions and feedback
 
 \* (Not really AI but thats what everyone calls it. Rather MILP / MPC)
 > The docs site has a plain, screen-by-screen [User Guide](https://smefa.github.io/emhass-ha-companion/guide/) alongside the technical reference below.
+
+---
+
+## Video: Complete Beginner Installation Guide
+
+> [!TIP]
+> **New to EMHASS Companion? Watch the step-by-step video walkthrough first.**
+>
+> [![EMHASS Companion: Complete Beginner Installation Guide](docs/assets/video-installation-guide.png)](https://youtu.be/wtoHoIQpen8)
+>
+> **[▶ Watch on YouTube: Complete Beginner Installation Guide](https://youtu.be/wtoHoIQpen8)**
+>
+> Walks through installing EMHASS and EMHASS Companion, connecting electricity prices, solar forecast, house load, battery and inverter, exploring the dashboard cards, and setting up your first deferrable load.
 
 ---
 

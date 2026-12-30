@@ -8,7 +8,7 @@ separate from the Battery step: leave it unset and the integration only ever
 Configure it under **Settings → Devices & Services → EMHASS Companion →
 Configure → Inverter profile**.
 
-![The Inverter profile step, choosing between Scripts and a Sungrow SH-RT profile](assets/inverter-control-profile.png)
+![The Inverter profile step, listing None (read-only), built-in inverter profiles, and Scripts](assets/inverter-control-profile.png)
 
 ## How it works
 
