@@ -1849,9 +1849,7 @@ class EmhassCompanionConfigFlow(_PriceFlowMixin, ConfigFlow, domain=DOMAIN):
                 return await self.async_step_inverter()
 
         defaults = (
-            user_input
-            if user_input is not None
-            else dict(self._options.get("battery") or {})
+            user_input if user_input is not None else dict(self._options.get("battery") or {})
         )
         return self.async_show_form(
             last_step=False,
@@ -4934,11 +4932,7 @@ class _PrimaryInverterStepsMixin:
                 )
                 return await self._async_save_primary(options)
 
-        defaults = (
-            user_input
-            if user_input is not None
-            else dict(options.get("battery") or {})
-        )
+        defaults = user_input if user_input is not None else dict(options.get("battery") or {})
         return self.async_show_form(
             step_id="inverter_settings",
             data_schema=vol.Schema(inverter_schema(defaults, hide_hybrid=hide_hybrid)),

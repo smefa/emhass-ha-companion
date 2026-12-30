@@ -890,14 +890,11 @@ async def test_fleet_secondary_only_pv_still_uses_load_fallback_without_live_pv(
         "1000",
         {
             "forecast": [
-                {"time": (now + timedelta(hours=i)).isoformat(), "power": 1000.0}
-                for i in range(48)
+                {"time": (now + timedelta(hours=i)).isoformat(), "power": 1000.0} for i in range(48)
             ]
         },
     )
-    fallback_series = Series(
-        tuple(Point(now + timedelta(hours=i), 500.0) for i in range(48))
-    )
+    fallback_series = Series(tuple(Point(now + timedelta(hours=i), 500.0) for i in range(48)))
 
     with patch.object(
         coordinator,

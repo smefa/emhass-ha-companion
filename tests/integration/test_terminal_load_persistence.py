@@ -113,7 +113,12 @@ async def test_terminal_load_ignores_corrupt_store(hass: HomeAssistant) -> None:
         {
             "source": coordinator._terminal_load_source_signature(),
             "saved_at": datetime(2026, 12, 27, 22, 0, tzinfo=UTC).isoformat(),
-            "points": ["bad", [123, 456], ["2026-12-27T22:00:00", 100.0], ["2026-12-27T22:00:00+00:00", True]],
+            "points": [
+                "bad",
+                [123, 456],
+                ["2026-12-27T22:00:00", 100.0],
+                ["2026-12-27T22:00:00+00:00", True],
+            ],
         }
     )
     await coordinator.async_load_terminal_load()

@@ -577,9 +577,7 @@ class EmhassData:
             return None
 
 
-def _first_forecast_time(
-    series: Series | None, source_end: datetime | None
-) -> datetime | None:
+def _first_forecast_time(series: Series | None, source_end: datetime | None) -> datetime | None:
     """First timestamp in ``series`` strictly after ``source_end``, or None."""
     if not series or source_end is None:
         return None
@@ -2868,7 +2866,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         except Exception:  # losing the cache only affects the first post-restart run
             _LOGGER.debug("Could not store persisted terminal load series", exc_info=True)
 
-    def _load_for_terminal(self, load: Series, now: datetime | None = None) -> tuple[Series | None, str]:
+    def _load_for_terminal(
+        self, load: Series, now: datetime | None = None
+    ) -> tuple[Series | None, str]:
         """The load series terminal.decide_end_soc should reason about.
 
         Most load profiles hand the companion a real forecast, used as-is.
@@ -2898,7 +2898,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         ):
             reference_now = now if now is not None else dt_util.utcnow()
             saved_at = self._last_plan_load_saved_at
-            if saved_at is None or dt_util.as_utc(reference_now) - saved_at <= _TERMINAL_LOAD_MAX_AGE:
+            if (
+                saved_at is None
+                or dt_util.as_utc(reference_now) - saved_at <= _TERMINAL_LOAD_MAX_AGE
+            ):
                 return self._last_plan_load, LOAD_SOURCE_LAST_PLAN
         return None, LOAD_SOURCE_PROFILE
 
