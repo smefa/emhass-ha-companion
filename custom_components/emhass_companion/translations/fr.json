@@ -174,7 +174,7 @@
         }
       },
       "pv": {
-        "title": "Prévision solaire",
+        "title": "Solaire",
         "description": "Choisissez d'où provient la prévision de production photovoltaïque.\n\n{profiles}\n\nPas de panneaux, ou une autre source ? Ouvrez **Paramètres avancés**.",
         "data": {
           "profile": "Source de la prévision solaire"
@@ -195,6 +195,12 @@
       "pv_options": {
         "title": "Configurer {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Capteur de puissance PV en direct"
+        },
+        "data_description": {
+          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
+        },
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",
@@ -328,14 +334,10 @@
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",
-            "description": "Rendements de conversion entre DC et AC, et un capteur de puissance PV en direct facultatif. Les valeurs par défaut conviennent à la plupart des onduleurs.",
+            "description": "Rendements de conversion entre DC et AC. Les valeurs par défaut conviennent à la plupart des onduleurs.",
             "data": {
               "inverter_efficiency_dc_ac": "Rendement DC vers AC",
-              "inverter_efficiency_ac_dc": "Rendement AC vers DC",
-              "pv_entity": "Capteur de puissance PV en direct"
-            },
-            "data_description": {
-              "pv_entity": "Facultatif. Mélangé au premier pas de chaque prévision MPC, pondéré par l'entité numérique « Poids de la valeur en direct ». La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison -- aucune entité séparée n'est nécessaire."
+              "inverter_efficiency_ac_dc": "Rendement AC vers DC"
             }
           }
         }
@@ -468,7 +470,8 @@
               "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
               "deadband_w": "Zone morte (W)",
               "round_to": "Pas du taux (%)",
-              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+              "standby_mode": "Mode veille"
             }
           }
         }
@@ -566,7 +569,7 @@
         "title": "EMHASS Companion",
         "menu_options": {
           "load": "Consommation de la maison",
-          "pv": "Prévision solaire",
+          "pv": "Solaire",
           "battery": "Batterie",
           "inverter_settings": "Onduleur",
           "primary_inverter": "Onduleur principal",
@@ -624,7 +627,7 @@
         "data": {}
       },
       "pv": {
-        "title": "Prévision solaire",
+        "title": "Solaire",
         "description": "Changez l'origine de la prévision PV, ou réglez à nouveau la source que vous utilisez. Après une mise à jour, les valeurs par défaut d'un profil peuvent gagner des entrées ; elles vous sont proposées ici plutôt qu'appliquées d'office.\n\n{profiles}",
         "data": {
           "profile": "Source de la prévision solaire"
@@ -645,13 +648,18 @@
       "pv_options": {
         "title": "Configurer {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Capteur de puissance PV en direct"
+        },
+        "data_description": {
+          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
+        },
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",
             "description": "Détails d'analyse et noms d'options fixes. Les valeurs par défaut conviennent à la plupart des installations."
           }
-        },
-        "data": {}
+        }
       },
       "battery": {
         "title": "Batterie",
@@ -740,14 +748,10 @@
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",
-            "description": "Rendements de conversion entre DC et AC, et un capteur de puissance PV en direct facultatif. Les valeurs par défaut conviennent à la plupart des onduleurs.",
+            "description": "Rendements de conversion entre DC et AC. Les valeurs par défaut conviennent à la plupart des onduleurs.",
             "data": {
               "inverter_efficiency_dc_ac": "Rendement DC vers AC",
-              "inverter_efficiency_ac_dc": "Rendement AC vers DC",
-              "pv_entity": "Capteur de puissance PV en direct"
-            },
-            "data_description": {
-              "pv_entity": "Facultatif. Mélangé au premier pas de chaque prévision MPC, pondéré par l'entité numérique « Poids de la valeur en direct ». La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison -- aucune entité séparée n'est nécessaire."
+              "inverter_efficiency_ac_dc": "Rendement AC vers DC"
             }
           }
         }
@@ -1069,7 +1073,8 @@
               "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
               "deadband_w": "Zone morte (W)",
               "round_to": "Pas du taux (%)",
-              "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+              "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+              "standby_mode": "Mode veille"
             }
           }
         }
@@ -1202,7 +1207,7 @@
         "data": {
           "lp_solver_timeout": "Limite de temps du solveur",
           "lp_solver_mip_rel_gap": "Écart accepté par le solveur",
-          "fleet_enabled": "Plusieurs batteries ou onduleurs (bêta)"
+          "fleet_enabled": "Plusieurs batteries ou onduleurs"
         },
         "data_description": {
           "lp_solver_timeout": "Secondes pendant lesquelles le solveur peut chercher avant de devoir s'arrêter (lp_solver_timeout). Par défaut 45, maximum 240 (la requête vers EMHASS abandonne après 300). Des horizons longs ou de nombreuses charges différables et ballons thermiques peuvent en exiger plus.",
@@ -2357,13 +2362,13 @@
     "inverter": {
       "entry_type": "Onduleur",
       "initiate_flow": {
-        "user": "Ajouter un onduleur (bêta)",
+        "user": "Ajouter un onduleur",
         "reconfigure": "Modifier l'onduleur"
       },
       "step": {
         "user": {
           "title": "Ajouter un onduleur",
-          "description": "Un onduleur supplémentaire sur le site, avec la batterie et/ou le solaire derrière lui. Configurez le premier onduleur sous Configurer. Il s'agit d'une bêta pour les sites avec plusieurs batteries ou onduleurs ; EMHASS {min_version} ou plus récent est requis.",
+          "description": "Un onduleur supplémentaire sur le site, avec la batterie et/ou le solaire derrière lui. Configurez le premier onduleur sous Configurer. EMHASS {min_version} ou plus récent est requis.",
           "data": {
             "name": "Nom",
             "has_battery": "Il y a une batterie sur cet onduleur",
@@ -2527,7 +2532,7 @@
       },
       "abort": {
         "emhass_too_old": "Plusieurs batteries et onduleurs nécessitent EMHASS {min_version} ou plus récent.",
-        "primary_pv_native": "Le premier onduleur utilise la prévision solaire propre à EMHASS, que plusieurs onduleurs ne peuvent pas utiliser. Sous Configurer → Prévision solaire, choisissez d'abord une autre source.",
+        "primary_pv_native": "Le premier onduleur utilise la prévision solaire propre à EMHASS, que plusieurs onduleurs ne peuvent pas utiliser. Sous Configurer → Solaire, choisissez d'abord une autre source.",
         "no_profiles": "Aucun profil de prévision solaire n'est disponible."
       }
     },
@@ -2641,14 +2646,10 @@
           "sections": {
             "advanced": {
               "name": "Paramètres avancés",
-              "description": "Rendements de conversion entre DC et AC, et un capteur de puissance PV en direct facultatif. Les valeurs par défaut conviennent à la plupart des onduleurs.",
+              "description": "Rendements de conversion entre DC et AC. Les valeurs par défaut conviennent à la plupart des onduleurs.",
               "data": {
                 "inverter_efficiency_dc_ac": "Rendement DC vers AC",
-                "inverter_efficiency_ac_dc": "Rendement AC vers DC",
-                "pv_entity": "Capteur de puissance PV en direct"
-              },
-              "data_description": {
-                "pv_entity": "Facultatif. Mélangé au premier pas de chaque prévision MPC, pondéré par l'entité numérique « Poids de la valeur en direct ». La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison -- aucune entité séparée n'est nécessaire."
+                "inverter_efficiency_ac_dc": "Rendement AC vers DC"
               }
             }
           }
@@ -2781,7 +2782,8 @@
                 "min_write_interval_s": "Nombre minimal de secondes entre deux écritures",
                 "deadband_w": "Zone morte (W)",
                 "round_to": "Pas du taux (%)",
-                "ac_charge_enabled_option": "Charge AC activée : nom de l'option"
+                "ac_charge_enabled_option": "Charge AC activée : nom de l'option",
+                "standby_mode": "Mode veille"
               }
             }
           }

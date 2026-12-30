@@ -247,8 +247,23 @@ class Scheduler:
             return False
         return dt_util.utcnow() - self._last_dayahead < MIN_DAYAHEAD_INTERVAL
 
+    async def _async_run_startup_mpc(self) -> bool:
+        """Run the startup MPC optimisation. Returns whether it succeeded."""
+        _LOGGER.info("Running MPC optimisation (integration startup)")
+        try:
+            await self.coordinator.async_run_mpc()
+        except Exception:
+            _LOGGER.exception("Startup MPC optimisation failed")
+            return False
+        return True
+
     async def async_run_initial(self) -> None:
         """Build a plan at startup so entities are populated immediately.
+
+        Runs ``naive-mpc-optim`` rather than ``dayahead-optim`` so a restart
+        at any time of day resumes live-blended MPC control immediately and
+        does not arm ``_last_dayahead`` (which would otherwise suppress a real
+        price-arrival day-ahead trigger for an hour).
 
         Waits for Home Assistant's own startup sequence to finish first --
         this runs as a background task fired from ``async_setup_entry``, which
@@ -276,7 +291,7 @@ class Scheduler:
                     attempt + 1,
                 )
                 await asyncio.sleep(delay)
-            if await self._async_run_dayahead("integration startup"):
+            if await self._async_run_startup_mpc():
                 succeeded = True
                 break
 
@@ -288,11 +303,15 @@ class Scheduler:
             )
 
         if self.coordinator.data:
-            if self.coordinator.data.price_source_end is not None:
-                self._price_horizon = self.coordinator.data.price_source_end
-            elif self.coordinator.data.buy_price:
-                self._price_horizon = self.coordinator.data.buy_price.end
-            if self.coordinator.data.sell_price_source_end is not None:
+            if self._price_horizon is None:
+                if self.coordinator.data.price_source_end is not None:
+                    self._price_horizon = self.coordinator.data.price_source_end
+                elif self.coordinator.data.buy_price:
+                    self._price_horizon = self.coordinator.data.buy_price.end
+            if (
+                self._sell_price_horizon is None
+                and self.coordinator.data.sell_price_source_end is not None
+            ):
                 self._sell_price_horizon = self.coordinator.data.sell_price_source_end
 
     async def _async_wait_until_started(self) -> None:

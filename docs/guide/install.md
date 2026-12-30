@@ -1,5 +1,12 @@
 # Install
 
+!!! tip "Watch: Complete Beginner Installation Guide"
+    Follow along with our step-by-step video from install to your first plan and deferrable load:
+
+    [![EMHASS Companion: Complete Beginner Installation Guide](../assets/video-installation-guide.png)](https://youtu.be/wtoHoIQpen8)
+
+    **[▶ Watch on YouTube: Complete Beginner Installation Guide](https://youtu.be/wtoHoIQpen8)**
+
 ## What you need
 
 - Home Assistant 2026.7 or newer. The Forecast.Solar solar source needs

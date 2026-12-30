@@ -730,6 +730,185 @@ async def test_a_load_series_does_not_replace_the_pv_sensor_with_native_pv(
     assert settings["sensor_power_photovoltaics"] == "sensor.pv_now"
 
 
+async def test_native_pv_without_live_sensor_does_not_downgrade_load_forecast(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With native PV, EMHASS fetches history regardless; a load list cannot avoid it."""
+    import logging
+
+    coordinator = await _coordinator(hass)
+    settings = {
+        "sensor_power_load_no_var_loads": LOAD_SENSOR,
+        "load_forecast_method": "mlforecaster",
+    }
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch.object(coordinator, "_load_forecast_fallback", AsyncMock()) as fallback,
+    ):
+        series = await coordinator._ensure_history_fetchable(
+            settings, _NOW, _HORIZON_END, has_load_series=False, pv_sent=False
+        )
+
+    assert series is None
+    assert settings["load_forecast_method"] == "mlforecaster"
+    assert "sensor_power_photovoltaics" not in settings
+    fallback.assert_not_called()
+    assert "No live PV sensor" not in caplog.text
+
+
+async def test_native_pv_mpc_build_keeps_ml_forecast_and_uses_live_pv_when_set(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #96: Open-Meteo PV keeps mlforecaster when live PV is unset, and sends it when set."""
+    import logging
+
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_PROFILE_OPTIONS,
+        CONF_PV,
+        CONF_PV_ENTITY,
+    )
+
+    coordinator = await _coordinator(hass)
+    hass.config_entries.async_update_entry(
+        coordinator.config_entry,
+        options={
+            **coordinator.config_entry.options,
+            CONF_PV: {
+                CONF_PROFILE: "pv/emhass_native",
+                CONF_PROFILE_OPTIONS: {
+                    "peak_power_w": 5000,
+                    "inverter_power_w": 5000,
+                    "surface_tilt": 30,
+                    "surface_azimuth": 180,
+                },
+            },
+        },
+    )
+    coordinator.config = type(coordinator.config).from_entry(hass, coordinator.config_entry)
+    coordinator._ml_trained_settings = coordinator._effective_ml_settings(
+        coordinator._forecast_profile_settings()
+    )
+    coordinator._ml_trained_at = dt_util.utcnow()
+    hass.states.async_set(LOAD_SENSOR, "500", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%"})
+
+    with caplog.at_level(logging.WARNING):
+        _inputs, built = await coordinator._build(ACTION_MPC)
+
+    assert built.payload["load_forecast_method"] == "mlforecaster"
+    assert "load_power_forecast" not in built.payload
+    assert "sensor_power_photovoltaics" not in built.payload
+    assert "No live PV sensor" not in caplog.text
+
+    hass.config_entries.async_update_entry(
+        coordinator.config_entry,
+        options={**coordinator.config_entry.options, CONF_PV_ENTITY: "sensor.pv_now"},
+    )
+    coordinator.config = type(coordinator.config).from_entry(hass, coordinator.config_entry)
+    _inputs, built = await coordinator._build(ACTION_MPC)
+
+    assert built.payload["load_forecast_method"] == "mlforecaster"
+    assert built.payload["sensor_power_photovoltaics"] == "sensor.pv_now"
+
+
+async def test_fleet_secondary_only_pv_still_uses_load_fallback_without_live_pv(
+    hass: HomeAssistant,
+) -> None:
+    """When all PV is on a secondary inverter, pv_sent is True so fallback avoids history fetch."""
+    from datetime import timedelta
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.emhass_companion.const import (
+        ACTION_MPC,
+        CONF_FLEET_LIMITS,
+        CONF_FLEET_PV,
+        CONF_HAS_BATTERY,
+        CONF_HAS_SOLAR,
+        CONF_INVERTER_NAME,
+        CONF_PV,
+        CONF_USE_PRIMARY_PV,
+        SUBENTRY_TYPE_INVERTER,
+    )
+    from custom_components.emhass_companion.models import Point
+
+    coordinator = await _coordinator(hass)
+    coordinator.backend_version = "0.21.0"
+    hass.config_entries.async_update_entry(
+        coordinator.config_entry,
+        options={
+            **coordinator.config_entry.options,
+            CONF_PV: {CONF_PROFILE: "pv/none"},
+            "soc_entity": "sensor.battery_soc",
+            "battery": {
+                "use_battery": True,
+                "capacity_wh": 10000,
+                "charge_power_max_w": 3000,
+                "discharge_power_max_w": 3000,
+                "inverter_ac_output_max_w": 5000,
+            },
+        },
+    )
+    hass.config_entries.async_add_subentry(
+        coordinator.config_entry,
+        ConfigSubentry(
+            data={
+                CONF_INVERTER_NAME: "Garage",
+                CONF_HAS_BATTERY: False,
+                CONF_HAS_SOLAR: True,
+                CONF_USE_PRIMARY_PV: False,
+                CONF_FLEET_LIMITS: {"inverter_ac_output_max_w": 5000},
+                CONF_FLEET_PV: {
+                    CONF_PROFILE: "pv/generic_attribute",
+                    "profile_options": {
+                        "entities": ["sensor.garage_pv_forecast"],
+                        "attribute": "forecast",
+                        "time_field": "time",
+                        "value_field": "power",
+                        "scale": 1.0,
+                    },
+                },
+            },
+            subentry_type=SUBENTRY_TYPE_INVERTER,
+            title="Garage",
+            unique_id="garage_inv",
+        ),
+    )
+    coordinator.config = type(coordinator.config).from_entry(hass, coordinator.config_entry)
+    coordinator._ml_trained_settings = coordinator._effective_ml_settings(
+        coordinator._forecast_profile_settings()
+    )
+    coordinator._ml_trained_at = dt_util.utcnow()
+    hass.states.async_set(LOAD_SENSOR, "500", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%"})
+
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    hass.states.async_set(
+        "sensor.garage_pv_forecast",
+        "1000",
+        {
+            "forecast": [
+                {"time": (now + timedelta(hours=i)).isoformat(), "power": 1000.0} for i in range(48)
+            ]
+        },
+    )
+    fallback_series = Series(tuple(Point(now + timedelta(hours=i), 500.0) for i in range(48)))
+
+    with patch.object(
+        coordinator,
+        "_load_forecast_fallback",
+        AsyncMock(return_value=("list", fallback_series)),
+    ) as fallback:
+        _inputs, built = await coordinator._build(ACTION_MPC)
+
+    fallback.assert_awaited_once()
+    assert built.payload["load_forecast_method"] == "list"
+    assert "load_power_forecast" in built.payload
+    assert "pv_power_forecast" in built.payload
+
+
 async def test_with_pv_off_a_trained_model_keeps_serving_mpc(hass: HomeAssistant) -> None:
     """No PV means EMHASS fetches no PV history, so there is nothing to work around."""
     from custom_components.emhass_companion.const import ACTION_MPC, CONF_PV
@@ -746,6 +925,7 @@ async def test_with_pv_off_a_trained_model_keeps_serving_mpc(hass: HomeAssistant
     )
     coordinator._ml_trained_at = dt_util.utcnow()
     hass.states.async_set(LOAD_SENSOR, "500", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%"})
     assert settings
 
     _inputs, built = await coordinator._build(ACTION_MPC)

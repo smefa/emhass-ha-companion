@@ -1,10 +1,6 @@
 # EMHASS Companion
 
-A Home Assistant integration that makes [EMHASS](https://github.com/davidusb-geek/emhass) usable without writing YAML.
-
-EMHASS is an excellent energy optimiser with a difficult front door. Using it today means hand-building the same pile everyone else builds: `input_number` helpers in package files, `rest_command` entries with sprawling Jinja2 payloads, and a fleet of automations to schedule runs and act on results.
-
-This integration answers that. Install the EMHASS add-on, install this, answer a short config flow, and get a working optimised home.
+A Home Assistant integration that makes [EMHASS](https://github.com/davidusb-geek/emhass) usable without writing YAML. Install the EMHASS add-on, install this integration, and walk through a short setup flow to schedule solar, batteries and controllable loads.
 
 !!! tip "New here?"
     The **[User Guide](guide/index.md)** is a plain, screen-by-screen
@@ -12,8 +8,144 @@ This integration answers that. Install the EMHASS add-on, install this, answer a
     this site is the **technical reference**: the reasoning behind each
     setting, and how the integration works internally.
 
-!!! note "Status: early"
-    Plan retrieval, scheduling, deferrable loads, dashboard cards and battery control are implemented. Control ships **off** — see [Handing over control](handing_over_control.md).
+<style>
+.docs-video-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+  margin: 1.5rem 0;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-left: 4px solid var(--md-primary-fg-color);
+  border-radius: 0.5rem;
+  background: var(--md-code-bg-color);
+}
+@media (max-width: 44rem) {
+  .docs-video-hero {
+    grid-template-columns: 1fr;
+  }
+}
+.docs-video-hero__thumb {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 0.4rem;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  line-height: 0;
+}
+.docs-video-hero__thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.2s ease;
+}
+.docs-video-hero__thumb:hover img,
+.docs-video-hero__thumb:focus-visible img {
+  transform: scale(1.02);
+}
+.docs-video-hero__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.14);
+  transition: background 0.2s ease;
+}
+.docs-video-hero__thumb:hover .docs-video-hero__play,
+.docs-video-hero__thumb:focus-visible .docs-video-hero__play {
+  background: rgba(0, 0, 0, 0.04);
+}
+.docs-video-hero__play-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.6rem;
+  height: 2.5rem;
+  border-radius: 0.6rem;
+  background: rgba(255, 0, 0, 0.92);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.docs-video-hero__thumb:hover .docs-video-hero__play-badge,
+.docs-video-hero__thumb:focus-visible .docs-video-hero__play-badge {
+  transform: scale(1.08);
+  background: #ff0000;
+}
+.docs-video-hero__play-badge svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: currentColor;
+}
+.docs-video-hero__eyebrow {
+  display: inline-block;
+  margin: 0 0 0.45rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--md-primary-bg-color);
+  background: var(--md-primary-fg-color);
+}
+.docs-video-hero__title {
+  margin: 0 0 0.45rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--md-default-fg-color);
+}
+.docs-video-hero__desc {
+  margin: 0 0 0.9rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+.docs-video-hero__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  color: var(--md-primary-bg-color) !important;
+  background: var(--md-primary-fg-color);
+}
+.docs-video-hero__cta:hover,
+.docs-video-hero__cta:focus-visible {
+  opacity: 0.92;
+}
+.docs-video-hero__cta svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+</style>
+
+<div class="docs-video-hero">
+  <a class="docs-video-hero__thumb" href="https://youtu.be/wtoHoIQpen8" target="_blank" rel="noopener noreferrer" aria-label="Watch Complete Beginner Installation Guide on YouTube">
+    <img src="assets/video-installation-guide.png" alt="EMHASS Companion: Complete Beginner Installation Guide">
+    <span class="docs-video-hero__play" aria-hidden="true">
+      <span class="docs-video-hero__play-badge">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </span>
+    </span>
+  </a>
+  <div>
+    <p class="docs-video-hero__eyebrow">Video walkthrough</p>
+    <p class="docs-video-hero__title">Complete Beginner Installation Guide</p>
+    <p class="docs-video-hero__desc">Follow the full setup from scratch: installing EMHASS and EMHASS Companion, connecting prices, solar, house load, battery and inverter, exploring the dashboard cards, and adding your first deferrable load.</p>
+    <a class="docs-video-hero__cta" href="https://youtu.be/wtoHoIQpen8" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      Watch on YouTube
+    </a>
+  </div>
+</div>
 
 <style>
 .docs-ai-search {
@@ -142,7 +274,7 @@ Three consequences worth knowing:
 ## Requirements
 
 - Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source, and logs EMHASS being unreachable (for example during an add-on update) as information rather than an error.
-- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. EMHASS 0.20.0 is supported. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20 refuses unknown server names with a 403).
+- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20+ refuses unknown server names with a 403).
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.
 
@@ -169,7 +301,7 @@ The add-on's address is filled in automatically if it is running.
 - **[Cost and savings](savings.md)** — what today actually cost, what it saved against a house with no solar and no battery, and what the next 24 hours look like.
 - **[Handing over control](handing_over_control.md)** — the migration path and safety behaviours.
 - **[Inverter control](inverter_control.md)** — configuring battery control: profiles available today, and the scripts fallback for any inverter. Fronius GEN24 owners want the [scripts recipe](fronius_gen24_scripts.md).
-- **[Several batteries and inverters](multiple_inverters.md)** (beta) — planning and controlling more than one battery or inverter.
+- **[Several batteries and inverters](multiple_inverters.md)** — planning and controlling more than one battery or inverter.
 - **[Network tariffs](network_tariffs.md)** — time-of-day network fees and demand (capacity) charges, for operators that bill more than a flat per-kWh rate.
 - **[Data sources](data_sources.md)** and **[Writing a profile](profiles.md)** — what ships built in, and how to add your own.
 - **[Troubleshooting](troubleshooting.md)** — isolating a data source, diagnosing a wrong-looking plan, resolving an infeasible optimisation.

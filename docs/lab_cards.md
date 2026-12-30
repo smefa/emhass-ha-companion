@@ -1,15 +1,15 @@
-# Lab cards (experimental)
+# Additional dashboard cards
 
-Five card designs that are being tried on real dashboards before any of them
-replaces what [Dashboard cards](dashboard_cards.md) documents. They ship in
-their own bundle, `frontend/emhass-cards-lab.js`, registered as a second
-Lovelace resource alongside the stable one — so an experiment cannot break a
-card an existing dashboard depends on, and the whole set can be withdrawn by
-deleting one file and one entry in `frontend.py`'s `BUNDLES`.
+Six more cards ship alongside the core cards in
+[Dashboard cards](dashboard_cards.md): two compact deferrable-load layouts,
+three status and overview cards, and a network tariff card. Each card family
+ships in its own Lovelace resource under `frontend.py`'s `BUNDLES` (sharing
+`emhass-core.js`) and registers automatically.
 
-They appear in the card picker as "EMHASS … (lab)". None of them is stable:
-names, options and behaviour will change, and the ones that do not earn their
-place will be deleted outright.
+They appear in the Home Assistant card picker under **EMHASS Companion**
+(for example **EMHASS Companion overview**, **EMHASS Companion status**,
+**EMHASS Companion health**, **EMHASS Companion tariff**,
+**EMHASS Companion load (swipe)**, and **EMHASS Companion load (strip)**).
 
 ## Two takes on one deferrable load
 
@@ -36,9 +36,9 @@ wrong. Dots below double as buttons on a desktop.
   as `13:30 – 15:30 · 3.0 kW`.
 
 **Enabled** is not on this card or the strip below, for the same reason it is
-not on the [shipping card](dashboard_cards.md): it takes the load out of the
-optimisation entirely, which is a setup decision rather than a daily one. The
-header still reads "Disabled" while it is off.
+not on the [deferrable load card](dashboard_cards.md): it takes the load out of
+the optimisation entirely, which is a setup decision rather than a daily one.
+The header still reads "Disabled" while it is off.
 
 ```yaml
 type: custom:emhass-deferrable-swipe-card
@@ -329,19 +329,20 @@ only ever "is this hour cheap", and one dimension fits in colour. A load block
 under the greenest part of the ribbon, or a charge block under the fattest part
 of the solar curve, is the optimiser explaining itself.
 
-The colours run from light blue through green, yellow and orange to red, and are
-tied to what is normal for your home rather than to the visible window alone.
-The card reads up to 30 days of the buy price from Home Assistant's history
-(whatever the recorder keeps) and treats the range between the 5th and 90th
-percentile as the usual spread. A day of only low prices therefore stays in the
-blues and greens, and a day of only high prices in the oranges and reds, but a
-window always covers at least half of the scale so a quiet day still shows three
-colours. A price of zero or less is always light blue; if your buy price includes fees
-and never gets that low, the blue end is simply the cheapest few percent of your own
-prices. Green comes early on the scale, so ordinary cheap prices are green rather
-than blue. The reference is refreshed twice a day. With less than two days
-of history, or if the buy price sensor is excluded from the recorder, the window's
-own cheapest and dearest prices span the whole scale instead.
+The colours run from deep blue and light blue through teal, green, lime, yellow
+and orange to red and purple, and are tied to what is normal for your home
+rather than to the visible window alone. The card reads up to 30 days of the buy
+price from Home Assistant's history (whatever the recorder keeps) and anchors
+the main light-blue-to-red ramp between the 1st percentile (never below zero)
+and the 90th percentile. Prices below the 1st percentile (or at or below zero)
+show in deep blue, and spikes above the 90th percentile fade from red into
+purple by the 98th percentile. A day of only low prices therefore stays in the
+blues, teals and greens, and a day of only high prices in the yellows, oranges,
+reds and purples, while a narrow window still spans at least two intervals of
+the main ramp so a quiet day keeps visible contrast. The reference is refreshed
+twice a day. With less than two days of history, or if the buy price sensor is
+excluded from the recorder, the window's own cheapest and dearest prices span
+the main ramp instead.
 
 - **Info boxes** — six value boxes, each set from a dropdown (see below).
 - **Import price** — the ribbon, with the cheapest and most expensive values
@@ -504,13 +505,12 @@ card, ribboned and desaturated so it never reads as broken.
 
 ## Notes for anyone editing these
 
-- Same constraints as the shipping bundle, on purpose, so a design that wins
-  moves across unchanged: plain custom elements, inline SVG, no Lit, no build
-  step, ES2017 only — no optional chaining, no nullish coalescing. Both are
-  checked by `tests/test_packaging.py`.
-- Unlike the shipping cards, these build their DOM once and update it in
-  place. A rebuild on every `hass` object would throw away the element under a
-  finger mid-drag, several times a second.
+- Same constraints across all card bundles: plain custom elements, inline SVG,
+  no Lit, no build step, ES2017 only (no optional chaining, no nullish
+  coalescing). Both are checked by `tests/test_packaging.py`.
+- These cards build their DOM once and update it in place. A rebuild on every
+  `hass` object would throw away the element under a finger mid-drag, several
+  times a second.
 - Hub entities are looked up by `domain.translation_key`, not by
   `translation_key` alone: `solar_surplus` is published twice, once as a
   sensor and once as a binary sensor.

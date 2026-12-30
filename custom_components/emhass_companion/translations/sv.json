@@ -174,7 +174,7 @@
         }
       },
       "pv": {
-        "title": "Solprognos",
+        "title": "Sol",
         "description": "Välj varifrån prognosen för solproduktion kommer.\n\n{profiles}\n\nInga paneler, eller en annan källa? Öppna **Avancerade inställningar**.",
         "data": {
           "profile": "Källa för solprognos"
@@ -195,6 +195,12 @@
       "pv_options": {
         "title": "Konfigurera {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Sensor för aktuell soleffekt"
+        },
+        "data_description": {
+          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
+        },
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
@@ -328,14 +334,10 @@
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
-            "description": "Verkningsgrader mellan DC och AC samt en valfri sensor för aktuell solelproduktion. Standardvärdena passar de flesta växelriktare.",
+            "description": "Verkningsgrader mellan DC och AC. Standardvärdena passar de flesta växelriktare.",
             "data": {
               "inverter_efficiency_dc_ac": "Verkningsgrad DC till AC",
-              "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC",
-              "pv_entity": "Sensor för aktuell soleffekt"
-            },
-            "data_description": {
-              "pv_entity": "Valfritt. Blandas in i det första steget av varje MPC-prognos, viktat av reglaget \"Live-värdets vikt\". Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last -- ingen separat sensor behövs där."
+              "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC"
             }
           }
         }
@@ -468,7 +470,8 @@
               "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
               "deadband_w": "Dödband (W)",
               "round_to": "Stegstorlek för effekt (%)",
-              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+              "standby_mode": "Standbyläge"
             }
           }
         }
@@ -566,7 +569,7 @@
         "title": "EMHASS Companion",
         "menu_options": {
           "load": "Husets förbrukning",
-          "pv": "Solprognos",
+          "pv": "Sol",
           "battery": "Batteri",
           "inverter_settings": "Växelriktare",
           "primary_inverter": "Primär växelriktare",
@@ -770,7 +773,7 @@
         }
       },
       "pv": {
-        "title": "Solprognos",
+        "title": "Sol",
         "description": "Ändra varifrån solprognosen kommer, eller justera källan du använder. Efter en uppdatering kan en profils standardval ha fått fler poster; de erbjuds här i stället för att sättas åt dig.\n\n{profiles}",
         "data": {
           "profile": "Källa för solprognos"
@@ -791,13 +794,18 @@
       "pv_options": {
         "title": "Konfigurera {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Sensor för aktuell soleffekt"
+        },
+        "data_description": {
+          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
+        },
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
             "description": "Tolkningsdetaljer och fasta alternativnamn. Standardvärdena passar de flesta installationer."
           }
-        },
-        "data": {}
+        }
       },
       "battery": {
         "title": "Batteri",
@@ -886,14 +894,10 @@
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
-            "description": "Verkningsgrader mellan DC och AC samt en valfri sensor för aktuell solelproduktion. Standardvärdena passar de flesta växelriktare.",
+            "description": "Verkningsgrader mellan DC och AC. Standardvärdena passar de flesta växelriktare.",
             "data": {
               "inverter_efficiency_dc_ac": "Verkningsgrad DC till AC",
-              "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC",
-              "pv_entity": "Sensor för aktuell soleffekt"
-            },
-            "data_description": {
-              "pv_entity": "Valfritt. Blandas in i det första steget av varje MPC-prognos, viktat av reglaget \"Live-värdets vikt\". Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last -- ingen separat sensor behövs där."
+              "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC"
             }
           }
         }
@@ -1069,7 +1073,8 @@
               "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
               "deadband_w": "Dödband (W)",
               "round_to": "Stegstorlek för effekt (%)",
-              "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+              "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+              "standby_mode": "Standbyläge"
             }
           }
         }
@@ -1202,7 +1207,7 @@
         "data": {
           "lp_solver_timeout": "Lösarens tidsgräns",
           "lp_solver_mip_rel_gap": "Lösarens godtagna avvikelse",
-          "fleet_enabled": "Flera batterier eller växelriktare (beta)"
+          "fleet_enabled": "Flera batterier eller växelriktare"
         },
         "data_description": {
           "lp_solver_timeout": "Sekunder som lösaren får söka innan den måste stoppa (lp_solver_timeout). Standard 45, högst 240 (anropet till EMHASS ger upp efter 300). Långa horisonter eller många styrbara laster och värmetankar kan behöva mer.",
@@ -2357,13 +2362,13 @@
     "inverter": {
       "entry_type": "Växelriktare",
       "initiate_flow": {
-        "user": "Lägg till växelriktare (beta)",
+        "user": "Lägg till växelriktare",
         "reconfigure": "Redigera växelriktare"
       },
       "step": {
         "user": {
           "title": "Lägg till en växelriktare",
-          "description": "Ytterligare en växelriktare på anläggningen, med batteri och/eller sol bakom sig. Den första växelriktaren ställs in under Konfigurera. Detta är en beta för anläggningar med flera batterier eller växelriktare; EMHASS {min_version} eller nyare krävs.",
+          "description": "Ytterligare en växelriktare på anläggningen, med batteri och/eller sol bakom sig. Den första växelriktaren ställs in under Konfigurera. EMHASS {min_version} eller nyare krävs.",
           "data": {
             "name": "Namn",
             "has_battery": "Det finns ett batteri på den här växelriktaren",
@@ -2527,7 +2532,7 @@
       },
       "abort": {
         "emhass_too_old": "Flera batterier och växelriktare kräver EMHASS {min_version} eller nyare.",
-        "primary_pv_native": "Den första växelriktaren använder EMHASS egen solprognos, som flera växelriktare inte kan använda. Välj en annan källa under Konfigurera → Solprognos först.",
+        "primary_pv_native": "Den första växelriktaren använder EMHASS egen solprognos, som flera växelriktare inte kan använda. Välj en annan källa under Konfigurera → Sol först.",
         "no_profiles": "Inga profiler för solprognos är tillgängliga."
       }
     },
@@ -2641,14 +2646,10 @@
           "sections": {
             "advanced": {
               "name": "Avancerade inställningar",
-              "description": "Verkningsgrader mellan DC och AC samt en valfri sensor för aktuell solelproduktion. Standardvärdena passar de flesta växelriktare.",
+              "description": "Verkningsgrader mellan DC och AC. Standardvärdena passar de flesta växelriktare.",
               "data": {
                 "inverter_efficiency_dc_ac": "Verkningsgrad DC till AC",
-                "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC",
-                "pv_entity": "Sensor för aktuell soleffekt"
-              },
-              "data_description": {
-                "pv_entity": "Valfritt. Blandas in i det första steget av varje MPC-prognos, viktat av reglaget \"Live-värdets vikt\". Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last -- ingen separat sensor behövs där."
+                "inverter_efficiency_ac_dc": "Verkningsgrad AC till DC"
               }
             }
           }
@@ -2781,7 +2782,8 @@
                 "min_write_interval_s": "Minsta antal sekunder mellan skrivningar",
                 "deadband_w": "Dödband (W)",
                 "round_to": "Stegstorlek för effekt (%)",
-                "ac_charge_enabled_option": "Nätladdning på: alternativnamn"
+                "ac_charge_enabled_option": "Nätladdning på: alternativnamn",
+                "standby_mode": "Standbyläge"
               }
             }
           }

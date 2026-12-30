@@ -486,6 +486,11 @@ class DeferrableRuntime:
     # arriving in that gap must not be allowed to throw away a restored idle
     # window on the strength of a command nobody has issued.
     commands_seen: bool = field(default=False, repr=False)
+    # Set when an armed on-demand request is restored after a restart with
+    # prior commanded time and seen_running already latched. Bridges
+    # mid_program() across a restart that lands during a low-power phase dip
+    # (when running_since, off_since, and commanded_since are all empty).
+    restored_mid_program: bool = field(default=False, repr=False)
     # Latched by the first reading at or above the running threshold since the
     # request was armed. Its absence is what separates "the appliance finished"
     # from "the appliance never started", which otherwise read identically: no
@@ -928,6 +933,7 @@ class DeferrableRuntime:
             if self.commanded_since is None:
                 self.commanded_since = now
             return
+        self.restored_mid_program = False
         if self.commanded_since is None:
             return
         anchor = self.commanded_since
@@ -961,16 +967,34 @@ class DeferrableRuntime:
         keeps an appliance that merely drew power on its own out of it, and
         only an unbroken one, since a load that may be split gains nothing
         from being called on.
+
+        Across a restart that lands during a low-power dip, ``off_since`` and
+        ``commanded_since`` are empty, so an armed on-demand request restored
+        with prior commanded time and ``seen_running`` bridges the gap via
+        ``restored_mid_program`` until live tracking takes over or the executor
+        stops commanding it.
         """
-        return (
-            not self.is_sequence
-            and self.single_constant
-            and self.metered
-            and self.is_commanded
+        if (
+            self.is_sequence
+            or not self.single_constant
+            or not self.metered
+            or self.idle_for(now) >= self.idle_window(step_minutes)
+        ):
+            return False
+        if (
+            self.is_commanded
             and self.off_since is not None
             and self.commanded_since is not None
             and self.off_since >= self.commanded_since
-            and self.idle_for(now) < self.idle_window(step_minutes)
+        ):
+            return True
+        return (
+            self.restored_mid_program
+            and self.on_demand
+            and self.requested
+            and self.idle_counts
+            and bool(self.recent_readings)
+            and self.recent_readings[-1][1] is not None
         )
 
     @property
@@ -1003,6 +1027,8 @@ class DeferrableRuntime:
                 self.sequence_cycle.seen_running = True
                 self.sequence_changed()
             self.seen_running = True
+            if self.is_commanded:
+                self.restored_mid_program = False
             if self.running_since is None:
                 self.running_since = now
                 self.off_since = None
@@ -1183,6 +1209,7 @@ class DeferrableRuntime:
         self.commanded_since = now if self.is_commanded else None
         self.seen_running = False
         self.idle_since = None
+        self.restored_mid_program = False
         if self.is_sequence:
             self.sequence_changed()
 
@@ -1210,6 +1237,7 @@ class DeferrableRuntime:
         self.commanded_since = None
         self.seen_running = False
         self.idle_since = None
+        self.restored_mid_program = False
         self.last_completion_reason = reason
         self.last_completion_at = now or dt_util.utcnow()
         if ran:
@@ -1913,6 +1941,13 @@ class DeferrableRegistry:
         started = dt_util.utcnow()
         for load in self._loads.values():
             load.apply_restored_runtime(started)
+            if (
+                load.restored_mid_program
+                and load.control_entity
+                and (ctrl := self.hass.states.get(load.control_entity)) is not None
+                and ctrl.state == STATE_OFF
+            ):
+                load.restored_mid_program = False
         sources = {
             load.running_source: None for load in self._loads.values() if load.running_source
         }

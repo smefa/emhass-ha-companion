@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 import logging
+import math
 import re
 from typing import Any
 
@@ -211,6 +212,8 @@ _SNOW_SAVE_DELAY = 30
 _PRICE_CALIBRATION_STORE_VERSION = 1
 _PRICE_CALIBRATION_SAVE_DELAY = 60
 _RESERVE_STORE_VERSION = 1
+_TERMINAL_LOAD_STORE_VERSION = 1
+_TERMINAL_LOAD_MAX_AGE = timedelta(hours=24)
 _SETTINGS_REFRESH_DELAY = 3
 
 # How long the coordinator keeps building the load forecast itself after a run
@@ -554,6 +557,12 @@ class EmhassData:
     sell_price_valid_until: datetime | None = None
     """Exclusive end of the last real published sell-price interval, derived
     from the unblended sell source for live metering."""
+    price_forecast_from: datetime | None = None
+    """Start of the first forecast-only buy-price slot, computed before
+    ``buy_price`` is trimmed to the rolling window."""
+    sell_price_forecast_from: datetime | None = None
+    """Start of the first forecast-only sell-price slot, computed before
+    ``sell_price`` is trimmed to the rolling window."""
     last_infeasibility: list[Finding] = field(default_factory=list)
     """What infeasibility.py found when this run came back infeasible.
 
@@ -566,6 +575,13 @@ class EmhassData:
             return self.load_order.index(subentry_id)
         except ValueError:
             return None
+
+
+def _first_forecast_time(series: Series | None, source_end: datetime | None) -> datetime | None:
+    """First timestamp in ``series`` strictly after ``source_end``, or None."""
+    if not series or source_end is None:
+        return None
+    return next((p.time for p in series if p.time > source_end), None)
 
 
 def _set_load_forecast_method(settings: dict[str, Any], method: str) -> None:
@@ -752,6 +768,16 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         self._soc_history_merged_day: date | None = None
         self._soc_day_store: Store[dict[str, Any]] = Store(
             hass, _SOC_DAY_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_soc_day"
+        )
+        # Last plan's p_load series, persisted so a settings-only load profile
+        # (such as mlforecaster) can still optimise end_soc_target on the very
+        # first run after a Home Assistant restart instead of falling back to
+        # soc_final = soc_init.
+        self._last_plan_load: Series | None = None
+        self._last_plan_load_saved_at: datetime | None = None
+        self._last_plan_load_source: dict[str, Any] | None = None
+        self._terminal_load_store: Store[dict[str, Any]] = Store(
+            hass, _TERMINAL_LOAD_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_terminal_load"
         )
 
         self._unsub_tick: Callable[[], None] | None = None
@@ -2354,6 +2380,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if self._soc_day_range is not None:
                 publish_soc_day_range(self._soc_day_range, plan.series("soc_percent"), inputs.now)
                 await self._save_soc_day_range()
+            if last_run.ok and not last_run.infeasible:
+                p_load = plan.series("p_load")
+                if p_load:
+                    self._last_plan_load = p_load
+                    self._last_plan_load_saved_at = inputs.now
+                    self._last_plan_load_source = self._terminal_load_source_signature()
+                    await self._save_terminal_load(p_load, inputs.now)
 
         warnings = built.warnings
         if built.snapshot is not None:
@@ -2364,6 +2397,15 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             warnings = [*warnings, *(f"EMHASS: {message}" for message in last_run.warnings)]
             if plan is not None:
                 warnings.extend(plan.warnings)
+
+        buy_source_end = inputs.price_source_end or (
+            inputs.buy_price.end if inputs.buy_price else None
+        )
+        sell_source_end = (
+            inputs.sell_price_source_end
+            if inputs.sell_price_source_end is not None
+            else buy_source_end
+        )
 
         return EmhassData(
             plan=plan,
@@ -2391,10 +2433,11 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             soc_day_range=self._soc_day_range,
             last_action=action,
             # Before the trim above, deliberately -- see the field's docstring.
-            price_source_end=inputs.price_source_end
-            or (inputs.buy_price.end if inputs.buy_price else None),
+            price_source_end=buy_source_end,
             sell_price_source_end=inputs.sell_price_source_end,
             sell_price_valid_until=inputs.sell_price_valid_until,
+            price_forecast_from=_first_forecast_time(inputs.buy_price, buy_source_end),
+            sell_price_forecast_from=_first_forecast_time(inputs.sell_price, sell_source_end),
             # Only a genuinely successful solve counts. "no-run" trips the
             # staleness watchdog outright; infeasible leaves it counting down
             # from the kept plan's own solve (above). Either way the executor
@@ -2758,7 +2801,74 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             translation_placeholders={"entity": SOLCAST_DAY3_ENTITY},
         )
 
-    def _load_for_terminal(self, load: Series) -> tuple[Series | None, str]:
+    def _terminal_load_source_signature(self) -> dict[str, Any]:
+        """Fingerprint of the configured load source for cache validation."""
+        load_cfg = self.config.load
+        return {
+            "key": load_cfg.key,
+            "options": dict(load_cfg.options),
+        }
+
+    async def async_load_terminal_load(self) -> None:
+        """Restore the last plan's ``p_load`` series if still recent.
+
+        Gives ``decide_end_soc`` a load shape on the first post-restart solve
+        when the configured load profile delegates forecasting to EMHASS.
+        """
+        try:
+            stored = await self._terminal_load_store.async_load()
+        except Exception:  # a missing or corrupt store must not block setup
+            _LOGGER.debug("Could not load persisted terminal load series", exc_info=True)
+            return
+        if not isinstance(stored, dict):
+            return
+        expected_source = self._terminal_load_source_signature()
+        if stored.get("source") != expected_source:
+            return
+        saved_at_raw = stored.get("saved_at")
+        saved_at = dt_util.parse_datetime(saved_at_raw) if isinstance(saved_at_raw, str) else None
+        if saved_at is None or saved_at.tzinfo is None:
+            return
+        if dt_util.utcnow() - dt_util.as_utc(saved_at) > _TERMINAL_LOAD_MAX_AGE:
+            return
+        raw_points = stored.get("points")
+        if not isinstance(raw_points, list):
+            return
+        points: list[Point] = []
+        for item in raw_points:
+            if not isinstance(item, list | tuple) or len(item) != 2:
+                continue
+            ts_raw, val = item
+            ts = dt_util.parse_datetime(ts_raw) if isinstance(ts_raw, str) else None
+            if (
+                ts is None
+                or ts.tzinfo is None
+                or isinstance(val, bool)
+                or not isinstance(val, int | float)
+                or not math.isfinite(val)
+            ):
+                continue
+            points.append(Point(time=dt_util.as_utc(ts), value=float(val)))
+        if points:
+            self._last_plan_load = Series(points)
+            self._last_plan_load_saved_at = dt_util.as_utc(saved_at)
+            self._last_plan_load_source = expected_source
+
+    async def _save_terminal_load(self, series: Series, now: datetime) -> None:
+        try:
+            await self._terminal_load_store.async_save(
+                {
+                    "source": self._terminal_load_source_signature(),
+                    "saved_at": dt_util.as_utc(now).isoformat(),
+                    "points": [[point.time.isoformat(), point.value] for point in series],
+                }
+            )
+        except Exception:  # losing the cache only affects the first post-restart run
+            _LOGGER.debug("Could not store persisted terminal load series", exc_info=True)
+
+    def _load_for_terminal(
+        self, load: Series, now: datetime | None = None
+    ) -> tuple[Series | None, str]:
         """The load series terminal.decide_end_soc should reason about.
 
         Most load profiles hand the companion a real forecast, used as-is.
@@ -2782,6 +2892,17 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             borrowed = self.data.plan.series("p_load")
             if borrowed:
                 return borrowed, LOAD_SOURCE_LAST_PLAN
+        if (
+            self._last_plan_load
+            and self._last_plan_load_source == self._terminal_load_source_signature()
+        ):
+            reference_now = now if now is not None else dt_util.utcnow()
+            saved_at = self._last_plan_load_saved_at
+            if (
+                saved_at is None
+                or dt_util.as_utc(reference_now) - saved_at <= _TERMINAL_LOAD_MAX_AGE
+            ):
+                return self._last_plan_load, LOAD_SOURCE_LAST_PLAN
         return None, LOAD_SOURCE_PROFILE
 
     async def _build(self, action: str) -> tuple[PayloadInputs, PayloadResult]:
@@ -2992,10 +3113,19 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if fleet_mode
             else (bool(config.pv.key) and settings.get("set_use_pv", True) is not False)
         )
-        pv_sent = bool(pv) and all(bool(series) for series in pv_array_series.values())
+        if fleet_mode:
+            pv_sent = bool(topology.pv_arrays) and all(
+                bool(pv if array.id == PRIMARY_PV_ARRAY_ID else pv_array_series.get(array.id))
+                for array in topology.pv_arrays
+            )
+        else:
+            pv_sent = bool(pv)
         if action == ACTION_MPC and pv_used and (not load or not pv_sent):
             load = (
-                await self._ensure_history_fetchable(settings, now, horizon_end, bool(load)) or load
+                await self._ensure_history_fetchable(
+                    settings, now, horizon_end, bool(load), pv_sent=pv_sent
+                )
+                or load
             )
 
         # Whether this request will carry a load series at all -- read off the
@@ -3066,7 +3196,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             )
         end_soc: EndSocDecision | None = None
         if battery_view.enabled and soc_init is not None:
-            load_for_terminal, load_source = self._load_for_terminal(load)
+            load_for_terminal, load_source = self._load_for_terminal(load, now)
             # The end-of-horizon target must count on the same sun the plan
             # does, or a snowed-in house ends the horizon empty, waiting for
             # a replenishment the scaled forecast never promised.
@@ -4078,6 +4208,8 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         now: datetime,
         horizon_end: datetime,
         has_load_series: bool = False,
+        *,
+        pv_sent: bool = True,
     ) -> Series | None:
         """Make the history fetch of a series-less MPC run succeed, or avoid it.
 
@@ -4090,9 +4222,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         for any day". It surfaced when the load forecaster finished training,
         the first time a request carried no series. The PV sensor is named
         here: the profile's own, else the live PV entity. With neither, nothing
-        can satisfy the fetch, so the in-house series is returned to send instead
-        (which only avoids the fetch when a PV series is sent as well; with native
-        PV forecasting EMHASS fetches regardless, and the run is left to report it).
+        can satisfy the fetch, so when a PV series is sent the in-house load
+        series is returned to send instead (which lets EMHASS skip history
+        retrieval). With native PV forecasting (``pv_sent=False``), EMHASS
+        fetches history regardless of whether a load series is sent, so falling
+        back would only downgrade the load forecast without avoiding the fetch;
+        in that case the configured load forecast is kept and EMHASS uses its
+        own saved ``sensor_power_photovoltaics``.
         """
         if settings.get(EMHASS_CONF_SENSOR_PV):
             return None
@@ -4100,11 +4236,12 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             settings[EMHASS_CONF_SENSOR_PV] = self.config.pv_live_entity
             return None
         sensor = settings.get(EMHASS_CONF_SENSOR_LOAD)
-        if not sensor or has_load_series:
+        if not sensor or has_load_series or not pv_sent:
             return None
         _LOGGER.warning(
-            "No live PV sensor is configured, so EMHASS cannot fetch the history it "
-            "needs without a load series; sending the integration's own load series"
+            "No live PV sensor is configured (Configure -> Solar), so EMHASS cannot "
+            "fetch the history it needs without a load series; sending the "
+            "integration's own load series"
         )
         method, series = await self._load_forecast_fallback(sensor, now, horizon_end)
         _set_load_forecast_method(settings, method)

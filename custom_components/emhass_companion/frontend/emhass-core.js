@@ -505,29 +505,39 @@ const PRICE_REFERENCE_MIN_MS = 2 * 86400000;
  */
 const PRICE_REFERENCE_REFRESH_MS = 12 * 3600000;
 const PRICE_REFERENCE_RETRY_MS = 30 * 60000;
-/** The share of a price's low and high tails that no longer move the scale. */
-const PRICE_REFERENCE_LOW = 0.05;
+/** P1 is the low end of the main ramp; below it is deep blue. P90 is red; P98+ is purple. */
+const PRICE_REFERENCE_LOW = 0.01;
 const PRICE_REFERENCE_HIGH = 0.9;
-/** Light blue, green, yellow, orange, red; green and red follow the theme. */
-const PRICE_RAMP = ["#4fc3f7", "var(--emh-ok)", "#fdd835", "#fb8c00", "var(--emh-bad)"];
+const PRICE_REFERENCE_PEAK = 0.98;
+const PRICE_DEEP_BLUE = "#1e88e5";
+const PRICE_PURPLE = "#ab47bc";
+/** Light blue, mint-teal, green, bright lime, yellow, orange, red; green and red follow the theme. */
+const PRICE_RAMP = [
+  "#4fc3f7",
+  "#1de9b6",
+  "var(--emh-ok)",
+  "#b2ff59",
+  "#fdd835",
+  "#fb8c00",
+  "var(--emh-bad)",
+];
 /**
- * Where each colour sits along the home's usual price range. Not evenly
- * spaced: blue is only the very cheapest prices, so green comes early and
- * covers the usual cheap-to-average range, and the warm colours share the rest.
+ * Where each colour sits along the home's usual P1-to-P90 price range.
+ * Below P1 (or <= 0) is deep blue; above P90 fades from red into purple at P98.
  */
-const PRICE_STOPS = [0, 0.12, 0.4, 0.7, 1];
-/** A window of prices always spans this much of the ramp: three colours. */
-const PRICE_MIN_SPAN = 0.5;
+const PRICE_STOPS = [0, 0.1, 0.22, 0.36, 0.5, 0.75, 1];
+/** A window of prices always spans at least two intervals of the 6-interval main ramp. */
+const PRICE_MIN_SPAN = 1 / 3;
 
 /**
- * The prices this home normally sees, as the low and high end of a scale.
+ * The prices this home normally sees, as the low, high and peak ends of a scale.
  *
  * Time-weighted percentiles of a recorded, stepped price series: each price
  * counts for as long as it was in force, so a sensor that logs every few
- * minutes does not outvote one that logs on change. The tails are left out,
- * since one negative-price hour or one spike would otherwise stretch the scale
- * and squash every ordinary day into a single colour. The low end is never
- * below zero: a free or negative price is always the coolest colour.
+ * minutes does not outvote one that logs on change. P1 (never below zero) and
+ * P90 anchor the main blue-to-red ramp so a lone spike cannot stretch the
+ * scale and squash every ordinary day into a single colour, while P98 marks
+ * where extreme spikes reach full purple.
  *
  * Null when the series is shorter than two days or has no spread, which makes
  * the caller fall back on the window's own range.
@@ -556,7 +566,8 @@ function priceReference(points, now) {
   };
   const low = Math.max(at(PRICE_REFERENCE_LOW), 0);
   const high = at(PRICE_REFERENCE_HIGH);
-  return high > low ? { low, high } : null;
+  const peak = at(PRICE_REFERENCE_PEAK);
+  return high > low ? { low, high, peak } : null;
 }
 
 const priceReferences = new Map();
@@ -572,16 +583,19 @@ function loadStoredPriceReference(entityId, now) {
       !saved ||
       saved.p0 !== PRICE_REFERENCE_LOW ||
       saved.p1 !== PRICE_REFERENCE_HIGH ||
+      saved.p2 !== PRICE_REFERENCE_PEAK ||
       !Number.isFinite(saved.low) ||
       saved.low < 0 ||
       !Number.isFinite(saved.high) ||
       !(saved.high > saved.low) ||
+      !Number.isFinite(saved.peak) ||
+      saved.peak < saved.high ||
       !Number.isFinite(saved.at)
     ) {
       return null;
     }
     return {
-      ref: { low: saved.low, high: saved.high },
+      ref: { low: saved.low, high: saved.high, peak: saved.peak },
       at: saved.at <= now ? saved.at : 0,
     };
   } catch (_) {
@@ -591,7 +605,7 @@ function loadStoredPriceReference(entityId, now) {
 
 function saveStoredPriceReference(entityId, ref, at) {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return;
+    if (typeof window === "undefined" || !window.localStorage) return null;
     const key = PRICE_REFERENCE_STORAGE_PREFIX + entityId;
     if (ref) {
       window.localStorage.setItem(
@@ -599,9 +613,11 @@ function saveStoredPriceReference(entityId, ref, at) {
         JSON.stringify({
           low: ref.low,
           high: ref.high,
+          peak: ref.peak,
           at,
           p0: PRICE_REFERENCE_LOW,
           p1: PRICE_REFERENCE_HIGH,
+          p2: PRICE_REFERENCE_PEAK,
         }),
       );
     } else {
@@ -691,36 +707,48 @@ function rampPlace(position) {
  * `lo` and `hi` are the window's own cheapest and dearest prices; `ref` is
  * the home's usual range, or null. With a reference the colour is tied to
  * what the price means -- a day of only low prices stays in the blues and
- * greens, a day of only high ones in the oranges and reds -- but the window is
- * never allowed to cover less than half of the ramp, so a dull day still
- * shows three colours. Without one, the window's own range fills the ramp.
- * A price of zero or less is always the coolest colour.
+ * greens, a day of only high ones in the yellows, oranges and reds -- while a
+ * narrow window still spans at least `PRICE_MIN_SPAN` of the ramp. Without one,
+ * the window's own range fills the ramp. A price of zero or less is always the
+ * coolest colour.
  *
  * Returns a function from a price to a CSS colour.
  */
 function priceScale(lo, hi, ref) {
   const clamp = (value, from, to) => Math.min(Math.max(value, from), to);
+  const hasRef = Boolean(ref && ref.high > ref.low);
   const flat = !(hi > lo);
   let place;
-  if (!ref || !(ref.high > ref.low)) {
-    place = (v) => (flat ? 0.25 : (v - lo) / (hi - lo));
+  if (!hasRef) {
+    place = (v) => (flat ? 1 / 3 : (v - lo) / (hi - lo));
   } else {
     const absolute = (v) => rampPlace(clamp((v - ref.low) / (ref.high - ref.low), 0, 1));
-    const from = absolute(lo);
-    const to = absolute(hi);
-    if (flat || to - from >= PRICE_MIN_SPAN) {
+    const loCap = Math.max(lo, ref.low);
+    const hiCap = Math.min(hi, ref.high);
+    const from = absolute(loCap);
+    const to = absolute(hiCap);
+    if (flat || !(hiCap > loCap) || to - from >= PRICE_MIN_SPAN) {
       place = absolute;
     } else {
       const start = clamp((from + to) / 2 - PRICE_MIN_SPAN / 2, 0, 1 - PRICE_MIN_SPAN);
-      place = (v) => start + (PRICE_MIN_SPAN * (v - lo)) / (hi - lo);
+      place = (v) => start + (PRICE_MIN_SPAN * (v - loCap)) / (hiCap - loCap);
     }
   }
   const stops = PRICE_RAMP.length - 1;
+  const hasPeak = hasRef && Number.isFinite(ref.peak) && ref.peak >= ref.high;
   return (v) => {
-    const where = v <= 0 ? 0 : clamp(place(v), 0, 1) * stops;
+    if (v <= 0 || (hasRef && v < ref.low)) return PRICE_DEEP_BLUE;
+    if (hasPeak && v > ref.high) {
+      if (!(ref.peak > ref.high)) return PRICE_PURPLE;
+      const mix = Math.round(clamp((v - ref.high) / (ref.peak - ref.high), 0, 1) * 100);
+      if (mix <= 0) return PRICE_RAMP[stops];
+      if (mix >= 100) return PRICE_PURPLE;
+      return `color-mix(in srgb, ${PRICE_PURPLE} ${mix}%, ${PRICE_RAMP[stops]})`;
+    }
+    const where = clamp(place(v), 0, 1) * stops;
     const index = Math.min(Math.floor(where), stops - 1);
     const mix = Math.round((where - index) * 100);
-    if (mix <= 0) return PRICE_RAMP[index];
+    if (mix <= 0 || PRICE_RAMP[index] === PRICE_RAMP[index + 1]) return PRICE_RAMP[index];
     if (mix >= 100) return PRICE_RAMP[index + 1];
     return `color-mix(in srgb, ${PRICE_RAMP[index + 1]} ${mix}%, ${PRICE_RAMP[index]})`;
   };

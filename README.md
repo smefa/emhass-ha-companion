@@ -7,11 +7,25 @@
 
 EMHASS automatically analyzes your solar forecasts, household usage patterns, and dynamic grid pricing to schedule your batteries and heavy appliances for maximum financial savings.
 
+🎬 **[Watch the Complete Beginner Installation Guide (YouTube)](https://youtu.be/wtoHoIQpen8)**
 📖 **[Full documentation](https://smefa.github.io/emhass-ha-companion/)**
 💬 **[Join the Discord](https://discord.gg/wvavNscm8)** for questions and feedback
 
 \* (Not really AI but thats what everyone calls it. Rather MILP / MPC)
 > The docs site has a plain, screen-by-screen [User Guide](https://smefa.github.io/emhass-ha-companion/guide/) alongside the technical reference below.
+
+---
+
+## Video: Complete Beginner Installation Guide
+
+> [!TIP]
+> **New to EMHASS Companion? Watch the step-by-step video walkthrough first.**
+>
+> [![EMHASS Companion: Complete Beginner Installation Guide](docs/assets/video-installation-guide.png)](https://youtu.be/wtoHoIQpen8)
+>
+> **[▶ Watch on YouTube: Complete Beginner Installation Guide](https://youtu.be/wtoHoIQpen8)**
+>
+> Walks through installing EMHASS and EMHASS Companion, connecting electricity prices, solar forecast, house load, battery and inverter, exploring the dashboard cards, and setting up your first deferrable load.
 
 ---
 
@@ -62,8 +76,8 @@ Three consequences worth knowing:
 
 ## Requirements
 
-- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source. 
-- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20 refuses unknown server names with a 403).
+- Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source.
+- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20+ refuses unknown server names with a 403).
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.
 

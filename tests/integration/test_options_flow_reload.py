@@ -1015,10 +1015,34 @@ async def test_the_pv_picker_reports_no_choice_instead_of_guessing(
     assert result["errors"] == {"base": "profile_required"}
 
 
-async def test_the_live_pv_sensor_lives_on_the_inverter_step_and_survives_a_battery_save(
+async def test_the_live_pv_sensor_lives_on_the_solar_step_and_survives_inverter_and_battery_saves(
     hass: HomeAssistant,
 ) -> None:
     entry = await _setup_entry(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "pv"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"profile": "pv/emhass_native"}
+    )
+    assert result["step_id"] == "pv_options"
+    assert "pv_entity" in [str(key) for key in result["data_schema"].schema]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "peak_power_w": 5000,
+            "inverter_power_w": 5000,
+            "surface_tilt": 30,
+            "surface_azimuth": 180,
+            "pv_entity": "sensor.pv_now",
+        },
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["pv_entity"] == "sensor.pv_now"
+    assert "pv_entity" not in entry.options["pv"]["profile_options"]
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -1029,7 +1053,7 @@ async def test_the_live_pv_sensor_lives_on_the_inverter_step_and_survives_a_batt
         {
             "hybrid_inverter": False,
             "inverter_ac_output_max_w": 0,
-            "advanced": {"pv_entity": "sensor.pv_now"},
+            "advanced": {},
         },
     )
     assert result["type"] == "create_entry"
@@ -1046,6 +1070,59 @@ async def test_the_live_pv_sensor_lives_on_the_inverter_step_and_survives_a_batt
     assert result["type"] == "create_entry"
     assert entry.options["pv_entity"] == "sensor.pv_now"
     assert entry.options["battery"]["hybrid_inverter"] is False
+
+
+async def test_live_pv_sensor_remains_editable_when_primary_is_no_solar_but_secondary_has_pv(
+    hass: HomeAssistant,
+) -> None:
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.emhass_companion.const import (
+        CONF_FLEET_PV,
+        CONF_HAS_BATTERY,
+        CONF_HAS_SOLAR,
+        CONF_INVERTER_NAME,
+        CONF_USE_PRIMARY_PV,
+        SUBENTRY_TYPE_INVERTER,
+    )
+
+    entry = await _setup_entry(hass)
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data={
+                CONF_INVERTER_NAME: "Garage",
+                CONF_HAS_BATTERY: False,
+                CONF_HAS_SOLAR: True,
+                CONF_USE_PRIMARY_PV: False,
+                CONF_FLEET_PV: {
+                    "profile": "pv/generic_attribute",
+                    "profile_options": {"entities": ["sensor.garage_pv"]},
+                },
+            },
+            subentry_type=SUBENTRY_TYPE_INVERTER,
+            title="Garage",
+            unique_id="garage_inv",
+        ),
+    )
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "pv"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"profile": "pv/none"}
+    )
+    assert result["type"] == "form"
+    assert result["step_id"] == "pv_options"
+    assert [str(key) for key in result["data_schema"].schema] == ["pv_entity"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"pv_entity": "sensor.site_pv"}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["pv_entity"] == "sensor.site_pv"
+    assert entry.options[CONF_PV] == {"profile": "pv/none", "profile_options": {}}
 
 
 async def test_the_load_picker_has_one_mutually_exclusive_selector(
@@ -1529,7 +1606,6 @@ async def test_single_battery_options_flow_menu_schemas_and_output_are_unchanged
                 "advanced": {
                     "inverter_efficiency_dc_ac": 0.97,
                     "inverter_efficiency_ac_dc": 0.96,
-                    "pv_entity": "sensor.pv_power",
                 },
             },
         )

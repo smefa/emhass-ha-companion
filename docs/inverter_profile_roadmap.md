@@ -6,43 +6,38 @@ way. To configure battery control with what ships today, see
 
 **Status:** the framework is built. The profile catalogue is meant to grow by
 contribution, one inverter at a time, using
-**[inverter_profile_template.yaml](inverter_profile_template.yaml)** — a single
+**[inverter_profile_template.yaml](inverter_profile_template.yaml)**, a single
 self-contained file to copy. The goal was to make contributing an inverter
 cheap, not to ship every inverter up front.
 
 Built (schema `version: 2`, all tested):
 
-- `control:` block — archetype, power unit, sign, lifetime, deadband, write floor
+- `control:` block: archetype, power unit, sign, lifetime, deadband, write floor (`min_write_interval_s`), `restore_required`, `restore_may_be_empty`
 - engine-side unit conversion (`w` / `kw` / `percent_of_rated` / `percent_hundredths`)
-  plus `charge_boost`, `invert_sign` and `round_to`
+  plus `charge_boost`, `invert_sign`, `round_to`, and per-profile advanced write-frequency options
 - lifetime-driven re-issue, replacing the single global deadband
-- `prepare` once per session, `restore` on shutdown / unload / control-off
+- `prepare` once per session, `restore` on stale plan, control switch off, unload / reload, and `EVENT_HOMEASSISTANT_STOP`
 - `suggest:` entity pre-fill in the setup form
-- `p_pv_curtailment` on `PlanRow`; `curtail` / `allow_grid_charge` action names
+- `p_pv_curtailment` on `PlanRow`; `curtail` / `uncurtail` and `allow_grid_charge` / `block_grid_charge` action names
+- `no_discharge_to_grid` passed to actions when *Block battery export to grid* is enabled
+- `emhass_companion_inverter_write` event (including `dry_run: true` when control is off)
+- multi-inverter support (see [Several batteries and inverters](multiple_inverters.md))
 
-Shipped built-in inverter profiles:
+Shipped built-in inverter profiles (12 hardware profiles plus Scripts):
 
-- **Sungrow SH-RT** — the first profile built against the template, for the
-  mkaiser Modbus package. The only one validated against real hardware.
-- **Sungrow SH-T 15–25 kW** *(untested)* — same package, same registers; a
-  separate entry because of the 5000 W default power ceiling, the T-series
-  export-limit scaling history and the SBH pack's different Modbus path.
-- **Huawei SUN2000 M1 / MB0** *(untested)* — `wlcrs/huawei_solar`,
-  `command_with_duration`, the first profile using `lifetime: expires`.
-- **Deye SUN-5K–25K-SG01HP3-EU** *(tested OK, user report)* — `davidrapan/ha-solarman`.
-- **SolaX X3-Hybrid G4 / X3-Ultra** *(untested)* — `solax_modbus`, the first
-  `signed_power` profile and the first using `invert_sign`.
-- **Growatt MOD / MID TL3-XH** *(untested)* — `solax_modbus`, the first
-  `tou_rewrite` profile and the first using `percent_of_rated`.
-- **Growatt SPA 3000-6000TL-BL** *(untested)* — `0xAHA/Growatt_ModbusTCP`,
-  `percent_of_rated` charge and discharge rates plus the priority mode, written
-  from the integration's source; no `idle` (no hold on the hardware). Needs a
-  tester's real entity list before the flag is cleared (issue #33).
-- **Sigenergy SigenStor** *(untested)* — `TypQxQ/Sigenergy-Local-Modbus`, the
-  first profile to use `prepare`, and the first in kilowatts.
-- **Scripts (works with any inverter)** — the fallback for anything without a
-  dedicated profile yet, `version: 1`, given the pre-`control` defaults. Pinned
-  to the bottom of the picker however many brands sit above it.
+- **Deye SUN-5K-25K-SG01HP3-EU** *(tested OK, user report)*: `davidrapan/ha-solarman` (`deye_p3`), dynamic TOU-toggle strategy.
+- **Ferroamp EnergyHub** *(untested)*: `jonasbkarlsson/ferroamp_operation_settings`, cloud via the Ferroamp Portal, 30 s write floor.
+- **Fronius GEN24** *(experimental, untested)*: core Home Assistant Fronius integration. No write read-back; see [Fronius GEN24 native profile](#fronius-gen24-native-profile) and [Fronius GEN24 scripts](fronius_gen24_scripts.md).
+- **Growatt MOD / MID TL3-XH** *(untested)*: `solax_modbus`, the first `tou_rewrite` profile and the first using `percent_of_rated`.
+- **Growatt SPA 3000-6000TL-BL** *(untested)*: `0xAHA/Growatt_ModbusTCP` (SPA profile), `percent_of_rated` charge and discharge rates plus priority mode. Entity names come from a real SPA3000TL-BL install; Battery First charging is confirmed by the integration developer, while Grid First and 0 % Battery First idle hold remain untested.
+- **Huawei SUN2000 M1 / MB0 + LUNA2000** *(tested OK, user report)*: `wlcrs/huawei_solar`, `command_with_duration`, the first profile using `lifetime: expires`.
+- **Sigenergy SigenStor** *(untested)*: `TypQxQ/Sigenergy-Local-Modbus`, the first profile to use `prepare`, and the first in kilowatts.
+- **SolaX X3-Hybrid G4 / X3-Ultra** *(untested)*: `solax_modbus`, the first `signed_power` profile and the first using `invert_sign`.
+- **Solis S6-EH3P Gen6 HV Hybrid** *(untested)*: `solax_modbus` (`plugin_solis_fb00`), separate charge and discharge power registers.
+- **Sungrow iSolarCloud (Cloud API)** *(untested)*: `KRoperUK/sungrow-hass`, cloud API route with a single combined mode select and a 300 s write floor.
+- **Sungrow SH-RT** *(validated)*: mkaiser's Modbus package or TCzerny's `ha-modbus-manager`. Validated against real hardware.
+- **Sungrow SH-T 15-25 kW** *(untested)*: same packages and registers as SH-RT; a separate entry because of the 5000 W default power ceiling, the T-series export-limit scaling history, and the SBH pack's different Modbus path.
+- **Scripts (works with any inverter)**: the fallback for anything without a dedicated profile yet, `version: 1`, given the pre-`control` defaults. Pinned to the bottom of the picker however many brands sit above it.
 
 ### Untested profiles are marked as such
 
@@ -198,20 +193,24 @@ detection, no reordering, no cleverness — the user knows what is bolted to the
 wall:
 
 ```
-Deye SUN-5K-25K-SG01HP3-EU       (needs davidrapan/ha-solarman)               — TESTED OK (user report)
-Fox ESS H1 / H3                  (needs nathanmarlor/foxess_modbus)           [not yet shipped]
-GoodWe ET / EH                   (needs the goodwe integration)               [not yet shipped]
-Growatt MOD / MID TL3-XH         (needs solax_modbus — not growatt_server)    — UNTESTED
-Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)              — UNTESTED
-Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                   — UNTESTED
-Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)              — UNTESTED
-SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus — not core solax)        — UNTESTED
-SolarEdge Home Hybrid            (needs solaredge-modbus-multi — not core solaredge)  [not yet shipped]
-Sungrow SH-RT                    (needs the mkaiser Modbus package)           ✓ shipped
-Sungrow SH-T 15–25 kW            (needs the mkaiser Modbus package)           — UNTESTED
-─────
+Deye SUN-5K-25K-SG01HP3-EU       (needs davidrapan/ha-solarman)                     - TESTED OK (user report)
+Ferroamp EnergyHub               (needs ferroamp_operation_settings, cloud)         - UNTESTED
+Fox ESS H1 / H3                  (needs nathanmarlor/foxess_modbus)                 [not yet shipped]
+Fronius GEN24                    (needs core Fronius integration, no read-back)     - EXPERIMENTAL, UNTESTED
+GoodWe ET / EH                   (needs the goodwe integration)                     [not yet shipped]
+Growatt MOD / MID TL3-XH         (needs solax_modbus, not growatt_server)           - UNTESTED
+Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)                    - UNTESTED
+Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                         - TESTED OK (user report)
+Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)                     - UNTESTED
+SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus, not core solax)               - UNTESTED
+SolarEdge Home Hybrid            (needs solaredge-modbus-multi, not core solaredge) [not yet shipped]
+Solis S6-EH3P Gen6 HV Hybrid     (needs solax_modbus, plugin_solis_fb00)            - UNTESTED
+Sungrow iSolarCloud              (needs KRoperUK/sungrow-hass, cloud API)           - UNTESTED
+Sungrow SH-RT                    (needs mkaiser Modbus or ha-modbus-manager)        [shipped, validated]
+Sungrow SH-T 15-25 kW            (needs mkaiser Modbus or ha-modbus-manager)        - UNTESTED
+-----
 My inverter isn't listed
-  Custom — call my scripts
+  Custom: call my scripts
 ```
 
 The parenthetical is part of the profile and always shown: it is the only defence
@@ -357,17 +356,18 @@ to cover the slot plus refresh margin — which is what makes Huawei's
 
 ### Restore is a first-class action, and runs on shutdown
 
-`restore_required: true` brands (Sungrow, GoodWe, Deye, Sigenergy — every
-persistent-register system) must never be left in forced mode. The `restore`
-action runs on:
+`restore_required: true` brands (Sungrow, GoodWe, Deye, Sigenergy, and every
+other persistent-register system) must never be left in forced mode. The
+`restore` action runs on all four triggers (all implemented):
 
-- plan going stale (already implemented),
-- `switch.emhass_control_enabled` being turned **off** (not implemented),
-- config entry unload / reload (not implemented),
-- `EVENT_HOMEASSISTANT_STOP` (not implemented).
+- plan going stale,
+- `switch.emhass_control_enabled` being turned **off**,
+- config entry unload / reload,
+- `EVENT_HOMEASSISTANT_STOP`.
 
-The last three are the gap that leaves a battery force-charging at peak price
-because somebody restarted Home Assistant at the wrong moment.
+Profiles that coordinate externally can opt into `restore_may_be_empty: true`
+when leaving the inverter mode untouched on restore is intentional (used by
+Growatt SPA).
 
 ### Preconditions and the grid-charge gate
 
@@ -395,66 +395,68 @@ was followed.
 
 ---
 
-## Loose ends this closes
+## Remaining loose ends
 
-Found while reading the current implementation:
+Closed since the original design: `p_pv_curtailment` on `PlanRow` and
+curtailment actions, `duration_min` / `curtail_w` / `no_discharge_to_grid` in
+action templates, and `restore` on control-switch-off, unload, and
+`EVENT_HOMEASSISTANT_STOP`.
+
+Still open:
 
 | Gap | Location |
 |---|---|
-| `sensors:` and `limits:` are in the schema but have **no non-test callers** — `resolve_sensors` / `resolve_limits` are dead | `profiles/engine.py` |
-| `p_pv_curtailment` is absent from `PlanRow`, so curtailment cannot be acted on at all | `models.py` |
-| `p_grid` exists on `PlanRow` but is never passed to an action — a `grid_setpoint` profile is impossible | `executor.py` |
-| Action templates receive only `power_w`, `soc`, `soc_target` — no duration, no slot length, no grid target | `executor.py` |
+| `sensors:` and `limits:` are in the schema but have **no non-test callers** (`resolve_sensors` / `resolve_limits` are unused) | `profiles/engine.py` |
+| `p_grid` exists on `PlanRow` but is never passed to an action, so a `grid_setpoint` profile is not yet possible | `executor.py` |
+| Slot length is not passed to action templates (which currently receive `power`, `power_w`, `duration_min`, `curtail_w`, `no_discharge_to_grid`, `soc`, `soc_target`) | `profiles/engine.py`, `executor.py` |
 | `test_profile` on an inverter profile falls through to `produces_series == False` and returns a misleading "contributes EMHASS settings" note | `services.py` |
-| Nothing restores inverter state on unload, shutdown, or control-switch-off | `executor.py`, `__init__.py` |
-
----
+| Central `grid_charge_gate` capability / repair issue and `capabilities:`-based degradation are not built yet (profiles currently toggle grid-charge switches inline) | `profiles/schema.py`, `executor.py` |
 
 ## Build order
 
-1. **Schema `version: 2`** — `brand`, `models`, `requires`, `control`,
-   `capabilities`, `roles`, `restore`. `version: 1` profiles keep loading.
-2. **Engine** — unit conversion, `roles` (with `suggest:` prefill) replacing bare
-   `options` for entity mapping, `duration_min` / `curtail_w` / `p_grid` in the
-   action scope.
-3. **Executor** — lifetime-driven refresh, `prepare`, `restore` on all four
-   triggers, capability-aware degradation, grid-charge gate assertion.
-4. **Config flow** — the three-step selection above, with prefill.
-5. **Plan plumbing** — `p_pv_curtailment` on `PlanRow`, `curtail` action.
-6. **Profile catalogue** — the eight below.
-7. **Contribution pipeline** — `test_profile` dry-runs an inverter action;
-   a `dump_inverter_entities` diagnostic service produces a fixture from a
-   contributor's own install.
+1. **Schema `version: 2`** (done): `brand`, `models`, `requires`, `control`, `options` with `suggest:`, `restore`. `version: 1` profiles keep loading. (`capabilities` still open.)
+2. **Engine** (mostly done): unit conversion, `suggest:` prefill, `duration_min` / `curtail_w` / `no_discharge_to_grid` in the action scope. (`p_grid` and slot length still open.)
+3. **Executor** (mostly done): lifetime-driven refresh, `prepare`, `restore` on all four triggers, multi-inverter support. (Capability-aware degradation and central grid-charge gate assertion still open.)
+4. **Config flow** (done for selection + prefill): model picker and entity prefill are built; optional `limits:` prefill step still open.
+5. **Plan plumbing** (done): `p_pv_curtailment` on `PlanRow`, `curtail` / `uncurtail` actions.
+6. **Profile catalogue** (in progress): 12 hardware profiles shipped; Fox ESS, SolarEdge, and GoodWe remain from Phase 1.
+7. **Contribution pipeline** (open): `test_profile` dry-run for inverter actions; a `dump_inverter_entities` diagnostic service to produce a fixture from a contributor's install.
 
 ## Catalogue
 
-Scope is **current-generation DC-coupled hybrids from the major brands**.
-Rebadges (Sol-Ark, Ginlong), legacy generations that lack a remote-control
-register (SolaX GEN2/GEN3), and off-grid-only lines (Growatt SPF) are out —
-they are served by the script escape hatch, not by a profile.
+Scope is **current-generation DC-coupled hybrids from the major brands** (plus
+notable AC-coupled systems like Growatt SPA when contributed). Rebadges
+(Sol-Ark, Ginlong), legacy generations that lack a remote-control register
+(SolaX GEN2/GEN3), and off-grid-only lines (Growatt SPF) are out; they are
+served by the script escape hatch, not by a profile.
 
-**Phase 1 — six of seven shipped, one validated:**
+**Phase 1 (four of seven shipped, one validated, one tested OK):**
 
 | Profile | Route | Archetype | Lifetime | Confidence |
 |---|---|---|---|---|
-| Sungrow SH-RT | mkaiser Modbus package | `mode_and_magnitude` | persistent | **shipped** — validated against a live install |
-| Huawei SUN2000 M1 / MB0 | `wlcrs/huawei_solar` | `command_with_duration` | expires | **shipped, untested** — services and units confirmed from source; what the inverter does at duration expiry is firmware behaviour nobody has documented |
-| SolaX X3-Hybrid G4 / X3-Ultra | `solax_modbus` | `signed_power` | watchdog | **shipped, untested** — one plugin serves both; entity ids may carry a "(mode 1)" suffix on a recent install |
-| Fox ESS H1 / H3 | `nathanmarlor/foxess_modbus` | `mode_and_magnitude` | watchdog | high |
-| SolarEdge Home Hybrid | `solaredge_modbus_multi` | `mode_and_magnitude` | watchdog (writable timeout) | high |
-| GoodWe ET / EH | `goodwe` | `mode_and_magnitude` (% of rated) | persistent | medium — `eco_mode_power` is a percentage, easiest unit trap in the set |
-| Sigenergy SigenStor | `TypQxQ/Sigenergy-Local-Modbus` | `mode_and_magnitude` (kW) | persistent | **shipped, untested** — deliberately *not* `signed_power`: the signed setpoint's sign is undocumented and it targets AC output rather than the battery, so direction comes from the mode select instead |
+| Sungrow SH-RT | mkaiser Modbus package or `ha-modbus-manager` | `mode_and_magnitude` | persistent | **shipped**: validated against a live install |
+| Huawei SUN2000 M1 / MB0 | `wlcrs/huawei_solar` | `command_with_duration` | expires | **shipped, tested OK (user report)**: reported working on M1 + LUNA2000 (PR #94), including opt-in timed 0 W hold |
+| SolaX X3-Hybrid G4 / X3-Ultra | `solax_modbus` | `signed_power` | watchdog | **shipped, untested**: one plugin serves both; entity ids may carry a "(mode 1)" suffix on a recent install |
+| Fox ESS H1 / H3 | `nathanmarlor/foxess_modbus` | `mode_and_magnitude` | watchdog | not yet shipped (high confidence) |
+| SolarEdge Home Hybrid | `solaredge_modbus_multi` | `mode_and_magnitude` | watchdog (writable timeout) | not yet shipped (high confidence) |
+| GoodWe ET / EH | `goodwe` | `mode_and_magnitude` (% of rated) | persistent | not yet shipped (medium confidence; `eco_mode_power` is a percentage, easiest unit trap in the set) |
+| Sigenergy SigenStor | `TypQxQ/Sigenergy-Local-Modbus` | `mode_and_magnitude` (kW) | persistent | **shipped, untested**: deliberately *not* `signed_power`: the signed setpoint's sign is undocumented and it targets AC output rather than the battery, so direction comes from the mode select instead |
 
 These seven need only **three** archetypes: `signed_power`,
 `mode_and_magnitude`, `command_with_duration`.
 
-**Phase 2:**
+**Phase 2 and additional shipped profiles:**
 
 | Profile | Route | Archetype | Status |
 |---|---|---|---|
-| Deye SUN-5K–25K-SG01HP3-EU | `davidrapan/ha-solarman` | `mode_and_magnitude` | **shipped, tested OK based on a user hardware report.** Toggles global TOU off for charge/idle and on for discharge/self-consumption, without rewriting the six programs, so the user must set all six to Charging = Disabled and a low SOC (reporter: 10) first; the setup step shows this checklist. Current limits are power ceilings; configure pack voltage. Not independently verified across every listed model/firmware |
-| Growatt MOD / MID TL3-XH | `solax_modbus` | `tou_rewrite` | **shipped, untested.** Genuinely TOU-based — there is no setpoint register on this family — so it dedicates one slot to the plan and moves that slot's priority mode. Percentages of rated power, so it needs the nameplate rating. No curtailment: two candidate export-limit registers exist, in different units, and which one the family honours is unresolved |
+| Deye SUN-5K-25K-SG01HP3-EU | `davidrapan/ha-solarman` | `mode_and_magnitude` | **shipped, tested OK based on a user hardware report.** Toggles global TOU off for charge/idle and on for discharge/self-consumption, without rewriting the six programs, so the user must set all six to Charging = Disabled and a low SOC (reporter: 10) first; the setup step shows this checklist. Current limits are power ceilings; configure pack voltage. Not independently verified across every listed model/firmware |
 | Ferroamp EnergyHub | `jonasbkarlsson/ferroamp_operation_settings` | `mode_and_magnitude` | **shipped, untested.** Goes through the Portal's operation settings rather than `henricm/ha-ferroamp`'s charge/discharge services, which sidesteps the undocumented sign: direction is the Battery power mode select, magnitude an unsigned reference. Cloud, so a 30 s write floor. Modelled on a user's working scripts (Manual + Charge/Discharge/Off, Peak Shaving for self-consumption) |
+| Fronius GEN24 | Core Home Assistant Fronius integration | `mode_and_magnitude` (% of rated) | **shipped, experimental and untested.** Uses the core integration's battery limit numbers and switches with no write read-back. See [Fronius GEN24 native profile](#fronius-gen24-native-profile) and [Fronius GEN24 scripts](fronius_gen24_scripts.md) |
+| Growatt MOD / MID TL3-XH | `solax_modbus` | `tou_rewrite` | **shipped, untested.** Genuinely TOU-based (there is no setpoint register on this family), so it dedicates one slot to the plan and moves that slot's priority mode. Percentages of rated power, so it needs the nameplate rating. No curtailment: two candidate export-limit registers exist, in different units, and which one the family honours is unresolved |
+| Growatt SPA 3000-6000TL-BL | `0xAHA/Growatt_ModbusTCP` | `mode_and_magnitude` (% of rated) | **shipped, untested.** AC-coupled battery inverters, one Companion inverter entry per unit. Entity names come from a real SPA3000TL-BL install. Battery First charging at ~2.8 kW is confirmed by the integration developer; Grid First and 0 % Battery First idle hold are untested. Supports `no_discharge_to_grid` (Load First instead of Grid First) and optional `restore_may_be_empty` |
+| Solis S6-EH3P Gen6 HV Hybrid | `solax_modbus` (`plugin_solis_fb00`) | `mode_and_magnitude` | **shipped, untested.** Separate charge (43136) and discharge (43129) power registers, both capped at 9900 W in the integration. Autorepeat is handled inside the plugin while HA runs, so `restore_required` still applies. No curtailment |
+| Sungrow iSolarCloud (Cloud API) | `KRoperUK/sungrow-hass` | `mode_and_magnitude` | **shipped, untested.** Cloud API route for plants without local Modbus access; single combined mode select and 300 s write floor to avoid iSolarCloud E998/E999 rate-limit backoff |
+| Sungrow SH-T 15-25 kW | mkaiser Modbus package or `ha-modbus-manager` | `mode_and_magnitude` | **shipped, untested.** Same package and registers as SH-RT, separated because of the 5000 W default `sungrow_modbus_battery_max_power` ceiling, the SH15T export-limit scaling history, and the SBH pack's Modbus path |
 
 ### Fronius GEN24 native profile
 
@@ -497,14 +499,17 @@ per profile:
 
 | Profile | What is not confirmed |
 |---|---|
-| Sungrow SH-T | Register 13052 is Watts per Sungrow's V1.1.9 spec, which lists these models in the same table — but no field report from a T-series owner exists. The export-limit register has had a factor-of-ten bug on SH15T |
-| Huawei | What the inverter does when a `forcible_charge` duration elapses; whether power 0 is a genuine hold (which is why the profile defines no `idle`); the exact battery sensor entity ids |
-| Deye | The battery and grid power sign — the two integrations that read this hardware disagree, one negating what the other passes through. The TOU-toggle workaround is reported working with all six programs at Charging = Disabled and SOC 10; program times/power values and behavior across all listed models/firmware remain unverified |
+| Sungrow SH-T | Register 13052 is Watts per Sungrow's V1.1.9 spec, which lists these models in the same table, but no field report from a T-series owner exists. The export-limit register has had a factor-of-ten bug on SH15T |
+| Sungrow iSolarCloud | Exact `select.battery_mode` option strings and battery/grid power sensor sign conventions on a live plant; rate-limit behaviour under the 300 s write floor |
+| Huawei | Reported working on one SUN2000 M1 + LUNA2000 (including opt-in timed 0 W hold and automatic expiry); MB0 models, surplus PV behaviour under timed hold, and behaviour across firmware versions remain unverified |
+| Deye | The battery and grid power sign (the two integrations that read this hardware disagree, one negating what the other passes through). The TOU-toggle workaround is reported working with all six programs at Charging = Disabled and SOC 10; program times/power values and behavior across all listed models/firmware remain unverified |
 | SolaX | Whether a recent install's entity ids carry the "(mode 1)" suffix the current display names imply |
-| Growatt | Whether Battery First at a zero charge rate is a true idle; which of the two export-limit registers this family honours |
+| Solis S6-EH3P | Whether `battery_control_override_switch = Force charge` requires the "Self-Use" (grid-charging-allowed) gate open or bypasses it; raw `battery_power` (33149) and `meter_active_power_total` (33263) sign conventions relative to EMHASS |
+| Growatt TL3-XH | Whether Battery First at a zero charge rate is a true idle; which of the two export-limit registers this family honours |
+| Growatt SPA | Grid First forced discharge and Battery First 0 % idle hold (Battery First charging at ~2.8 kW is confirmed by the integration developer) |
 | Sigenergy | Nothing load-bearing: the profile avoids the one undocumented fact (the signed setpoint's sign) rather than guessing it. Whether the per-inverter setpoint needs the plant-level enable is unconfirmed, but this profile uses the plant-level entities throughout |
 | Ferroamp | Nothing load-bearing. Confirmed on a live install: a Portal Update reported as successful reaches the EnergyHub, and the `henricm/ha-ferroamp` sensors read battery power positive = discharging and grid power positive = importing, both matching EMHASS. The profile itself has not run yet; the mapping comes from that install's working scripts |
-| Fronius GEN24 | Shipped as experimental `fronius_gen24_native` (core integration, no read-back). Hardware confirmation of every mode transition, the fallback timeout and the capped discharge used when *Block battery export to grid* is on is still outstanding |
+| Fronius GEN24 | Shipped as experimental `fronius_gen24_native` (core integration, no read-back). Hardware confirmation of every mode transition, the fallback timeout, and the capped discharge used when *Block battery export to grid* is on is still outstanding |
 
 The earlier conclusion here — that shipping an unvalidated profile is worse
 than shipping none — has been replaced by the `untested:` marking described at

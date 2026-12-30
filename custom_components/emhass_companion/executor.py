@@ -990,9 +990,12 @@ class Executor:
                 # being credited while the sensor said "off, disabled".
                 decisions[load.subentry_id] = resolve_should_run(load.mode, False)
                 continue
+            step = self.coordinator.config.time_step_minutes
             if (
-                load.sequence_cycle_active or load.sequence_start_pending
-            ) and load.check_auto_disarm(now, self.coordinator.config.time_step_minutes):
+                load.sequence_cycle_active
+                or load.sequence_start_pending
+                or load.restored_mid_program
+            ) and load.check_auto_disarm(now, step):
                 # Completion is time-based and must not wait for the next
                 # optimisation: a failing solve never reaches the coordinator's
                 # own disarm pass, and the hold below would keep the load on.
@@ -1012,11 +1015,25 @@ class Executor:
                 # them. Not applied to a forced run, which is by definition
                 # "run regardless".
                 scheduled = False
-            elif load.in_completion_hold(now, self.coordinator.config.time_step_minutes):
+            elif load.in_completion_hold(now, step):
                 # Its target is met, so the plan has stopped asking for it, but
                 # the appliance is still drawing: leaving it to the plan here
                 # would cut power mid-program. check_auto_disarm ends this
                 # within one timestep either way.
+                scheduled = True
+            elif (
+                not use_plan
+                and not ((data := getattr(self.coordinator, "data", None)) and data.plan)
+                and (load.restored_mid_program or load.is_commanded)
+                and load.on_demand
+                and load.requested
+                and load.single_constant
+                and load.metered
+                and (load.is_running or load.mid_program(now, step))
+            ):
+                # A clock or availability tick can fire before the startup
+                # optimisation finishes. Hold a verified restored run through
+                # that gap instead of cutting the appliance mid-cycle.
                 scheduled = True
             decisions[load.subentry_id] = resolve_should_run(load.mode, scheduled)
         return decisions

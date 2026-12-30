@@ -16,7 +16,7 @@ creating a house load sensor and selecting an existing source.
 
 ## 1. Connect
 
-![The Connect to EMHASS step, with the EMHASS address field filled in](../assets/install-connect-to-emhass.png)
+![The Connect to EMHASS step, with the EMHASS address prefilled and an empty API token field](../assets/install-connect-to-emhass.png)
 
 - **EMHASS address** — where EMHASS is running, for example
   `http://192.168.1.10:5000`. Filled in for you if you use the add-on.
@@ -26,6 +26,8 @@ creating a house load sensor and selecting an existing source.
 
 Prices are set up over a few short pages. The first asks where the prices
 come from:
+
+![The Where do the prices come from step, with Nord Pool (Home Assistant core) selected](../assets/install-electricity-prices.png)
 
 - **A fixed price** — you pay the same price every day, or one price for day
   and one for night. Nothing is fetched and no integration is needed.
@@ -67,7 +69,7 @@ forecast page.
 The next page asks for whatever that particular integration needs, and nothing
 else:
 
-![The Configure Nord Pool (custom-components/nordpool) step, with an entity picker](../assets/install-electricity-prices-config.png)
+![The Connect to Nord Pool (Home Assistant core) step, with Nord Pool configuration and price area](../assets/install-electricity-prices-config.png)
 
 - **Nord Pool (Home Assistant core)** — **Nord Pool configuration** (which
   config entry to read) and **Price area** (the bidding zone, for example
@@ -143,6 +145,8 @@ pay and get paid. A fixed price skips them.
 **Buy price** — does the price from your integration already include VAT, grid
 fees and your supplier's markup?
 
+![The Buy price step, adding VAT and a fee per kWh](../assets/setup-buy-price.png)
+
 - **Yes, it is the full price** — you pay exactly this per kWh.
 - **No, add VAT and a fee** — the buy price is the price × **VAT factor** +
   **Fee per kWh**. For example, 25% VAT is a factor of `1.25`, and a fee can be
@@ -151,6 +155,8 @@ fees and your supplier's markup?
 
 **Sell price** — is the price from your integration what you are paid when you
 sell?
+
+![The Sell price step, using the integration price directly](../assets/setup-sell-price.png)
 
 - **Yes, I get that price** — the market price, nothing added or taken off.
 - **No, adjust it** — the price × **Factor** + **Amount per kWh**. A factor of
@@ -193,9 +199,9 @@ uncovered tail uses the existing price back-fill. Check that the forecast area
 matches your price source. The service is for personal,
 non-commercial use only.
 
-## 4. Solar forecast
+## 4. Solar
 
-![The Solar forecast step, listing the four sources](../assets/setup-solar-temp.png)
+![The Solar step, with Forecast.Solar (Home Assistant core) selected and other sources under Advanced settings](../assets/setup-solar-temp.png)
 
 - **Solar forecast source**:
     - **Solcast PV Forecast** — reads the `detailedForecast` attribute of the
@@ -245,7 +251,15 @@ non-commercial use only.
   **Timestamp field**, **Power field** and **Scale factor** (values must end
   up in watts, so use `1000` if the source reports kW).
 
-Changeable later under **Configure → Solar forecast**, source and all. Worth
+- **Live PV power sensor** (optional, shown for all solar sources except
+  *No solar*) - its current reading is sent to EMHASS as
+  `sensor_power_photovoltaics` when fetching MPC history, blended into the
+  first step of every model-predictive PV forecast (weighted by the **Live
+  value weight** number on the hub device), and used for snow-cover detection.
+  Load is blended the same way automatically when the load source is *House
+  load sensor*.
+
+Changeable later under **Configure → Solar**, source and all. Worth
 revisiting after an update: a source's default entity list can gain entries,
 and those are offered there rather than applied for you. Solcast users should
 add `sensor.solcast_pv_forecast_forecast_day_3`, which lets
@@ -326,18 +340,31 @@ that are wrong. Later, under **Configure → Battery**, only empty fields are
 filled this way.
 
 Under **Advanced settings** you'll find the charge taper, the battery's own
-efficiencies, the cycle, comfort and stress costs, the target charge level,
-End SOC, blocking charging from the grid, the self-consumption threshold and
-the dynamic limits. The inverter's own settings are on the next screen.
+efficiencies and self-discharge, the cycle, comfort and stress costs, the
+target charge level, End SOC, blocking charging from the grid, drain-first
+priority, the self-consumption threshold and the ramp limits. The inverter's
+own settings are on the next screen.
 
 - **Usable capacity** — in Wh.
 - **Maximum charge power** / **Maximum discharge power** — the battery's own
   limits, in W.
+- **Block battery export to grid**: when on, the battery only covers the house
+  and never sells to the grid. Solar surplus can still be exported and grid
+  charging still works. Supported inverter profiles (such as Fronius) cap the
+  discharge to match.
 - **Charge slower as the battery fills** — optional. A BMS often lowers the
   allowed charge current as the battery fills, so a plan that assumes full
   power the whole way starts too late. Each row is "from this charge level,
   charge at most this percent of Maximum charge power" — for example 50% →
   84%, 70% → 42%, 90% → 23%. Leave empty to keep the flat maximum.
+- **Battery charge efficiency** / **Battery discharge efficiency**: the
+  battery's own DC-side conversion efficiencies, in *Advanced settings*
+  (separate from the inverter efficiencies on the next screen).
+- **Battery self-discharge power**: optional, in *Advanced settings*. Constant
+  DC power lost to battery and BMS standby drain while idle, in watts. EMHASS
+  subtracts it from the state-of-charge balance and recharges as needed to stay
+  above the minimum charge level. 0 turns it off (default). Needs EMHASS 0.21.0
+  or newer.
 - **Discharge cycle cost** / **Charge cycle cost** — what a kWh through the
   battery costs you in wear, in the same currency as your prices. The
   optimiser charges it against the profit it's chasing, so the battery only
@@ -387,6 +414,17 @@ the dynamic limits. The inverter's own settings are on the next screen.
   it doesn't flip modes every recalculation. Default 100 W; keep it below
   your night base load, or a small planned import is covered from the
   battery. 0 hands over only when the plan wants no grid exchange at all.
+- **Drain battery before grid import**: optional, in *Advanced settings*. Soft
+  preference to use up the battery (above its minimum charge level) before
+  importing from the grid. Mainly useful on a flat tariff; the optimiser can
+  still import when needed so it never makes a plan infeasible.
+- **Limit (dis)charge ramp rate** / **Max discharge ramp** / **Max charge
+  ramp**: optional, in *Advanced settings*. Caps how much discharge or charge
+  power may increase in a single timestep, as a percentage of the battery's
+  maximum power. Off by default.
+- **Block charging from grid**: optional, in *Advanced settings*. Restricts the
+  battery to charging from excess solar only; it will never buy grid power to
+  charge. House power and export are unaffected.
 - **Battery SOC sensor** — read at the start of every plan.
 - **Battery power sensor** — optional, and nothing in the optimisation
   reads it: EMHASS *plans* battery power rather than measuring it. The
@@ -399,6 +437,8 @@ the dynamic limits. The inverter's own settings are on the next screen.
 
 ## 7. Inverter
 
+![The Inverter step, with shared hybrid inverter toggle, AC output and input limits, and collapsed Advanced settings](../assets/setup-inverter.png)
+
 The inverter's own limits and losses. This step is always there, with or
 without a battery.
 
@@ -409,13 +449,12 @@ without a battery.
 - **Maximum AC output (discharge/export)** / **Maximum AC input
   (charge/import)** — the shared inverter's own ceiling. Required while
   hybrid is on.
+- **Fuse phase**: which phase of the main fuse this inverter is wired to (`all`
+  for a three-phase inverter split evenly). Used by the phase guard; if left
+  blank when phase protection is enabled, this battery is handed back to the
+  inverter's own logic. See **[Dynamic grid limits](../grid_limits.md)**.
 - **DC to AC efficiency** / **AC to DC efficiency** — conversion losses,
   under *Advanced settings*.
-- **Live PV power sensor** — optional, under *Advanced settings*. Its
-  current reading is blended into the first step of every model-predictive PV
-  forecast, weighted by the **Live value weight** number on the hub device.
-  Load is blended the same way automatically when the load source is *House
-  load sensor*.
 
 ## 8. Inverter profile
 
@@ -486,7 +525,7 @@ Services → EMHASS Companion → Configure**:
 
 ![The Configure menu](../assets/setup-configure-menu.png)
 
-The menu holds **House consumption**, **Solar forecast**, **Battery**,
+The menu holds **House consumption**, **Solar**, **Battery**,
 **Inverter**, **Grid and schedule**, **Buy and sell prices**, **Inverter
 profile**, **Outdoor temperature**, **Network tariff**, **Cost and savings**,
 **EMHASS entity names** and **Advanced settings**. The first eight are the
@@ -498,11 +537,13 @@ screens above; the rest:
   where you go to add a profile you skipped, or to swap one.
 - **Network tariff** — time-of-day network fees and demand charges, see
   **[Network tariffs](network_tariffs.md)**.
-- **Cost and savings** — how today's cost and savings are measured.
-- **EMHASS entity names** — renames the plan sensors to the ids EMHASS
-  publishes under, for dashboards written against a bare EMHASS install.
+- **Cost and savings**: how today's cost and savings are measured. See
+  **[Cost and savings](../savings.md)**.
+- **EMHASS entity names**: renames the plan sensors to the ids EMHASS
+  publishes under, for dashboards written against a bare EMHASS install. See
+  **[EMHASS entity names](../entities.md#emhass-entity-names)**.
 - **Advanced settings** — the solver time limit and accepted gap, and
-  **Several batteries or inverters (beta)**, which adds an **Add inverter**
+  **Several batteries or inverters**, which adds an **Add inverter**
   entry to the Add menu. See
   **[Several batteries or inverters](multiple_inverters.md)**.
 
@@ -512,7 +553,7 @@ It walks through the same pages as setup, with your current choices filled in.
 To move EMHASS itself to a different address, use **Reconfigure** instead —
 everything else you've set up is left untouched:
 
-![The Change the EMHASS address dialog](../assets/setup-reconfigure-address.png)
+![The Change the EMHASS connection dialog, with EMHASS address, API token, and Remove saved token](../assets/setup-reconfigure-address.png)
 
 ## Next
 

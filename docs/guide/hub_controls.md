@@ -37,7 +37,7 @@ device**.
   trusts a live sensor reading over the forecast for the first step it plans.
   0 uses the forecast untouched, 1 replaces that first step entirely with the
   live reading, and 0.5 — the default — splits it evenly. Applies to the
-  **Live PV power sensor** from the battery step, and to load whenever the
+  **Live PV power sensor** from the **Solar** step, and to load whenever the
   load source is *House load sensor*. Day-ahead runs are never blended.
 - **Spare solar threshold** (number, W) — what counts as "spare" for the
   reporting sensors below. Display only; each load uses its own headroom

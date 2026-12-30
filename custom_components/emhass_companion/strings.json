@@ -174,7 +174,7 @@
         }
       },
       "pv": {
-        "title": "Solar forecast",
+        "title": "Solar",
         "description": "Choose where the PV production forecast comes from.\n\n{profiles}\n\nNo panels, or another source? Open **Advanced settings**.",
         "data": {
           "profile": "Solar forecast source"
@@ -195,6 +195,12 @@
       "pv_options": {
         "title": "Configure {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Live PV power sensor"
+        },
+        "data_description": {
+          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
+        },
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -328,14 +334,10 @@
         "sections": {
           "advanced": {
             "name": "Advanced settings",
-            "description": "Conversion efficiencies between DC and AC, and an optional live PV power sensor. The defaults suit most inverters.",
+            "description": "Conversion efficiencies between DC and AC. The defaults suit most inverters.",
             "data": {
               "inverter_efficiency_dc_ac": "DC to AC efficiency",
-              "inverter_efficiency_ac_dc": "AC to DC efficiency",
-              "pv_entity": "Live PV power sensor"
-            },
-            "data_description": {
-              "pv_entity": "Optional. Blended into the first step of every MPC forecast, weighted by the \"Live value weight\" number entity. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor -- no separate entity needed there."
+              "inverter_efficiency_ac_dc": "AC to DC efficiency"
             }
           }
         }
@@ -468,7 +470,8 @@
               "min_write_interval_s": "Minimum seconds between writes",
               "deadband_w": "Deadband (W)",
               "round_to": "Rate step (%)",
-              "ac_charge_enabled_option": "AC charge enabled: option name"
+              "ac_charge_enabled_option": "AC charge enabled: option name",
+              "standby_mode": "Standby mode"
             }
           }
         }
@@ -566,7 +569,7 @@
         "title": "EMHASS Companion",
         "menu_options": {
           "load": "House consumption",
-          "pv": "Solar forecast",
+          "pv": "Solar",
           "battery": "Battery",
           "inverter_settings": "Inverter",
           "primary_inverter": "Primary inverter",
@@ -624,7 +627,7 @@
         "data": {}
       },
       "pv": {
-        "title": "Solar forecast",
+        "title": "Solar",
         "description": "Change where the PV forecast comes from, or retune the source you use. After an update, a profile's defaults can gain entries; they are offered here rather than applied for you.\n\n{profiles}",
         "data": {
           "profile": "Solar forecast source"
@@ -645,13 +648,18 @@
       "pv_options": {
         "title": "Configure {profile}",
         "description": "{notes}",
+        "data": {
+          "pv_entity": "Live PV power sensor"
+        },
+        "data_description": {
+          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
+        },
         "sections": {
           "advanced": {
             "name": "Advanced settings",
             "description": "Parsing details and fixed option names. The defaults suit most setups."
           }
-        },
-        "data": {}
+        }
       },
       "battery": {
         "title": "Battery",
@@ -740,14 +748,10 @@
         "sections": {
           "advanced": {
             "name": "Advanced settings",
-            "description": "Conversion efficiencies between DC and AC, and an optional live PV power sensor. The defaults suit most inverters.",
+            "description": "Conversion efficiencies between DC and AC. The defaults suit most inverters.",
             "data": {
               "inverter_efficiency_dc_ac": "DC to AC efficiency",
-              "inverter_efficiency_ac_dc": "AC to DC efficiency",
-              "pv_entity": "Live PV power sensor"
-            },
-            "data_description": {
-              "pv_entity": "Optional. Blended into the first step of every MPC forecast, weighted by the \"Live value weight\" number entity. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor -- no separate entity needed there."
+              "inverter_efficiency_ac_dc": "AC to DC efficiency"
             }
           }
         }
@@ -1069,7 +1073,8 @@
               "min_write_interval_s": "Minimum seconds between writes",
               "deadband_w": "Deadband (W)",
               "round_to": "Rate step (%)",
-              "ac_charge_enabled_option": "AC charge enabled: option name"
+              "ac_charge_enabled_option": "AC charge enabled: option name",
+              "standby_mode": "Standby mode"
             }
           }
         }
@@ -1202,7 +1207,7 @@
         "data": {
           "lp_solver_timeout": "Solver time limit",
           "lp_solver_mip_rel_gap": "Solver accepted gap",
-          "fleet_enabled": "Several batteries or inverters (beta)"
+          "fleet_enabled": "Several batteries or inverters"
         },
         "data_description": {
           "lp_solver_timeout": "Seconds the solver may search before it must stop (lp_solver_timeout). Default 45, maximum 240 (the request to EMHASS gives up after 300). Long horizons or many deferrable loads and thermal tanks can need more.",
@@ -2357,13 +2362,13 @@
     "inverter": {
       "entry_type": "Inverter",
       "initiate_flow": {
-        "user": "Add inverter (beta)",
+        "user": "Add inverter",
         "reconfigure": "Edit inverter"
       },
       "step": {
         "user": {
           "title": "Add an inverter",
-          "description": "One more inverter on the site, with the battery and/or solar behind it. Set up the first inverter under Configure. This is a beta for sites with several batteries or inverters; EMHASS {min_version} or newer is required.",
+          "description": "One more inverter on the site, with the battery and/or solar behind it. Set up the first inverter under Configure. EMHASS {min_version} or newer is required.",
           "data": {
             "name": "Name",
             "has_battery": "There is a battery on this inverter",
@@ -2527,7 +2532,7 @@
       },
       "abort": {
         "emhass_too_old": "Several batteries and inverters need EMHASS {min_version} or newer.",
-        "primary_pv_native": "The first inverter uses EMHASS's own solar forecast, which several inverters cannot use. Under Configure → Solar forecast, pick another source first.",
+        "primary_pv_native": "The first inverter uses EMHASS's own solar forecast, which several inverters cannot use. Under Configure → Solar, pick another source first.",
         "no_profiles": "No solar forecast profiles are available."
       }
     },
@@ -2641,14 +2646,10 @@
           "sections": {
             "advanced": {
               "name": "Advanced settings",
-              "description": "Conversion efficiencies between DC and AC, and an optional live PV power sensor. The defaults suit most inverters.",
+              "description": "Conversion efficiencies between DC and AC. The defaults suit most inverters.",
               "data": {
                 "inverter_efficiency_dc_ac": "DC to AC efficiency",
-                "inverter_efficiency_ac_dc": "AC to DC efficiency",
-                "pv_entity": "Live PV power sensor"
-              },
-              "data_description": {
-                "pv_entity": "Optional. Blended into the first step of every MPC forecast, weighted by the \"Live value weight\" number entity. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor -- no separate entity needed there."
+                "inverter_efficiency_ac_dc": "AC to DC efficiency"
               }
             }
           }
@@ -2781,7 +2782,8 @@
                 "min_write_interval_s": "Minimum seconds between writes",
                 "deadband_w": "Deadband (W)",
                 "round_to": "Rate step (%)",
-                "ac_charge_enabled_option": "AC charge enabled: option name"
+                "ac_charge_enabled_option": "AC charge enabled: option name",
+                "standby_mode": "Standby mode"
               }
             }
           }

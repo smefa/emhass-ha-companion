@@ -59,7 +59,14 @@ nav:
       - Network tariffs: guide/network_tariffs.md
       - Dashboard cards: guide/dashboard_cards.md
   - Technical reference:
-      - Setup: setup.md
+      - Setup:
+          - Overview: setup.md
+          - Data sources: data_sources.md
+          - Dynamic grid limits: grid_limits.md
+          - Network tariffs: network_tariffs.md
+          - End SOC: end_soc.md
+          - Cost and savings: savings.md
+          - Settings ownership: settings_ownership.md
       - Loads:
           - Deferrable loads: deferrable_loads.md
           - Thermal loads: thermal_loads.md
@@ -68,20 +75,16 @@ nav:
           - Load groups: load_groups.md
           - Battery lockout: battery_lockout.md
           - Request-run service (planned): request_run_service.md
+      - Inverter control:
+          - Overview: inverter_control.md
+          - Handing over control: handing_over_control.md
+          - Several batteries and inverters: multiple_inverters.md
+          - Writing a profile: profiles.md
+          - Inverter profile roadmap:
+              - Overview: inverter_profile_roadmap.md
+              - Fronius GEN24 scripts: fronius_gen24_scripts.md
       - Dashboard cards: dashboard_cards.md
-      - Lab cards (experimental): lab_cards.md
+      - Additional dashboard cards: lab_cards.md
       - Entities: entities.md
-      - Cost and savings: savings.md
-      - End SOC: end_soc.md
-      - Handing over control: handing_over_control.md
-      - Inverter control: inverter_control.md
-      - Several batteries and inverters: multiple_inverters.md
-      - Fronius GEN24 scripts: fronius_gen24_scripts.md
-      - Data sources: data_sources.md
-      - Dynamic grid limits: grid_limits.md
-      - Network tariffs: network_tariffs.md
       - Template additions: template_additions.md
-      - Writing a profile: profiles.md
-      - Settings ownership: settings_ownership.md
-      - Inverter profile roadmap: inverter_profile_roadmap.md
       - Troubleshooting: troubleshooting.md

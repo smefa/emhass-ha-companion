@@ -201,6 +201,337 @@ async def test_repeated_turn_on_keeps_a_running_request_untouched():
     coordinator.async_request_settings_refresh.assert_not_awaited()
 
 
+def test_restore_bridges_mid_program_across_restart_dip():
+    """An unbroken metered on-demand load restarting during a low-power phase
+    dip stays mid_program through the first solve and subsequent commanded
+    solves until its idle window expires or it is commanded off."""
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    before = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+        operating_hours=1.5,
+    )
+    before.request(T0)
+    before.observe_command(True, T0)
+    before.observe_power(2200, T0)
+    before.observe_power(5, T0 + timedelta(minutes=75))
+    attrs = _requested_attrs_at(before, T0 + timedelta(minutes=76))
+
+    after = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+        operating_hours=1.5,
+    )
+    after.request(T0 + timedelta(minutes=77))
+    _restore_requested(after, attrs)
+    after.observe_power(5, T0 + timedelta(minutes=77))
+
+    # Before the first executor apply (commands_seen is False).
+    assert after.mid_program(T0 + timedelta(minutes=77), 15) is True
+    assert after.to_load(T0 + timedelta(minutes=77), 15).current_state is True
+
+    # After the first executor apply keeps it on while still in the dip.
+    after.observe_command(True, T0 + timedelta(minutes=78))
+    assert after.mid_program(T0 + timedelta(minutes=80), 15) is True
+
+    # Once the restored idle window expires, mid_program ends.
+    assert after.mid_program(T0 + timedelta(minutes=90), 15) is False
+
+
+def test_restore_bridges_mid_program_when_drawing_between_idle_and_running():
+    """Between idle_threshold_w and running_threshold_w (e.g. 21 W drying),
+    running_since is empty after restart, so mid_program holds current_state."""
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    before = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+        operating_hours=1.5,
+    )
+    before.request(T0)
+    before.observe_command(True, T0)
+    before.observe_power(2200, T0)
+    before.observe_power(21, T0 + timedelta(minutes=75))
+    attrs = _requested_attrs_at(before, T0 + timedelta(minutes=76))
+
+    after = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+        operating_hours=1.5,
+    )
+    after.request(T0 + timedelta(minutes=77))
+    _restore_requested(after, attrs)
+    after.observe_power(21, T0 + timedelta(minutes=77))
+
+    assert after.is_running is False
+    assert after.mid_program(T0 + timedelta(minutes=77), 15) is True
+    assert after.to_load(T0 + timedelta(minutes=77), 15).current_state is True
+
+
+def test_restore_does_not_bridge_mid_program_without_prior_commanded_run():
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 0.0,
+            "commanded": True,
+        },
+    )
+    load.observe_power(5, T0 + timedelta(minutes=5))
+    assert load.restored_mid_program is False
+    assert load.mid_program(T0 + timedelta(minutes=5), 15) is False
+
+
+def test_restore_does_not_bridge_mid_program_when_last_command_was_off():
+    """Accumulated command_runtime and seen_running survive an off command,
+    so a paused load must not be treated as mid_program on restart."""
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    before = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    before.request(T0)
+    before.observe_command(True, T0)
+    before.observe_power(2200, T0)
+    before.observe_command(False, T0 + timedelta(minutes=30))
+    attrs = _requested_attrs_at(before, T0 + timedelta(minutes=35))
+    assert attrs["commanded"] is False
+
+    after = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    after.request(T0 + timedelta(minutes=36))
+    _restore_requested(after, attrs)
+    after.observe_power(5, T0 + timedelta(minutes=36))
+
+    assert after.restored_mid_program is False
+    assert after.mid_program(T0 + timedelta(minutes=36), 15) is False
+
+
+def test_unavailable_meter_suspends_restored_mid_program():
+    """Without a valid live meter reading (at startup or after a dip), the
+    restored bridge must suspend instead of holding on stale history."""
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 1800.0,
+            "commanded": True,
+        },
+    )
+
+    # No reading yet, or unavailable at startup -> suspended.
+    assert load.mid_program(T0 + timedelta(minutes=31), 15) is False
+    load.observe_power(None, T0 + timedelta(minutes=31))
+    assert load.mid_program(T0 + timedelta(minutes=31), 15) is False
+
+    # Valid dip reading arrives -> active.
+    load.observe_power(5, T0 + timedelta(minutes=32))
+    assert load.mid_program(T0 + timedelta(minutes=32), 15) is True
+
+    # Sensor drops offline again -> suspended.
+    load.observe_power(None, T0 + timedelta(minutes=33))
+    assert load.mid_program(T0 + timedelta(minutes=33), 15) is False
+
+
+def test_commanding_off_clears_restored_mid_program():
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 1800.0,
+            "commanded": True,
+        },
+    )
+    load.observe_power(5, T0 + timedelta(minutes=31))
+    assert load.mid_program(T0 + timedelta(minutes=31), 15) is True
+
+    load.observe_command(False, T0 + timedelta(minutes=31))
+    assert load.restored_mid_program is False
+    assert load.mid_program(T0 + timedelta(minutes=31), 15) is False
+
+    # Re-commanding on later does not resurrect the pre-restart program.
+    load.observe_command(True, T0 + timedelta(minutes=32))
+    assert load.mid_program(T0 + timedelta(minutes=32), 15) is False
+
+
+def test_dip_after_startup_running_before_first_command_stays_mid_program():
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        single_constant=True,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 1800.0,
+            "commanded": True,
+        },
+    )
+    # Drawing at startup, then dips before the first executor apply.
+    load.observe_power(2000, T0 + timedelta(minutes=31))
+    load.observe_power(5, T0 + timedelta(minutes=32))
+    assert load.is_running is False
+    assert load.mid_program(T0 + timedelta(minutes=32), 15) is True
+
+
+def test_registry_start_clears_restored_mid_program_when_control_entity_is_off():
+    from unittest.mock import MagicMock
+
+    from homeassistant.const import STATE_OFF, STATE_ON
+
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+    from custom_components.emhass_companion.deferrable import DeferrableRegistry
+
+    hass = MagicMock()
+    states = {
+        "switch.dishwasher": MagicMock(state=STATE_OFF),
+        "sensor.dishwasher_power": MagicMock(state="5"),
+    }
+    hass.states.get.side_effect = states.get
+
+    entry = MagicMock()
+    entry.subentries = {}
+    registry = DeferrableRegistry(hass, entry)
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        control_entity="switch.dishwasher",
+        single_constant=True,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 1800.0,
+            "commanded": True,
+        },
+    )
+    registry._loads[load.subentry_id] = load
+
+    now = T0 + timedelta(minutes=31)
+    with (
+        patch.object(dt_util, "utcnow", return_value=now),
+        patch("custom_components.emhass_companion.deferrable.async_track_state_change_event"),
+        patch("custom_components.emhass_companion.deferrable.async_track_time_change"),
+    ):
+        registry.async_start()
+
+    assert load.restored_mid_program is False
+    assert load.mid_program(now, 15) is False
+
+    # Contrast: when the control entity is ON, restored_mid_program is preserved.
+    states["switch.dishwasher"] = MagicMock(state=STATE_ON)
+    load.restored_mid_program = True
+    with (
+        patch.object(dt_util, "utcnow", return_value=now),
+        patch("custom_components.emhass_companion.deferrable.async_track_state_change_event"),
+        patch("custom_components.emhass_companion.deferrable.async_track_time_change"),
+    ):
+        registry.async_start()
+
+    assert load.restored_mid_program is True
+    assert load.mid_program(now, 15) is True
+
+
+def test_executor_apply_before_first_solve_holds_restored_mid_program():
+    """A clock or availability tick before the startup MPC finishes must not
+    turn off an unbroken restored run that is still short of its target."""
+    from unittest.mock import MagicMock
+
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+    from custom_components.emhass_companion.executor import Executor
+
+    load = _load(
+        recurrence=RECURRENCE_ON_DEMAND,
+        power_sensor="sensor.dishwasher_power",
+        control_entity="switch.dishwasher",
+        single_constant=True,
+        operating_hours=1.5,
+    )
+    load.request(T0)
+    _restore_requested(
+        load,
+        {
+            "requested_at": T0.isoformat(),
+            "seen_running": True,
+            "command_runtime_seconds": 1800.0,
+            "commanded": True,
+        },
+    )
+    now = T0 + timedelta(minutes=31)
+    load.observe_power(5, now)
+
+    coordinator = MagicMock()
+    coordinator.data = None
+    coordinator.config.time_step_minutes = 15
+    coordinator.loads.all.return_value = [load]
+
+    hass = MagicMock()
+    executor = Executor(hass, coordinator)
+
+    with patch.object(dt_util, "utcnow", return_value=now):
+        decisions = executor._decide_loads(use_plan=False)
+    assert decisions[load.subentry_id] is True
+
+    # Simulate the executor applying that hold, then a live burst and a second
+    # pre-plan tick: still held on.
+    load.observe_command(True, now)
+    load.observe_power(2200, now + timedelta(minutes=1))
+    with patch.object(dt_util, "utcnow", return_value=now + timedelta(minutes=2)):
+        decisions = executor._decide_loads(use_plan=False)
+    assert decisions[load.subentry_id] is True
+
+    # Explicit disable still turns it off.
+    load.enabled = False
+    with patch.object(dt_util, "utcnow", return_value=now + timedelta(minutes=3)):
+        decisions = executor._decide_loads(use_plan=False)
+    assert decisions[load.subentry_id] is False
+
+
 async def test_repeated_turn_off_keeps_the_last_completion():
     load = _load()
     load.last_completion_reason = COMPLETION_NEVER_STARTED

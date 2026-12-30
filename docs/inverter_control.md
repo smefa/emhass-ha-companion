@@ -8,7 +8,7 @@ separate from the Battery step: leave it unset and the integration only ever
 Configure it under **Settings → Devices & Services → EMHASS Companion →
 Configure → Inverter profile**.
 
-![The Inverter profile step, choosing between Scripts and a Sungrow SH-RT profile](assets/inverter-control-profile.png)
+![The Inverter profile step, listing None (read-only), built-in inverter profiles, and Scripts](assets/inverter-control-profile.png)
 
 ## How it works
 
@@ -33,7 +33,7 @@ control switch says.
 |---|---|---|
 | **Sungrow SH-RT hybrid** | mkaiser's Modbus package (Marketplace) or TCzerny's [ha-modbus-manager](https://github.com/TCzerny/ha-modbus-manager) | SH5.0RT–SH10RT. Needs local Modbus TCP — the cloud-based core Sungrow integration cannot write these registers |
 | **Sungrow SH-T 15–25 kW** — *untested* | mkaiser's Modbus package (Marketplace) | SH15T–SH25T. Same registers as the SH-RT, but raise the package's `sungrow_modbus_battery_max_power` secret first — it defaults to 5000 W |
-| **Huawei SUN2000 M1 / MB0** — *untested* | `wlcrs/huawei_solar` (Marketplace) | Needs the installer account and "elevate permissions" ticked at setup. Forced charge expires by itself and is re-issued each slot |
+| **Huawei SUN2000 M1 / MB0** | `wlcrs/huawei_solar` (Marketplace) | Tested OK based on a user hardware report (M1 + LUNA2000). Needs the installer account and "elevate permissions" ticked at setup. Forced charge expires by itself and is re-issued each slot; optional timed 0 W battery hold |
 | **Deye SUN-5K–25K-SG01HP3-EU (ha-solarman)** | `davidrapan/ha-solarman` (Marketplace), `deye_p3` | Tested OK based on a user hardware report. TOU switching: off for charge/idle, on for discharge/self-consumption. Set all six TOU programs to Charging = Disabled and a low SOC (reporter uses 10) before enabling control; check actual pack voltage and current ceilings; not verified on every model/firmware |
 | **SolaX X3-Hybrid G4 / X3-Ultra** — *untested* | `wills106/homeassistant-solax-modbus` (Marketplace) | The core `solax` integration is read-only. Every command needs the trigger button, and self-reverts when its autorepeat runs out |
 | **Growatt SPA 3000–6000TL-BL** — *untested* | Growatt Modbus TCP, `0xAHA/Growatt_ModbusTCP` (HACS) with the SPA profile; not the cloud `growatt_server` | AC-coupled battery inverters, one entry per inverter. Charge and discharge rates are a percentage, so *Rated power* must match the unit. Idle is Battery First at a 0 % charge rate (untested), since several SPAs in Load First can cross-charge; optional Battery First period enable; "Leave inverter mode on restore" is optional See [several inverters](multiple_inverters.md) |

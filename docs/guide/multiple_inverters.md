@@ -1,18 +1,18 @@
-# Several batteries or inverters (beta)
+# Several batteries or inverters
 
 For a site with more than one inverter, for example two AC-coupled battery
-inverters, or a solar-only inverter next to a battery one. This is a beta:
-read-only use is safe, and anything that writes to hardware is off until you
-switch it on yourself.
+inverters, or a solar-only inverter next to a battery one. Read-only use is
+safe, and anything that writes to hardware is off until you switch it on
+yourself.
 
 Needs EMHASS 0.19.0 or newer (the add-on is told to plan several batteries).
 
 ## Turn it on
 
 **Settings → Devices & Services → EMHASS Companion → Configure → Advanced
-settings → Several batteries or inverters (beta)**.
+settings → Several batteries or inverters**.
 
-This adds an **Add inverter (beta)** entry to the integration's **Add**
+This adds an **Add inverter** entry to the integration's **Add**
 menu, and gives your existing inverter a row of its own on the integration
 page (named after its inverter profile without the connection part, or "Inverter 1"). Turning it off
 again keeps the inverters you already added.
@@ -25,14 +25,14 @@ integration page opens the same **Battery**, **Inverter limits** and
 changes the label. They are the same settings either way, so use whichever you
 like. On a multi-inverter install, **Configure** no longer lists these three
 questions; its **Primary inverter** entry points to the row instead.
-**Solar forecast** stays under **Configure**. Deleting the row loses
+**Solar** stays under **Configure**. Deleting the row loses
 nothing: it comes back the next time Home Assistant starts or the
 integration reloads, and **Add → Restore primary inverter** brings it back
 right away.
 
 ## Add another inverter
 
-**Add → Add inverter (beta)**:
+**Add → Add inverter**:
 
 1. **Name**, and tick what is behind this inverter: a battery, solar, or both.
    A solar-only inverter can also take over the solar array you already
@@ -91,10 +91,3 @@ With several inverters the phase guard looks at all batteries together. Give
 each inverter its **Fuse phase**, and every battery a power sensor. A battery
 without both is handed back to its inverter's own control. See
 **[Dynamic grid limits](../grid_limits.md#several-inverters)**.
-
-## Growatt SPA
-
-**Growatt SPA 3000–6000TL-BL (Growatt Modbus TCP)** is a ready-made profile
-for AC-coupled Growatt SPA inverters, one profile per inverter. It needs the
-Growatt Modbus TCP integration (not the Growatt cloud one) and is untested:
-tell us how it goes. See **[Inverter control](inverter_control.md)**.

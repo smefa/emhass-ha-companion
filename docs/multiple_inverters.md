@@ -1,4 +1,4 @@
-# Several batteries and inverters (beta)
+# Several batteries and inverters
 
 Companion can plan and, optionally, control a site with more than one battery
 or inverter. The screen-by-screen steps are in the
@@ -58,19 +58,6 @@ inverters that would write the same entity are both left uncontrolled.
 
 The [phase guard](grid_limits.md#several-inverters) arbitrates all batteries
 together.
-
-## Growatt SPA
-
-The built-in **Growatt SPA 3000–6000TL-BL** profile controls AC-coupled SPA
-inverters through the `0xAHA/Growatt_ModbusTCP` integration, one profile per
-inverter. Rates are a percentage of the rated power, so *Rated power* must
-match the unit. Idle, and a phase-guard cut to zero, is *Battery First* at a
-0 % charge rate rather than *Load First*, which could let one SPA discharge
-into another's charge; this hold is untested. The optional *Battery First
-period enable* select is switched on for charge and idle and off otherwise.
-*Leave inverter mode on restore* (advanced, off by default) makes handing control
-back write nothing, leaving the priority to your own lead/standby automations. Battery First charging is confirmed on hardware;
-Grid First is untested.
 
 ## Dashboard
 

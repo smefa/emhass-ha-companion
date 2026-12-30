@@ -17,7 +17,7 @@ wants.
 Settings → Devices & services → EMHASS Companion → **Add thermal load** — a
 separate button from *Add deferrable load*, with its own questions:
 
-![The Add a thermal load dialog, with all fields visible: temperature sensor, heats or cools, power, comfort/setback/maximum temperature, comfort window, heating rate, heat loss rate, response delay, running sensor and control entity](assets/thermal-add-load.png)
+![The Room settings step after choosing Room in Add a thermal load, with temperature sensor, heats or cools, power, comfort/setback/maximum temperature, comfort window, running sensor, control entity, and collapsed Advanced settings](assets/thermal-add-load.png)
 
 | Question | Meaning |
 | --- | --- |
@@ -272,7 +272,7 @@ run-time window, startup penalty and max starts all still apply.
 
 ## Outdoor temperature
 
-![The Outdoor temperature step, choosing between a Home Assistant weather entity, an entity attribute, or EMHASS built-in](assets/thermal-outdoor-temperature.png)
+![The Outdoor temperature step, with Home Assistant weather entity available and other sources under Advanced settings](assets/thermal-outdoor-temperature.png)
 
 The model needs an outdoor temperature forecast — it is what the room drifts
 towards while the load is off. Configure → **Outdoor temperature** offers the

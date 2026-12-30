@@ -262,6 +262,23 @@ def _put_extreme(attrs: dict[str, Any], key: str, point: Point | None) -> None:
         attrs[f"{key}_at"] = dt_util.as_local(point.time).isoformat()
 
 
+def _price_attributes(
+    series: Series,
+    source_end: datetime | None,
+    projected: int,
+    forecast_from: datetime | None = None,
+) -> dict[str, Any]:
+    """Extra attributes for a buy/sell price sensor."""
+    attrs: dict[str, Any] = {"projected_periods": projected}
+    if series:
+        forecast_start = forecast_from
+        if forecast_start is None and source_end is not None:
+            forecast_start = next((p.time for p in series if p.time > source_end), None)
+        if forecast_start is not None and any(p.time >= forecast_start for p in series):
+            attrs["forecast_from"] = dt_util.as_local(forecast_start).isoformat()
+    return attrs
+
+
 PRICE_SENSORS: tuple[EmhassSensorDescription, ...] = (
     EmhassSensorDescription(
         key="buy_price",
@@ -270,9 +287,12 @@ PRICE_SENSORS: tuple[EmhassSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda data, now: data.buy_price.value_at(now),
         series_fn=lambda data: data.buy_price,
-        attrs_fn=lambda data: {
-            "projected_periods": data.projected_periods.get("load_cost_forecast", 0)
-        },
+        attrs_fn=lambda data: _price_attributes(
+            data.buy_price,
+            data.price_source_end,
+            data.projected_periods.get("load_cost_forecast", 0),
+            data.price_forecast_from,
+        ),
     ),
     EmhassSensorDescription(
         key="sell_price",
@@ -281,9 +301,14 @@ PRICE_SENSORS: tuple[EmhassSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda data, now: data.sell_price.value_at(now),
         series_fn=lambda data: data.sell_price,
-        attrs_fn=lambda data: {
-            "projected_periods": data.projected_periods.get("prod_price_forecast", 0)
-        },
+        attrs_fn=lambda data: _price_attributes(
+            data.sell_price,
+            data.sell_price_source_end
+            if data.sell_price_source_end is not None
+            else data.price_source_end,
+            data.projected_periods.get("prod_price_forecast", 0),
+            data.sell_price_forecast_from,
+        ),
     ),
 )
 
