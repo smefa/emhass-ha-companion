@@ -251,7 +251,7 @@ zero on every solve.
 
 Two or more loads can share a circuit — a subpanel or fuse limit, or an EV
 charger and an immersion heater that must never run together. See
-[load_groups.md](load_groups.md).
+[Load groups](settings/load_groups.md).
 
 ## Battery lockout
 
@@ -262,7 +262,7 @@ by default. See [battery_lockout.md](battery_lockout.md).
 ## Weekly allowed times and power limits
 
 For a walkthrough with screenshots, see
-[Weekly allowed times in the user guide](guide/deferrable_loads.md#weekly-allowed-times).
+[Weekly allowed times](settings/deferrable_loads.md#weekly-allowed-times).
 
 For different times on different weekdays, create a Home Assistant **Schedule**
 helper under **Settings → Devices & services → Helpers → Create helper →

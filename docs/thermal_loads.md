@@ -50,7 +50,7 @@ building and heat pump instead of a measured heating rate. The Companion sends
 it as EMHASS's `thermal_battery` model, and EMHASS calculates the COP and the
 heat demand per timestep from the outdoor forecast. It is a GUI over that model
 only: it adds no physics of its own. Use it for heating; it is always sent with
-`sense: heat`. See the [guide](guide/thermal_loads.md#room-advanced-heat-pump)
+`sense: heat`. See the [Thermal loads](settings/thermal_loads.md#room-advanced-heat-pump)
 for step-by-step setup.
 
 | Question | EMHASS key | Meaning |
@@ -168,7 +168,7 @@ a `periods` list of 1–8 objects with `draw_start`, `draw_end`, `draw_energy_kw
 optional `name`, and optional boolean `enabled` (default true). It validates and
 saves the whole plan atomically, then requests one optimisation. New slots get
 entities live; removed slots become unavailable. See the
-[guide example](guide/thermal_loads.md) for automation YAML. Legacy tanks must
+[Thermal loads example](settings/thermal_loads.md#repeating-hot-water-period-pages) for automation YAML. Legacy tanks must
 first be reconfigured to adopt period-based scheduling.
 
 Reconfigure the tank to change its volume, period count or individual periods.
@@ -330,6 +330,6 @@ shared thermal tanks on EMHASS 0.18.6 or newer.
 A topology you keep in EMHASS still applies to runs you start from EMHASS's own
 UI, and the Companion does not plan it. Do not use **Write settings to EMHASS**
 if you want to keep it: that action writes the empty topology too (see
-[Hub controls](guide/hub_controls.md#write-settings-to-emhass)). The topology's
+[Hub controls & actions](settings/hub_controls.md#write-settings-to-emhass)). The topology's
 own loads get no entities or controls from the Companion; drive that hardware
 from EMHASS's own outputs.

@@ -2,7 +2,7 @@
 
 Companion can plan and, optionally, control a site with more than one battery
 or inverter. The screen-by-screen steps are in the
-[user guide](guide/multiple_inverters.md); this page is the reasoning.
+[Settings](settings/multiple_inverters.md); this page is the reasoning.
 
 ## Model
 
@@ -61,7 +61,7 @@ together.
 
 ## Dashboard
 
-The [Batteries and inverters card](dashboard_cards.md#batteries-and-inverters-card)
+The [Batteries and inverters card](install/dashboard_cards.md#batteries-and-inverters-card)
 shows all of this and has a **Batteries** view in the dashboard strategy.
 
 ## Troubleshooting

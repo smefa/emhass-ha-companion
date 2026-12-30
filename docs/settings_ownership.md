@@ -118,7 +118,7 @@ not real prices) unless a profile supplies them. An empty `load_peak_hour_period
 saved as EMHASS's own placeholder period instead, because EMHASS's configuration
 page cannot render an empty value there and stops building the sections after
 Tariff. The user-facing list is under
-[Hub controls](guide/hub_controls.md#write-settings-to-emhass).
+[Hub controls & actions](settings/hub_controls.md#write-settings-to-emhass).
 Live and temporary inputs are not in the allowlist, and the grid limits written
 are the configured scalars, not the sensor/phase/window-constrained values.
 

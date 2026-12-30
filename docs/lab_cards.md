@@ -1,7 +1,7 @@
 # Additional dashboard cards
 
 Six more cards ship alongside the core cards in
-[Dashboard cards](dashboard_cards.md): two compact deferrable-load layouts,
+[Dashboard cards](install/dashboard_cards.md): two compact deferrable-load layouts,
 three status and overview cards, and a network tariff card. Each card family
 ships in its own Lovelace resource under `frontend.py`'s `BUNDLES` (sharing
 `emhass-core.js`) and registers automatically.
@@ -36,7 +36,7 @@ wrong. Dots below double as buttons on a desktop.
   as `13:30 – 15:30 · 3.0 kW`.
 
 **Enabled** is not on this card or the strip below, for the same reason it is
-not on the [deferrable load card](dashboard_cards.md): it takes the load out of
+not on the [deferrable load card](install/dashboard_cards.md#deferrable-load-card): it takes the load out of
 the optimisation entirely, which is a setup decision rather than a daily one.
 The header still reads "Disabled" while it is off.
 
@@ -223,7 +223,7 @@ those two timestamps coincide; a re-send leaves them minutes apart.
 
 Amber is kept for the one case that wants attention. Loads are still switched
 when it shows — the sub-line says "Loads only" if any are configured — but the
-battery is not being touched at all. See [Inverter control](inverter_control.md).
+battery is not being touched at all. See [Inverter profile](settings/inverter_profile.md).
 
 One deliberate gap: a profile that sets `min_write_interval_s` can have a
 *wanted* change suppressed by its own rate limit, and the banner reads green

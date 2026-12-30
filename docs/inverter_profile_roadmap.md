@@ -2,7 +2,7 @@
 
 *For contributors, and for anyone checking whether their inverter is on the
 way. To configure battery control with what ships today, see
-[Inverter control](inverter_control.md).*
+[Inverter profile](settings/inverter_profile.md).*
 
 **Status:** the framework is built. The profile catalogue is meant to grow by
 contribution, one inverter at a time, using

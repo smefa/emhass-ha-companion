@@ -14,14 +14,12 @@ EVENT_INVERTER_WRITE: Final = f"{DOMAIN}_inverter_write"
 # so the link reaches the text through a description placeholder.
 DISCORD_INVITE_URL: Final = "https://discord.gg/ugDwJwynC5"
 ISSUES_URL: Final = "https://github.com/smefa/emhass-ha-companion/issues"
-SETUP_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/setup/"
+SETUP_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/settings/prices/"
 NETWORK_TARIFF_DOCS_URL: Final = (
-    "https://smefa.github.io/emhass-ha-companion/guide/network_tariffs/"
+    "https://smefa.github.io/emhass-ha-companion/settings/network_tariff/"
 )
 
-PRICE_DOCS_URL: Final = (
-    "https://smefa.github.io/emhass-ha-companion/guide/setup/#entity-attribute-your-own-price-list"
-)
+PRICE_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/settings/prices/#entity-attribute-your-own-price-list"
 
 # --- EMHASS backend contract -------------------------------------------------
 

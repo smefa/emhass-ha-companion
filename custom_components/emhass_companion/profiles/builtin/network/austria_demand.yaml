@@ -12,7 +12,7 @@ notes: >-
   1 July 2028), so leave the rates at 0 until then, and set "Time resolution"
   (Setup) to 15 minutes while this profile is active.
 
-  See the [Austria SNE-G-V documentation](https://smefa.github.io/emhass-ha-companion/guide/network_tariffs/#austria-sne-g-v-in-detail)
+  See the [Austria SNE-G-V documentation](https://smefa.github.io/emhass-ha-companion/settings/network_tariff/#austria-sne-g-v-in-detail)
   for how the two tiers are priced, the SNAP and WiNAP reduced energy windows,
   and what is not modelled.
 

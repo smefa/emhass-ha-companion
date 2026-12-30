@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Redirecting...</title>
+  <link rel="canonical" href="../../install/setup/">
+  <meta http-equiv="refresh" content="0; url=../../install/setup/">
+  <script>
+    (function () {
+      var map = {"#1-connect": "../../settings/connection/", "#2-electricity-prices": "../../settings/prices/", "#configuring-the-integration": "../../settings/prices/#2-configuring-the-price-source", "#entity-attribute-your-own-price-list": "../../settings/prices/#entity-attribute-your-own-price-list", "#3-buy-and-sell-prices": "../../settings/prices/", "#forecast-beyond-tomorrow-optional": "../../settings/prices/#5-look-further-ahead-optional", "#4-solar": "../../settings/solar/", "#configuring-the-solar-source": "../../settings/solar/#source-specific-follow-up-pages", "#5-house-consumption": "../../settings/house_consumption/", "#configuring-the-load-source": "../../settings/house_consumption/#source-specific-follow-up-pages", "#6-battery": "../../settings/battery/", "#7-inverter": "../../settings/inverter/", "#8-inverter-profile": "../../settings/inverter_profile/", "#9-grid-and-schedule": "../../settings/grid_schedule/", "#changing-your-mind-later": "../../settings/"};
+      var hash = window.location.hash || "";
+      var dest;
+      if (Object.prototype.hasOwnProperty.call(map, hash)) {
+        dest = map[hash];
+      } else {
+        dest = "../../install/setup/" + (hash || "");
+      }
+      window.location.replace(dest);
+    })();
+  </script>
+</head>
+<body>
+  <p>This page has moved to <a href="../../install/setup/">../../install/setup/</a>.</p>
+</body>
+</html>

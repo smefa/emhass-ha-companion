@@ -12,7 +12,7 @@ EMHASS automatically analyzes your solar forecasts, household usage patterns, an
 💬 **[Join the Discord](https://discord.gg/wvavNscm8)** for questions and feedback
 
 \* (Not really AI but thats what everyone calls it. Rather MILP / MPC)
-> The docs site has a plain, screen-by-screen [User Guide](https://smefa.github.io/emhass-ha-companion/guide/) alongside the technical reference below.
+> The docs site is organised into **Install**, **Settings**, and **Technical**: see [full documentation](https://smefa.github.io/emhass-ha-companion/).
 
 ---
 
@@ -72,12 +72,12 @@ Three consequences worth knowing:
 
 **Configuration cannot drift.** The integration talks to EMHASS only through its HTTP API. Every optimisation request carries the static settings the integration owns, plus the live inputs, as runtime parameters, so what EMHASS has saved does not decide how a run behaves. Setup and reload no longer write any of your settings to EMHASS. (A consequence: EMHASS's own web UI can show values that differ from what the integration sends. The **Write settings to EMHASS** action saves them there on request; see [Settings ownership](docs/settings_ownership.md).)
 
-**It ships unable to touch your hardware.** `switch.emhass_control_enabled` starts **off**. The integration computes and records what it *would* do so you can compare its judgement against your existing setup before handing anything over. See [Handing over control](docs/handing_over_control.md).
+**It ships unable to touch your hardware.** **Control enabled** (`switch.emhass_companion_control_enabled`) starts **off**. The integration computes and records what it *would* do so you can compare its judgement against your existing setup before handing anything over. See [Handing over control](docs/install/handing_over_control.md).
 
 ## Requirements
 
 - Home Assistant 2026.7 or newer. Home Assistant 2026.12 or newer adds the Forecast.Solar solar source.
-- **EMHASS 0.18.9 or newer** — Companion reads the optimisation plan through the JSON API. Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20+ refuses unknown server names with a 403).
+- **EMHASS 0.18.9 or newer** (Companion reads the optimisation plan through the JSON API). Battery reserve, heat pump maximum thermal power and heating curves require EMHASS 0.19.0 or newer. If you reach EMHASS through a custom domain or reverse proxy, add that name to the add-on option `emhass_allowed_hosts` (EMHASS 0.20+ refuses unknown server names with a 403).
 
 Nothing else is required. No battery, no solar, no dynamic tariff and no supported inverter are each valid configurations.
 
@@ -88,13 +88,13 @@ The config flow asks a few questions at a time, and only ever offers data source
 
 If you have set up the Energy dashboard, its meters are suggested for you: the grid, solar and battery energy meters, and, when it has exactly one battery, the battery's charge level and power sensors and its capacity. Battery meters split per direction (Home Assistant 2026.12) are suggested where one sensor covers the whole direction. You can change any suggestion.
 
-See **[docs/setup.md](docs/setup.md)** for the full flow, composing real tariffs from raw spot prices, and how the optimisation time step and schedule are chosen.
+See **[docs/install/setup.md](docs/install/setup.md)** for the wizard walkthrough, and **[docs/settings/index.md](docs/settings/index.md)** for every screen and setting explained in plain language.
 
 ## Deferrable and thermal loads
 
 A **deferrable load** is anything whose *timing* the optimiser may choose — a dishwasher, a car charger, a pool pump. Tell it the load needs three hours before morning and it decides which three. A **thermal load** is a variant whose *temperature* is controlled instead — a heat pump, direct electric heating — kept inside a comfort band you set rather than a fixed run time. A heat pump can also be set up as **Room, advanced heat pump**, described by the house and supply temperature, so EMHASS works out its efficiency and heat demand from the outdoor forecast. Each is added under **Settings → Devices & Services → EMHASS Companion**, becomes its own device, and exposes a `binary_sensor.<load>_should_run` to automate against.
 
-See **[docs/deferrable_loads.md](docs/deferrable_loads.md)** and **[docs/thermal_loads.md](docs/thermal_loads.md)** for the entities, on-demand (event-triggered) loads, and calibration advice. There's also **[docs/surplus_loads.md](docs/surplus_loads.md)** for loads that only ever run on spare solar. It now supports deferrable loads without battery usage.
+See **[docs/settings/deferrable_loads.md](docs/settings/deferrable_loads.md)** and **[docs/settings/thermal_loads.md](docs/settings/thermal_loads.md)** for setting up loads (including on-demand and spare-solar loads), or **[docs/deferrable_loads.md](docs/deferrable_loads.md)** and **[docs/thermal_loads.md](docs/thermal_loads.md)** for technical internals.
 
 ## Several batteries or inverters
 
@@ -102,7 +102,7 @@ Sites with more than one battery or inverter can plan them together, see each ba
 
 ## Dashboard cards
 
-Dashboard cards ship with the integration and register themselves automatically — a plan overview and a per-load view, both following your Home Assistant theme. See **[docs/dashboard_cards.md](docs/dashboard_cards.md)**.
+Dashboard cards ship with the integration and register themselves automatically (plan, horizon, briefing, economy, load, tank, fleet, reserve, and more), all following your Home Assistant theme. See **[docs/install/dashboard_cards.md](docs/install/dashboard_cards.md)**.
 
 ## Entities
 
@@ -115,11 +115,12 @@ Every source is a **YAML profile** — so adding support for another integration
 
 | Kind | Profiles |
 |---|---|
-| Price | Nord Pool (core), Nord Pool (Marketplace), ENTSO-E, Amber, Tibber, Swiss Electricity Price (ElCom), Fixed price, Any entity attribute |
-| Solar | Solcast, Forecast.Solar (HA 2026.12+), EMHASS built-in (Open-Meteo), Any entity attribute, No solar |
-| Load | House load sensor, Any entity attribute, Typical household (no sensor needed) |
-| Inverter | Deye, Ferroamp, Growatt, Sungrow, Sigenergy, Solax, Solis, Generic |
-| Tariffs | Germany §14a Module 3 (manual), Amber Electric, Austria (demand), Dala Energi, Göteborg Energi |
+| Price | Nord Pool (core), Nord Pool (Marketplace), ENTSO-E, Tibber, Amber Electric, Amber Express, Energy Price Forecast EU, Swiss Electricity Price (ElCom), Swiss Solar Reference Price (SFOE), Fixed price, Entity attribute |
+| Solar | Solcast PV Forecast, Forecast.Solar (HA 2026.12+), EMHASS built-in (Open-Meteo), Entity attribute, No solar |
+| Load | House load sensor, Typical household (no sensor needed), Entity attribute |
+| Outdoor temperature | Home Assistant weather entity, EMHASS built-in (Open-Meteo), Entity attribute |
+| Inverter | Deye, Ferroamp, Fronius GEN24, Growatt (SPA / TL3-XH), Huawei SUN2000, Sigenergy SigenStor, SolaX, Solis, Sungrow (SH-RT / SH-T / iSolarCloud), Scripts |
+| Network tariff | Germany §14a Module 3 (manual), Amber Electric (demand), Austria SNE-G-V, Dala Energi, Göteborg Energi, Flat demand charge (manual) |
 
 
 See **[docs/data_sources.md](docs/data_sources.md)** for more detail, and **[docs/profiles.md](docs/profiles.md)** to write or contribute your own profile.

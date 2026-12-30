@@ -3,7 +3,7 @@
 An experimental, untested profile now exists for the core Home Assistant Fronius
 integration (see [Fronius GEN24 profile](inverter_profile_roadmap.md#fronius-gen24-native-profile)).
 It has no read-back of its writes. This page is the alternative for those who
-want one: the [Scripts route](inverter_control.md#scripts-the-fallback-for-any-inverter)
+want one: the [Scripts route](settings/inverter_profile.md#scripts-fallback)
 wired up for a GEN24 specifically, built around the one thing a profile could
 not give you here — **every write is read back, and a write that did not stick
 fails loudly** instead of leaving the plan and the hardware quietly disagreeing.
@@ -310,7 +310,7 @@ Actions:
    return to Auto on its own — that verifies 40358 really is the revert timer.
 
 Only then turn control on, and read
-[Handing over control](handing_over_control.md) first.
+[Handing over control](install/handing_over_control.md) first.
 
 ## What this does not do
 

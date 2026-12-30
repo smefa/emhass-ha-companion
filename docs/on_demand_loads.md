@@ -12,11 +12,9 @@ load's recurrence to *On demand* and it wants nothing until something arms
 it — then it enters the plan exactly like any other deferrable load, and
 disarms itself once its hours are met.
 
-*Status: implemented — recurrence, the requested switch, deadlines and
+*Status: implemented: recurrence, the requested switch, deadlines and
 auto-disarm all work today. There is no ready-made blueprint yet, so wire
-the requested switch up with a plain automation (examples below). A
-`request_run` service with per-request overrides is planned separately —
-see [Request-run service (planned)](request_run_service.md).*
+the requested switch up with a plain automation (examples below).*
 
 ## Setup
 
@@ -77,7 +75,7 @@ actions:
 mid-run clears the request.
 
 **Switch one EV load between spare solar and on demand** — see the visual
-automation example in [Surplus loads](guide/surplus_loads.md#example-ev-charging-on-spare-solar-or-on-demand).
+automation example in [Deferrable loads](settings/deferrable_loads.md#example-ev-charging-on-spare-solar-or-on-demand).
 
 ## Deadlines: "run within N hours"
 

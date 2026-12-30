@@ -1,6 +1,6 @@
 # Template additions (price and solar)
 
-The price and solar lists in [Setup](guide/setup.md) aren't the whole
+The price and solar lists in [Buy and sell prices](settings/prices.md) and [Solar](settings/solar.md) aren't the whole
 universe of what you can use — they're just what ships. If your integration
 isn't on either list, you don't have to wait for a release: drop in a small
 YAML file of your own and it appears as a regular option next to the
@@ -47,7 +47,7 @@ unit: currency_per_kwh
 The template must render to a list of records — whatever field names your
 sensor actually uses, mapped by `series.time` / `series.value`. Prices
 should be **raw spot**, before VAT and fees; that composition happens
-separately in the **Buy and sell prices** step — see [Setup](guide/setup.md).
+separately in the **Buy and sell prices** step; see [Buy and sell prices](settings/prices.md).
 
 ## A solar source
 

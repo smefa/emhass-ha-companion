@@ -171,8 +171,7 @@ Companion sends its settings with every request through the API and does not
 rely on what EMHASS has saved, and setup or reload no longer writes them there.
 The *Last request to EMHASS* sensor shows what a run actually used. To make
 EMHASS's UI and manual runs resemble the Companion's static settings, run the
-**Write settings to EMHASS** action (read [what it
-overwrites](guide/hub_controls.md#write-settings-to-emhass) first).
+**Write settings to EMHASS** action (read [what it overwrites](settings/hub_controls.md#write-settings-to-emhass) first).
 
 **"Settings were not written to EMHASS".** The action stopped before or at the
 named step and changed nothing it did not confirm. Typical causes: EMHASS is
@@ -220,7 +219,7 @@ block's peak**, so no window covers the credited energy at all.
 
 Setting *Energy needed* to less than the day's surplus gives the clamp something
 firmer to work with — and it is delivered in full, never derated. See
-[Surplus loads](surplus_loads.md#the-modulation-margin).
+[Surplus loads](surplus_loads.md#the-modulation-pad).
 
 **Runs sometimes end without a feasible plan, or take very long.** The
 optimiser's solver stops after a time limit (45 s by default) and accepts a plan
