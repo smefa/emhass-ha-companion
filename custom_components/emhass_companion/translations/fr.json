@@ -177,7 +177,11 @@
         "title": "Solaire",
         "description": "Choisissez d'où provient la prévision de production photovoltaïque.\n\n{profiles}\n\nPas de panneaux, ou une autre source ? Ouvrez **Paramètres avancés**.",
         "data": {
-          "profile": "Source de la prévision solaire"
+          "profile": "Source de la prévision solaire",
+          "pv_entity": "Capteur de puissance PV en direct"
+        },
+        "data_description": {
+          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
         },
         "sections": {
           "advanced": {
@@ -195,12 +199,6 @@
       "pv_options": {
         "title": "Configurer {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Capteur de puissance PV en direct"
-        },
-        "data_description": {
-          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
-        },
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",
@@ -630,7 +628,11 @@
         "title": "Solaire",
         "description": "Changez l'origine de la prévision PV, ou réglez à nouveau la source que vous utilisez. Après une mise à jour, les valeurs par défaut d'un profil peuvent gagner des entrées ; elles vous sont proposées ici plutôt qu'appliquées d'office.\n\n{profiles}",
         "data": {
-          "profile": "Source de la prévision solaire"
+          "profile": "Source de la prévision solaire",
+          "pv_entity": "Capteur de puissance PV en direct"
+        },
+        "data_description": {
+          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
         },
         "sections": {
           "advanced": {
@@ -648,12 +650,6 @@
       "pv_options": {
         "title": "Configurer {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Capteur de puissance PV en direct"
-        },
-        "data_description": {
-          "pv_entity": "Facultatif. Utilisé par EMHASS comme sensor_power_photovoltaics lors de la récupération de l'historique MPC, mélangé au premier pas de chaque prévision MPC (pondéré par l'entité numérique « Poids de la valeur en direct ») et utilisé pour la détection de neige. La consommation est mélangée de la même façon automatiquement, avec le capteur choisi sous Consommation de la maison > Capteur de consommation de la maison."
-        },
         "sections": {
           "advanced": {
             "name": "Paramètres avancés",

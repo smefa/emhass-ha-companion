@@ -1024,11 +1024,15 @@ async def test_the_live_pv_sensor_lives_on_the_solar_step_and_survives_inverter_
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "pv"}
     )
+    assert result["step_id"] == "pv"
+    assert "pv_entity" in [str(key) for key in result["data_schema"].schema]
+
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"profile": "pv/emhass_native"}
+        result["flow_id"],
+        {"profile": "pv/emhass_native", "pv_entity": "sensor.pv_now"},
     )
     assert result["step_id"] == "pv_options"
-    assert "pv_entity" in [str(key) for key in result["data_schema"].schema]
+    assert "pv_entity" not in [str(key) for key in result["data_schema"].schema]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -1037,7 +1041,6 @@ async def test_the_live_pv_sensor_lives_on_the_solar_step_and_survives_inverter_
             "inverter_power_w": 5000,
             "surface_tilt": 30,
             "surface_azimuth": 180,
-            "pv_entity": "sensor.pv_now",
         },
     )
     assert result["type"] == "create_entry"
@@ -1110,15 +1113,11 @@ async def test_live_pv_sensor_remains_editable_when_primary_is_no_solar_but_seco
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "pv"}
     )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"profile": "pv/none"}
-    )
-    assert result["type"] == "form"
-    assert result["step_id"] == "pv_options"
-    assert [str(key) for key in result["data_schema"].schema] == ["pv_entity"]
+    assert result["step_id"] == "pv"
+    assert "pv_entity" in [str(key) for key in result["data_schema"].schema]
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"pv_entity": "sensor.site_pv"}
+        result["flow_id"], {"profile": "pv/none", "pv_entity": "sensor.site_pv"}
     )
     assert result["type"] == "create_entry"
     assert entry.options["pv_entity"] == "sensor.site_pv"
