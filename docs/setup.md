@@ -105,10 +105,11 @@ added after an update).
 | Setting | Meaning |
 |---|---|
 | Solar forecast source | Common installed solar forecast integrations (for example Solcast or Forecast.Solar) |
+| Live PV power sensor | Optional. Used as `sensor_power_photovoltaics` for MPC history fetching, for [Blending live PV/load into MPC](#blending-live-pvload-into-mpc), and for [Snow on the panels](#snow-on-the-panels) |
 | Other solar forecast source | In *Advanced settings*: **EMHASS built-in** (weather-based forecast from your array parameters, no API key), **Entity attribute** (reads a list-valued attribute from any entity), or **No solar** (no PV array) |
 
 After picking a source, the next page asks for that source's sensors or
-parameters (see [Data sources](data_sources.md)) plus an optional **Live PV power sensor** (used as `sensor_power_photovoltaics` for MPC history fetching, for [Blending live PV/load into MPC](#blending-live-pvload-into-mpc), and for [Snow on the panels](#snow-on-the-panels)).
+parameters (see [Data sources](data_sources.md)).
 
 #### Blending live PV/load into MPC
 

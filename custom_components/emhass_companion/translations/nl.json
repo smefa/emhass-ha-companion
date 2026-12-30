@@ -177,7 +177,11 @@
         "title": "Zonne-energie",
         "description": "Kies waar de prognose van de PV-opbrengst vandaan komt.\n\n{profiles}\n\nGeen zonnepanelen, of een andere bron? Open **Geavanceerde instellingen**.",
         "data": {
-          "profile": "Bron van de zonneprognose"
+          "profile": "Bron van de zonneprognose",
+          "pv_entity": "Live PV-vermogensensor"
+        },
+        "data_description": {
+          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
         },
         "sections": {
           "advanced": {
@@ -195,12 +199,6 @@
       "pv_options": {
         "title": "{profile} configureren",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Live PV-vermogensensor"
-        },
-        "data_description": {
-          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
-        },
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",
@@ -630,7 +628,11 @@
         "title": "Zonne-energie",
         "description": "Wijzig waar de PV-prognose vandaan komt, of stem de bron die je gebruikt opnieuw af. Na een update kunnen de standaardwaarden van een profiel nieuwe items krijgen; die worden hier aangeboden in plaats van automatisch toegepast.\n\n{profiles}",
         "data": {
-          "profile": "Bron van de zonneprognose"
+          "profile": "Bron van de zonneprognose",
+          "pv_entity": "Live PV-vermogensensor"
+        },
+        "data_description": {
+          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
         },
         "sections": {
           "advanced": {
@@ -648,12 +650,6 @@
       "pv_options": {
         "title": "{profile} configureren",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Live PV-vermogensensor"
-        },
-        "data_description": {
-          "pv_entity": "Optioneel. Wordt door EMHASS gebruikt als sensor_power_photovoltaics bij het ophalen van MPC-geschiedenis, gemengd in de eerste stap van elke MPC-prognose (gewogen met de nummerentiteit \"Gewicht live waarde\") en gebruikt voor sneeuwdetectie. Het verbruik wordt automatisch op dezelfde manier gemengd, met de sensor gekozen onder Woningverbruik > Woningverbruiksensor."
-        },
         "sections": {
           "advanced": {
             "name": "Geavanceerde instellingen",

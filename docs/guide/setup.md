@@ -222,6 +222,12 @@ non-commercial use only.
       forecast from a list-valued attribute on any entity.
     - **No solar** — if you have no PV array. Nothing further is asked, and
       the optimiser works on tariff and battery arbitrage alone.
+- **Live PV power sensor** (optional) - its current reading is sent to EMHASS
+  as `sensor_power_photovoltaics` when fetching MPC history, blended into the
+  first step of every model-predictive PV forecast (weighted by the **Live
+  value weight** number on the hub device), and used for snow-cover detection.
+  Load is blended the same way automatically when the load source is *House
+  load sensor*.
 
 > Don't see your integration? You're not stuck with this list — see
 > **[Template additions](../template_additions.md)** to add your own solar
@@ -250,14 +256,6 @@ non-commercial use only.
   every entity needed to cover your planning horizon), **Attribute name**,
   **Timestamp field**, **Power field** and **Scale factor** (values must end
   up in watts, so use `1000` if the source reports kW).
-
-- **Live PV power sensor** (optional, shown for all solar sources except
-  *No solar*) - its current reading is sent to EMHASS as
-  `sensor_power_photovoltaics` when fetching MPC history, blended into the
-  first step of every model-predictive PV forecast (weighted by the **Live
-  value weight** number on the hub device), and used for snow-cover detection.
-  Load is blended the same way automatically when the load source is *House
-  load sensor*.
 
 Changeable later under **Configure → Solar**, source and all. Worth
 revisiting after an update: a source's default entity list can gain entries,

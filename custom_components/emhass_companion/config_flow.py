@@ -1667,44 +1667,52 @@ class EmhassCompanionConfigFlow(_PriceFlowMixin, ConfigFlow, domain=DOMAIN):
     # -- solar ----------------------------------------------------------------
 
     async def async_step_pv(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return await self._async_profile_step(PROFILE_KIND_PV, CONF_PV, "pv", user_input)
+        choices = available_profiles(self.hass, self._profiles, PROFILE_KIND_PV)
+        if not choices:
+            # Should not happen: every kind ships an always-available profile.
+            return self.async_abort(reason="no_profiles")
+
+        errors: dict[str, str] = {}
+        current_pv_entity = self._options.get(CONF_PV_ENTITY)
+        if user_input is not None:
+            flat = _flatten_sections(user_input)
+            pv_live = flat.get(CONF_PV_ENTITY) or None
+            if CONF_PROFILE in flat:
+                self._options[CONF_PV] = {
+                    CONF_PROFILE: flat[CONF_PROFILE],
+                    CONF_PROFILE_OPTIONS: {},
+                }
+                if pv_live:
+                    self._options[CONF_PV_ENTITY] = pv_live
+                else:
+                    self._options.pop(CONF_PV_ENTITY, None)
+                return await self.async_step_pv_options()
+            errors["base"] = "profile_required"
+            current_pv_entity = pv_live
+
+        ranked = _rank_profiles(_profiles_shown_first(PROFILE_KIND_PV, choices), PV_PROFILE_ORDER)
+        return self.async_show_form(
+            last_step=False,
+            step_id="pv",
+            data_schema=vol.Schema(
+                _pv_picker_schema(
+                    choices,
+                    current_pv_entity=current_pv_entity,
+                    advanced_open=bool(errors),
+                )
+            ),
+            errors=errors,
+            description_placeholders={
+                "profiles": "\n".join(
+                    f"- **{profile.name}** — {profile.description or ''}" for profile in ranked
+                )
+            },
+        )
 
     async def async_step_pv_options(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        profile = self._profiles[self._options[CONF_PV][CONF_PROFILE]]
-        has_solar = (
-            profile.key != PV_PROFILE_NONE
-            and profile.emhass_settings.get("set_use_pv") is not False
-        )
-        if not profile.options and not has_solar:
-            return await self.async_step_load()
-
-        if user_input is not None:
-            flat = _flatten_sections(user_input)
-            pv_live = flat.pop(CONF_PV_ENTITY, None) or None
-            self._options[CONF_PV][CONF_PROFILE_OPTIONS] = flat
-            if pv_live:
-                self._options[CONF_PV_ENTITY] = pv_live
-            else:
-                self._options.pop(CONF_PV_ENTITY, None)
-            return await self.async_step_load()
-
-        return self.async_show_form(
-            last_step=False,
-            step_id="pv_options",
-            data_schema=vol.Schema(
-                _pv_options_schema(
-                    profile,
-                    hass=self.hass,
-                    current_pv_entity=self._options.get(CONF_PV_ENTITY),
-                )
-            ),
-            description_placeholders={
-                "profile": profile.name,
-                "notes": _profile_notes(profile),
-            },
-        )
+        return await self._async_profile_options_step(CONF_PV, "pv_options", user_input)
 
     # -- load -----------------------------------------------------------------
 
@@ -4409,30 +4417,17 @@ INVERTER_ADVANCED_KEYS: Final = frozenset(
 """Inverter form fields kept in the collapsed Advanced section."""
 
 
-def _entry_has_secondary_pv(entry: ConfigEntry) -> bool:
-    """Return True when any secondary inverter subentry has its own PV forecast."""
-    from .fleet import ForecastSource
-
-    return any(
-        subentry.subentry_type == SUBENTRY_TYPE_INVERTER
-        and bool(subentry.data.get(CONF_HAS_SOLAR))
-        and not bool(subentry.data.get(CONF_USE_PRIMARY_PV))
-        and bool(
-            ForecastSource.from_dict(
-                subentry.data.get(CONF_FLEET_PV)
-                if isinstance(subentry.data.get(CONF_FLEET_PV), Mapping)
-                else None
-            )
-        )
-        for subentry in entry.subentries.values()
-    )
-
-
-def _pv_options_schema(
-    profile: Profile, *, hass: HomeAssistant, current_pv_entity: str | None = None
+def _pv_picker_schema(
+    profiles: list[Profile],
+    *,
+    current: str | None = None,
+    current_pv_entity: str | None = None,
+    advanced_open: bool = False,
 ) -> dict[Any, Any]:
-    """Build the PV profile options form with the live PV sensor before Advanced."""
-    schema = profile.selector_schema(hass=hass)
+    """Build the Solar step form: forecast source picker plus optional live PV sensor."""
+    schema = _profile_picker_schema(
+        PROFILE_KIND_PV, profiles, current=current, advanced_open=advanced_open
+    )
     advanced = schema.pop(ADVANCED_SECTION, None)
     schema[_optional_blank(CONF_PV_ENTITY, {CONF_PV_ENTITY: current_pv_entity or ""})] = (
         selector.EntitySelector(
@@ -5365,21 +5360,28 @@ class EmhassCompanionOptionsFlow(
             return self.async_abort(reason="no_profiles")
 
         errors: dict[str, str] = {}
+        current_pv_entity = options.get(CONF_PV_ENTITY)
         if user_input is not None:
             user_input = _flatten_picker(user_input, current)
+            pv_live = user_input.get(CONF_PV_ENTITY) or None
             if CONF_PROFILE in user_input:
                 self._pv_key = user_input[CONF_PROFILE]
                 self._pv_profiles = profiles
+                self._pv_entity = pv_live
                 return await self.async_step_pv_options()
             errors["base"] = "profile_required"
+            current_pv_entity = pv_live
 
         ranked = _rank_profiles(_profiles_shown_first(PROFILE_KIND_PV, choices), PV_PROFILE_ORDER)
         return self.async_show_form(
             last_step=False,
             step_id="pv",
             data_schema=vol.Schema(
-                _profile_picker_schema(
-                    PROFILE_KIND_PV, choices, current=current, advanced_open=bool(errors)
+                _pv_picker_schema(
+                    choices,
+                    current=current,
+                    current_pv_entity=current_pv_entity,
+                    advanced_open=bool(errors),
                 )
             ),
             errors=errors,
@@ -5395,19 +5397,14 @@ class EmhassCompanionOptionsFlow(
     ) -> ConfigFlowResult:
         options = dict(self.config_entry.options)
         profile = self._pv_profiles[self._pv_key]
-        has_solar = (
-            profile.key != PV_PROFILE_NONE
-            and profile.emhass_settings.get("set_use_pv") is not False
-        ) or _entry_has_secondary_pv(self.config_entry)
 
-        user_input = _flatten_sections(user_input) if user_input is not None else None
-        if user_input is not None or (not profile.options and not has_solar):
-            if user_input is not None:
-                pv_live = user_input.pop(CONF_PV_ENTITY, None) or None
-                options[CONF_PV_ENTITY] = pv_live
+        if user_input is not None or not profile.options:
+            options[CONF_PV_ENTITY] = self._pv_entity
             options[CONF_PV] = {
                 CONF_PROFILE: self._pv_key,
-                CONF_PROFILE_OPTIONS: user_input or {},
+                CONF_PROFILE_OPTIONS: (
+                    _flatten_sections(user_input) if user_input is not None else {}
+                ),
             }
             return self.async_create_entry(data=options)
 
@@ -5421,13 +5418,7 @@ class EmhassCompanionOptionsFlow(
         return self.async_show_form(
             step_id="pv_options",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(
-                    _pv_options_schema(
-                        profile,
-                        hass=self.hass,
-                        current_pv_entity=options.get(CONF_PV_ENTITY),
-                    )
-                ),
+                vol.Schema(profile.selector_schema(hass=self.hass)),
                 _nest_suggested(stored, profile.advanced_keys),
             ),
             description_placeholders={

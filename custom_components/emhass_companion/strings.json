@@ -177,7 +177,11 @@
         "title": "Solar",
         "description": "Choose where the PV production forecast comes from.\n\n{profiles}\n\nNo panels, or another source? Open **Advanced settings**.",
         "data": {
-          "profile": "Solar forecast source"
+          "profile": "Solar forecast source",
+          "pv_entity": "Live PV power sensor"
+        },
+        "data_description": {
+          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
         },
         "sections": {
           "advanced": {
@@ -195,12 +199,6 @@
       "pv_options": {
         "title": "Configure {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Live PV power sensor"
-        },
-        "data_description": {
-          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
-        },
         "sections": {
           "advanced": {
             "name": "Advanced settings",
@@ -630,7 +628,11 @@
         "title": "Solar",
         "description": "Change where the PV forecast comes from, or retune the source you use. After an update, a profile's defaults can gain entries; they are offered here rather than applied for you.\n\n{profiles}",
         "data": {
-          "profile": "Solar forecast source"
+          "profile": "Solar forecast source",
+          "pv_entity": "Live PV power sensor"
+        },
+        "data_description": {
+          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
         },
         "sections": {
           "advanced": {
@@ -648,12 +650,6 @@
       "pv_options": {
         "title": "Configure {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Live PV power sensor"
-        },
-        "data_description": {
-          "pv_entity": "Optional. Used by EMHASS as sensor_power_photovoltaics when fetching history for MPC runs, blended into the first step of every MPC forecast (weighted by the \"Live value weight\" number entity), and used for snow-cover detection. Load is blended the same way automatically, using the sensor picked under House consumption > House load sensor."
-        },
         "sections": {
           "advanced": {
             "name": "Advanced settings",

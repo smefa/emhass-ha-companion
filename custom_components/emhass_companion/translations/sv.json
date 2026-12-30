@@ -177,7 +177,11 @@
         "title": "Sol",
         "description": "Välj varifrån prognosen för solproduktion kommer.\n\n{profiles}\n\nInga paneler, eller en annan källa? Öppna **Avancerade inställningar**.",
         "data": {
-          "profile": "Källa för solprognos"
+          "profile": "Källa för solprognos",
+          "pv_entity": "Sensor för aktuell soleffekt"
+        },
+        "data_description": {
+          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
         },
         "sections": {
           "advanced": {
@@ -195,12 +199,6 @@
       "pv_options": {
         "title": "Konfigurera {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Sensor för aktuell soleffekt"
-        },
-        "data_description": {
-          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
-        },
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
@@ -776,7 +774,11 @@
         "title": "Sol",
         "description": "Ändra varifrån solprognosen kommer, eller justera källan du använder. Efter en uppdatering kan en profils standardval ha fått fler poster; de erbjuds här i stället för att sättas åt dig.\n\n{profiles}",
         "data": {
-          "profile": "Källa för solprognos"
+          "profile": "Källa för solprognos",
+          "pv_entity": "Sensor för aktuell soleffekt"
+        },
+        "data_description": {
+          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
         },
         "sections": {
           "advanced": {
@@ -794,12 +796,6 @@
       "pv_options": {
         "title": "Konfigurera {profile}",
         "description": "{notes}",
-        "data": {
-          "pv_entity": "Sensor för aktuell soleffekt"
-        },
-        "data_description": {
-          "pv_entity": "Valfritt. Används av EMHASS som sensor_power_photovoltaics när historik hämtas för MPC-körningar, blandas in i det första steget av varje MPC-prognos (viktat av reglaget \"Live-värdets vikt\") och används för snötäckesdetektering. Last blandas in på samma sätt automatiskt, med sensorn vald under Husets förbrukning > Sensor för husets last."
-        },
         "sections": {
           "advanced": {
             "name": "Avancerade inställningar",
