@@ -27,8 +27,7 @@ If you are looking for plain-language explanations of what each screen and setti
 
 - **[Writing a profile](../profiles.md)**: YAML profile schema, selectors, actions, testing and contributing.
 - **[Template additions](../template_additions.md)**: adding custom price or solar profiles without a release.
-- **[Fronius GEN24 scripts](../fronius_gen24_scripts.md)**: verified read-back scripts recipe for Fronius GEN24 owners.
-- **[Inverter profile roadmap](../inverter_profile_roadmap.md)**: design notes, archetypes and verification status for inverter integrations.
+- **[Inverter profile roadmap](../inverter_profile_roadmap.md)**: design notes, archetypes, verification status and the Fronius GEN24 scripts recipe.
 
 ## Cards & troubleshooting
 

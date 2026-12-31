@@ -91,7 +91,6 @@ nav:
       - Extending & profiles:
           - Writing a profile: profiles.md
           - Template additions: template_additions.md
-          - Fronius GEN24 scripts: fronius_gen24_scripts.md
           - Inverter profile roadmap: inverter_profile_roadmap.md
       - Additional dashboard cards: lab_cards.md
       - Troubleshooting: troubleshooting.md
