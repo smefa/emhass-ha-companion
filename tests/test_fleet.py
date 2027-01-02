@@ -244,6 +244,7 @@ def test_extra_battery_defaults_tuning_to_battery_0_and_allows_overrides():
     assert inherited.soc_target == battery_0.soc_target == 0.45
     assert inherited.soc_min == battery_0.soc_min == 0.15
     assert inherited.soc_max == battery_0.soc_max == 0.95
+    assert inherited.active_power_loss_w == 0.0
 
     overridden = Battery.from_dict(
         {

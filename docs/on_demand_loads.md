@@ -12,11 +12,9 @@ load's recurrence to *On demand* and it wants nothing until something arms
 it — then it enters the plan exactly like any other deferrable load, and
 disarms itself once its hours are met.
 
-*Status: implemented — recurrence, the requested switch, deadlines and
+*Status: implemented: recurrence, the requested switch, deadlines and
 auto-disarm all work today. There is no ready-made blueprint yet, so wire
-the requested switch up with a plain automation (examples below). A
-`request_run` service with per-request overrides is planned separately —
-see [Request-run service (planned)](request_run_service.md).*
+the requested switch up with a plain automation (examples below).*
 
 ## Setup
 
@@ -34,6 +32,7 @@ appliance directly.
 | `select.<load>_recurrence` | *Every day* (default) / *On demand* / *On spare solar* — see [Surplus loads](surplus_loads.md) for the third option |
 | `switch.<load>_requested` | On = a run is wanted; the load enters the plan until it's done. Off = no demand, and turning it off **cancels** a pending request |
 | `number.<load>_run_within` | Optional deadline, in hours — see below. Only available while recurrence is *On demand* — a surplus load has no run-length target for a deadline to count down against either |
+| `number.<load>_later_slot_penalty` | Optional penalty in `currency/kWh per hour` added for each hour after the earliest eligible slot, breaking price ties in favour of running sooner. On-demand electric loads only; requires EMHASS 0.22.0+ under the `profit` or `cost` objective (ignored under `self-consumption`). Works with dynamic price forecasts and fixed/day-night tariffs |
 
 There is no separate "pending" sensor — the requested switch's own state is
 what to watch or display.
@@ -77,7 +76,7 @@ actions:
 mid-run clears the request.
 
 **Switch one EV load between spare solar and on demand** — see the visual
-automation example in [Surplus loads](guide/surplus_loads.md#example-ev-charging-on-spare-solar-or-on-demand).
+automation example in [Deferrable loads](settings/deferrable_loads.md#example-ev-charging-on-spare-solar-or-on-demand).
 
 ## Deadlines: "run within N hours"
 

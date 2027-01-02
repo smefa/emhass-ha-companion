@@ -113,7 +113,7 @@ horizon's end, as a percentage.
 | `reserve` | The floor used (your Target charge level setting) |
 | `clamped_by` | Which bound actually set the value: nothing bit / `profitable_sale` / `reserve` / `range` / `hysteresis` |
 | `unreachable` | Present and `true` when the target likely exceeds what charge/discharge power can deliver within the horizon — including the SOC charge taper, if one is configured — EMHASS will aim for it and fall short, softly |
-| `price_tail` | `known` / `forecast` (past your price source, filled by the [price forecast](setup.md#price-forecast)) / `assumed from today` |
+| `price_tail` | `known` / `forecast` (past your price source, filled by the [price forecast](settings/prices.md#5-look-further-ahead-optional)) / `assumed from today` |
 | `load_tail` | `own forecast` / `borrowed from last plan` |
 | `reward_factor` | Present when *Value of leftover energy* is on and sent: the target is then a floor |
 | `reward_inactive` | Present when it is set but the add-on is too old to take it |

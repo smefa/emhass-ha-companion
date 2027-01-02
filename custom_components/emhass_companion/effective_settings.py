@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import math
 from typing import Any
 
 from packaging.version import InvalidVersion, Version
@@ -14,8 +15,14 @@ from .const import (
     CONF_SOLVER_TIMEOUT,
     DEFAULT_SOLVER_MIP_REL_GAP,
     DEFAULT_SOLVER_TIMEOUT,
+    LOAD_FORECAST_METHOD_NAIVE,
+    LOAD_FORECAST_METHOD_WEEK_MEAN,
+    MAX_ML_CUTOFF_HOURS,
+    MIN_EMHASS_VERSION_BATTERY_ACTIVE_POWER_LOSS,
     MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE,
     MIN_EMHASS_VERSION_FLEET,
+    MIN_EMHASS_VERSION_ML_CUTOFF_HOURS,
+    MIN_EMHASS_VERSION_WEEK_MEAN,
 )
 from .fleet import (
     PER_BATTERY_LIST_KEYS,
@@ -161,6 +168,12 @@ SETTINGS.update(
         "battery_self_discharge_power": Setting(
             0.0, MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE, "battery_self_discharge_power"
         ),
+        "battery_active_power_loss": Setting(
+            0.0, MIN_EMHASS_VERSION_BATTERY_ACTIVE_POWER_LOSS, "battery_active_power_loss"
+        ),
+        "mlforecaster_cutoff_hours": Setting(
+            0, MIN_EMHASS_VERSION_ML_CUTOFF_HOURS, "mlforecaster_cutoff_hours"
+        ),
         "battery_soc_final_reward_factor": Setting(
             0.0, "0.18.5", "battery_soc_final_reward_factor"
         ),
@@ -221,6 +234,36 @@ _ML_DEFAULTS = {
     "perform_backtest": False,
     "mlforecaster_weather_features": [],
 }
+
+
+def _validate_ml_cutoff_hours(raw: Any) -> int:
+    """Validate ``mlforecaster_cutoff_hours`` as a whole number in ``0..MAX_ML_CUTOFF_HOURS``."""
+    error = (
+        f"mlforecaster_cutoff_hours must be a whole number between 0 and "
+        f"{MAX_ML_CUTOFF_HOURS}, got {raw!r}."
+    )
+    if isinstance(raw, bool):
+        raise ProfileError(error)
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, float):
+        if not math.isfinite(raw) or not raw.is_integer():
+            raise ProfileError(error)
+        value = int(raw)
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            raise ProfileError(error)
+        digits = text[1:] if text[0] in ("+", "-") else text
+        if not (digits.isascii() and digits.isdigit()):
+            raise ProfileError(error)
+        value = int(text)
+    else:
+        raise ProfileError(error)
+    if not 0 <= value <= MAX_ML_CUTOFF_HOURS:
+        raise ProfileError(error)
+    return value
+
 
 ML_MODEL_SETTING_NAMES = ML_SETTING_NAMES - {
     "method_ts_round",
@@ -418,6 +461,10 @@ def resolve_effective_settings(
             continue
         overrides[name] = deepcopy(value)
     values.update(overrides)
+    if "mlforecaster_cutoff_hours" in overrides:
+        cutoff = _validate_ml_cutoff_hours(overrides["mlforecaster_cutoff_hours"])
+        values["mlforecaster_cutoff_hours"] = cutoff
+        overrides["mlforecaster_cutoff_hours"] = cutoff
     # The user's own Advanced choice outranks a profile: it is the one place
     # they said what they want these limits to be.
     values.update(
@@ -461,6 +508,16 @@ def resolve_effective_settings(
         version = Version(backend_version or "0.17.9")
     except InvalidVersion:
         version = Version("0.17.9")
+    if values.get("load_forecast_method") == LOAD_FORECAST_METHOD_WEEK_MEAN and version < Version(
+        MIN_EMHASS_VERSION_WEEK_MEAN
+    ):
+        values["load_forecast_method"] = LOAD_FORECAST_METHOD_NAIVE
+        if "load_forecast_method" in overrides:
+            overrides["load_forecast_method"] = LOAD_FORECAST_METHOD_NAIVE
+        warnings.append(
+            f"Load forecast method '{LOAD_FORECAST_METHOD_WEEK_MEAN}' requires EMHASS "
+            f"{MIN_EMHASS_VERSION_WEEK_MEAN}+; using '{LOAD_FORECAST_METHOD_NAIVE}' instead."
+        )
     for name in list(values):
         rule = SETTINGS[name]
         supported = version >= Version(rule.minimum_version)
@@ -469,7 +526,9 @@ def resolve_effective_settings(
         elif name == "battery_soc_final_reward_factor":
             supported = supported and send_soc_final_reward
         if not supported:
-            if name in overrides:
+            if name in overrides and not (
+                name == "mlforecaster_cutoff_hours" and overrides[name] == 0
+            ):
                 warnings.append(
                     f"Ignored profile setting {name!r}: requires EMHASS {rule.minimum_version}+."
                 )
@@ -501,6 +560,7 @@ def _battery_settings(battery: BatteryConfig) -> dict[str, Any]:
         "battery_charge_power_max": battery.charge_power_max_w,
         "battery_discharge_power_max": battery.discharge_power_max_w,
         "battery_self_discharge_power": battery.self_discharge_power_w,
+        "battery_active_power_loss": battery.active_power_loss_w,
         "battery_minimum_state_of_charge": battery.soc_min,
         "battery_maximum_state_of_charge": battery.soc_max,
         "battery_target_state_of_charge": battery.soc_target,

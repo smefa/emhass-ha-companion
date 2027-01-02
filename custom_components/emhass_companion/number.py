@@ -118,6 +118,10 @@ def _set_power_change_cost(load: DeferrableRuntime, value: float) -> None:
     load.power_change_cost = value
 
 
+def _set_later_slot_penalty(load: DeferrableRuntime, value: float) -> None:
+    load.later_slot_penalty = max(0.0, value)
+
+
 def _set_max_startups(load: DeferrableRuntime, value: float) -> None:
     load.max_startups = int(value)
 
@@ -491,10 +495,23 @@ LOAD_NUMBERS: tuple[LoadNumberDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         get_fn=lambda load: load.power_change_cost,
         set_fn=_set_power_change_cost,
-        applies_fn=_is_standard,
+        applies_fn=lambda load: _is_standard(load) or _is_room(load),
         available_fn=lambda load: (
             not load.semi_continuous and not load.single_constant and not load.is_sequence
         ),
+    ),
+    LoadNumberDescription(
+        key="later_slot_penalty",
+        translation_key="later_slot_penalty",
+        native_min_value=0,
+        native_max_value=10,
+        native_step=0.001,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        get_fn=lambda load: load.later_slot_penalty,
+        set_fn=_set_later_slot_penalty,
+        applies_fn=_is_standard,
+        available_fn=lambda load: load.on_demand,
     ),
     LoadNumberDescription(
         key="max_startups",

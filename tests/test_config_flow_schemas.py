@@ -1191,3 +1191,52 @@ def test_deferrable_offers_overhead_and_power_change_cost_in_advanced_at_setup()
     reconfigure_keys = {str(key) for key in deferrable_schema({}, initial=False)}
     assert "overhead_power_w" not in reconfigure_keys
     assert "power_change_cost" not in reconfigure_keys
+
+
+def test_on_demand_deferrable_offers_later_slot_penalty_in_advanced_at_setup():
+    from custom_components.emhass_companion.const import RECURRENCE_ON_DEMAND
+
+    on_demand = deferrable_schema({}, recurrence=RECURRENCE_ON_DEMAND, initial=True)
+    od_adv = next(value for key, value in on_demand.items() if str(key) == ADVANCED_SECTION)
+    assert "later_slot_penalty" in {str(key) for key in od_adv.schema.schema}
+    assert "later_slot_penalty" not in {str(key) for key in on_demand}
+
+    daily = deferrable_schema({}, initial=True)
+    daily_adv = next(value for key, value in daily.items() if str(key) == ADVANCED_SECTION)
+    assert "later_slot_penalty" not in {str(key) for key in daily_adv.schema.schema}
+
+
+def test_battery_schemas_include_active_power_loss_and_inverter_defaults_exclude_it():
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.emhass_companion.config_flow import (
+        METERING_KEYS,
+        InverterSubentryFlow,
+        battery_schema,
+        fleet_battery_schema,
+        metering_schema,
+    )
+    from custom_components.emhass_companion.const import (
+        CONF_BATTERY_ACTIVE_POWER_LOSS,
+        DOMAIN,
+    )
+
+    assert CONF_BATTERY_ACTIVE_POWER_LOSS not in METERING_KEYS
+    assert CONF_BATTERY_ACTIVE_POWER_LOSS not in {str(key) for key in metering_schema({})}
+
+    for schema_fn in (battery_schema, fleet_battery_schema):
+        schema = schema_fn({})
+        adv = next(value for key, value in schema.items() if str(key) == ADVANCED_SECTION)
+        assert CONF_BATTERY_ACTIVE_POWER_LOSS in {str(key) for key in adv.schema.schema}
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={"battery": {CONF_BATTERY_ACTIVE_POWER_LOSS: 40.0, "soc_min": 0.15}},
+    )
+    flow = InverterSubentryFlow()
+    flow._get_entry = lambda: entry  # type: ignore[method-assign]
+    flow.context = {"source": "user"}
+    defaults = flow._battery_defaults()
+    assert CONF_BATTERY_ACTIVE_POWER_LOSS not in defaults
+    assert defaults["soc_min"] == 0.15

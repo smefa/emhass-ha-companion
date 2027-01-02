@@ -524,6 +524,8 @@ def build_def_load_config(
     grid_start: datetime,
     step: timedelta,
     horizon_steps: int,
+    *,
+    native_source_temperature: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Build EMHASS's ``def_load_config`` list, or None if no load is thermal.
 
@@ -537,12 +539,27 @@ def build_def_load_config(
     if not thermal_by_index:
         return None
 
+    # Imported here: heat_pump_room imports this module.
+    from .heat_pump_room import HeatPumpRoomConfig
+
     entries: list[dict[str, Any]] = []
     for index in range(load_count):
         thermal = thermal_by_index.get(index)
         if thermal is None:
             entries.append({})
+        elif isinstance(thermal, ThermalConfig):
+            entries.append({"thermal_config": thermal.to_emhass(grid_start, step, horizon_steps)})
+        elif isinstance(thermal, HeatPumpRoomConfig):
+            entries.append(
+                {
+                    "thermal_battery": thermal.to_emhass(
+                        grid_start,
+                        step,
+                        horizon_steps,
+                        native_source_temperature=native_source_temperature,
+                    )
+                }
+            )
         else:
-            key = "thermal_config" if isinstance(thermal, ThermalConfig) else "thermal_battery"
-            entries.append({key: thermal.to_emhass(grid_start, step, horizon_steps)})
+            entries.append({"thermal_battery": thermal.to_emhass(grid_start, step, horizon_steps)})
     return entries

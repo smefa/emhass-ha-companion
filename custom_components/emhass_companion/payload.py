@@ -22,16 +22,22 @@ from .const import (
     BATTERY_LOCKOUT_PRICE_FACTOR,
     BATTERY_LOCKOUT_PRICE_FLOOR,
     BATTERY_LOCKOUT_SELF_CONSUMPTION_BIGM,
+    COST_FUN_COST,
+    COST_FUN_PROFIT,
     COST_FUN_SELF_CONSUMPTION,
     DEFAULT_COST_FUN,
     MAX_EMHASS_LOAD_STEPS,
+    MAX_EMHASS_SAVED_TIME_STEPS,
     MIN_EMHASS_VERSION,
     MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER,
     MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD,
     MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST,
+    MIN_EMHASS_VERSION_LATER_SLOT_PENALTY,
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FLOOR,
     MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
+    MIN_EMHASS_VERSION_THERMAL_POWER_CHANGE_COST,
+    MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE,
 )
 from .effective_settings import resolve_effective_settings, validate_fleet_topology
 from .fleet import (
@@ -57,6 +63,7 @@ from .models import (
     Series,
     row_zero_start,
 )
+from .tariff import native_buy_tariff_series
 from .thermal import SENSE_HEAT, ThermalConfig, build_def_load_config
 from .util import version_at_least
 from .water_tank import TankShortfall, WaterTankConfig, _resolve_endpoint
@@ -1794,6 +1801,7 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         "load_power_forecast": inputs.load_live_w,
     }
     projected_periods: dict[str, int] = {}
+    buy_series: Series | None = None
     for key, series, label in (
         ("pv_power_forecast", inputs.pv, "PV forecast"),
         ("load_power_forecast", inputs.load, "Load forecast"),
@@ -1859,6 +1867,8 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             # back to float, and after the blend so the blended step is rounded
             # too.
             values = {when: round(value) for when, value in values.items()}
+        if key == "load_cost_forecast":
+            buy_series = series
         payload[key] = values
         if not series.covers(needed_until):
             # EMHASS forward-fills a timestamped forecast onto its grid, so a
@@ -2109,11 +2119,21 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
             payload["capacity_cost_per_kw"] = 0.0
     else:
         payload["capacity_cost_per_kw"] = inputs.flat_demand_charge_per_kw
-    deferrable, load_order, deferrable_warnings, extra_rows = _deferrable_settings(inputs, step)
+    deferrable, load_order, deferrable_warnings, extra_rows, described_rows, row_masks = (
+        _build_deferrable_settings(inputs, step)
+    )
     row_count = len(load_order) + len(extra_rows)
     payload.update(deferrable)
     payload["is_electric_load"] = [True] * row_count
-    payload["cost_forecast_per_deferrable_load"] = [None] * row_count
+    payload["cost_forecast_per_deferrable_load"] = _build_per_load_cost_forecasts(
+        described=described_rows,
+        masks=row_masks,
+        payload=payload,
+        buy_series=buy_series,
+        inputs=inputs,
+        step=step,
+        warnings=warnings,
+    )
     warnings.extend(deferrable_warnings)
 
     group_settings, group_warnings = _deferrable_load_group_settings(
@@ -2149,6 +2169,19 @@ def build_payload(inputs: PayloadInputs) -> PayloadResult:
         and load.wants_to_run
         and load.thermal.model.heating_curve
         and not _supply_temperature_profile_supported(inputs.backend_version)
+    )
+    warnings.extend(
+        f"{load.name}: Combining source temperature with a heating curve requires EMHASS "
+        f"{MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE} or newer; "
+        "using fixed supply temperature."
+        for load in inputs.loads
+        if isinstance(load.thermal, HeatPumpRoomConfig)
+        and load.wants_to_run
+        and load.thermal.model.constant_cop is None
+        and load.thermal.model.source_temperature is not None
+        and load.thermal.model.heating_curve
+        and _supply_temperature_profile_supported(inputs.backend_version)
+        and not _thermal_source_temperature_supported(inputs.backend_version)
     )
     warnings.extend(
         f"{load.name}: its comfort temperature cannot be reached in time, so the plan "
@@ -2220,7 +2253,12 @@ def _thermal_settings(inputs: PayloadInputs, step: timedelta, load_count: int) -
     }
 
     config = build_def_load_config(
-        thermal_by_index, load_count, inputs.row_zero(step), step, inputs.horizon_steps
+        thermal_by_index,
+        load_count,
+        inputs.row_zero(step),
+        step,
+        inputs.horizon_steps,
+        native_source_temperature=_thermal_source_temperature_supported(inputs.backend_version),
     )
     return {"def_load_config": config if config is not None else [{} for _ in range(load_count)]}
 
@@ -2235,6 +2273,12 @@ def _supply_temperature_profile_supported(version: str | None) -> bool:
     if not version:
         return False
     return version_at_least(version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE)
+
+
+def _thermal_source_temperature_supported(version: str | None) -> bool:
+    if not version:
+        return False
+    return version_at_least(version, MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE)
 
 
 def _soc_floor_supported(version: str | None) -> bool:
@@ -2272,10 +2316,7 @@ def _with_outdoor_forecast(
                 f"{name}: heat pump room planning requires EMHASS {MIN_EMHASS_VERSION} "
                 "or newer with a reported version. Upgrade EMHASS and reload."
             )
-        if not _max_thermal_power_supported(inputs.backend_version):
-            thermal = thermal.without_max_thermal_power()
-        if not _supply_temperature_profile_supported(inputs.backend_version):
-            thermal = thermal.without_heating_curve()
+        thermal = thermal.for_backend(inputs.backend_version)
         start = inputs.row_zero(step)
         series = inputs.outdoor_temperature
         if not series:
@@ -2391,6 +2432,7 @@ class _LoadSettings:
     completed_timesteps: int
     current_on_timesteps: int
     current_off_timesteps: int
+    later_slot_penalty: float = 0.0
 
 
 def _park(load: DeferrableLoad) -> _LoadSettings:
@@ -2426,6 +2468,7 @@ def _park(load: DeferrableLoad) -> _LoadSettings:
         single_constant=False,
         startup_penalty=0.0,
         power_change_cost=0.0,
+        later_slot_penalty=0.0,
         max_startups=0,
         on_time_steps=0,
         off_time_steps=0,
@@ -2449,6 +2492,7 @@ def _sequence_row(
     running: bool = False,
     start: int = 0,
     end: int = 0,
+    later_slot_penalty: float = 0.0,
 ) -> _LoadSettings:
     row = _park(load)
     row.nominal_power_w = list(values)
@@ -2458,6 +2502,7 @@ def _sequence_row(
     row.completed_timesteps = elapsed
     row.start_index = start
     row.end_index = end
+    row.later_slot_penalty = later_slot_penalty
     return row
 
 
@@ -2541,7 +2586,18 @@ def _describe(
             )
             return _park(load)
         return _sequence_row(
-            load, values, inputs.time_step_minutes, start=window.start_index, end=window.end_index
+            load,
+            values,
+            inputs.time_step_minutes,
+            start=window.start_index,
+            end=window.end_index,
+            later_slot_penalty=(
+                float(load.later_slot_penalty)
+                if math.isfinite(load.later_slot_penalty)
+                and load.later_slot_penalty > 0
+                and load.thermal is None
+                else 0.0
+            ),
         )
     quantised = steps * inputs.time_step_minutes / 60
     off_grid = not math.isclose(quantised, load.operating_hours, rel_tol=1e-9, abs_tol=1e-9)
@@ -2667,7 +2723,20 @@ def _describe(
         if math.isfinite(load.power_change_cost) and load.power_change_cost > 0
         else 0.0
     )
-    power_change_cost = raw_change_cost if modulating_electric else 0.0
+    power_change_cost_eligible = (
+        not load.semi_continuous
+        and not load.single_constant
+        and not load.power_sequence
+        and (load.thermal is None or isinstance(load.thermal, ThermalConfig))
+    )
+    power_change_cost = raw_change_cost if power_change_cost_eligible else 0.0
+    later_slot_penalty = (
+        float(load.later_slot_penalty)
+        if math.isfinite(load.later_slot_penalty)
+        and load.later_slot_penalty > 0
+        and load.thermal is None
+        else 0.0
+    )
 
     return _LoadSettings(
         nominal_power_w=load.nominal_power_w,
@@ -2681,6 +2750,7 @@ def _describe(
         single_constant=load.single_constant,
         startup_penalty=load.startup_penalty,
         power_change_cost=power_change_cost,
+        later_slot_penalty=later_slot_penalty,
         max_startups=load.max_startups,
         on_time_steps=operating_timesteps(
             load.minimum_on_time_minutes / 60, inputs.time_step_minutes
@@ -2696,14 +2766,173 @@ def _describe(
     )
 
 
+def _first_eligible_slot(row: _LoadSettings, mask: list[float] | None, horizon_steps: int) -> int:
+    """First timestep index where ``row`` can actually start under its window and mask."""
+    end_slot = row.end_index or horizon_steps
+    if mask is None:
+        return row.start_index
+    limit = min(len(mask), end_slot)
+    if isinstance(row.nominal_power_w, list) or row.single_constant:
+        remaining = max(1, row.timesteps - row.completed_timesteps)
+        for index in range(row.start_index, max(row.start_index, limit - remaining + 1)):
+            if all(mask[index + offset] >= 1.0 for offset in range(remaining)):
+                return index
+        return row.start_index
+    for index in range(row.start_index, limit):
+        if mask[index] > 0.0:
+            return index
+    return row.start_index
+
+
+def _emhass_grid_end(
+    grid_start: datetime,
+    step: timedelta,
+    action: str,
+    horizon_steps: int,
+    delta_forecast_daily: int | None,
+) -> datetime:
+    """Last UTC grid instant EMHASS will solve for this request (DST-safe)."""
+    start_utc = dt_util.as_utc(grid_start)
+    mpc_last = start_utc + step * max(horizon_steps - 1, 0)
+    if action == ACTION_MPC or delta_forecast_daily is None:
+        return mpc_last
+    local_start = dt_util.as_local(start_utc)
+    target_wall = local_start.replace(tzinfo=None) + timedelta(days=delta_forecast_daily)
+    dayahead_last = dt_util.as_utc(target_wall.replace(tzinfo=local_start.tzinfo, fold=1)) - step
+    return max(mpc_last, dayahead_last)
+
+
+def _aligned_bucket_values(
+    series: Series,
+    start_utc: datetime,
+    step: timedelta,
+    start_index: int,
+    end_index: int,
+) -> list[float]:
+    """Bucket-average ``series`` onto ``[start_index, end_index)`` like EMHASS does."""
+    buckets: dict[int, list[float]] = {}
+    for point in series:
+        buckets.setdefault((dt_util.as_utc(point.time) - start_utc) // step, []).append(point.value)
+    means = sorted((index, sum(values) / len(values)) for index, values in buckets.items())
+    result: list[float] = []
+    position = -1
+    for index in range(start_index, end_index):
+        while position + 1 < len(means) and means[position + 1][0] <= index:
+            position += 1
+        result.append(means[max(position, 0)][1])
+    return result
+
+
+def _build_per_load_cost_forecasts(
+    *,
+    described: list[_LoadSettings],
+    masks: list[list[float] | None] | None,
+    payload: dict[str, Any],
+    buy_series: Series | None,
+    inputs: PayloadInputs,
+    step: timedelta,
+    warnings: list[str],
+) -> list[dict[str, float] | None]:
+    """Build timestamped ``cost_forecast_per_deferrable_load`` maps for later-slot penalties."""
+    row_count = len(described)
+    active_rows = [
+        index
+        for index, row in enumerate(described)
+        if row.later_slot_penalty > 0 and row.hours > 0 and row.timesteps > 0
+    ]
+    if not active_rows:
+        return [None] * row_count
+    if not (
+        inputs.backend_version
+        and version_at_least(inputs.backend_version, MIN_EMHASS_VERSION_LATER_SLOT_PENALTY)
+    ):
+        warnings.append(
+            f"Later-slot penalty requires EMHASS {MIN_EMHASS_VERSION_LATER_SLOT_PENALTY} "
+            "or newer; ignored."
+        )
+        return [None] * row_count
+    if payload.get("costfun") not in (COST_FUN_PROFIT, COST_FUN_COST):
+        warnings.append(
+            "Later-slot penalty only applies under the profit or cost objective; "
+            "ignored under self-consumption."
+        )
+        return [None] * row_count
+
+    grid_start = inputs.row_zero(step)
+    start_utc = dt_util.as_utc(grid_start)
+    pre_steps = 2
+    post_margin = max(timedelta(hours=1), 2 * step)
+    last_expected = _emhass_grid_end(
+        grid_start,
+        step,
+        inputs.action,
+        inputs.horizon_steps,
+        payload.get("delta_forecast_daily"),
+    )
+    cover_end = last_expected + post_margin
+    end_index = min(
+        int((cover_end - start_utc) // step) + 1,
+        MAX_EMHASS_SAVED_TIME_STEPS - pre_steps - 2,
+    )
+    if buy_series is None:
+        native_buy = native_buy_tariff_series(
+            payload,
+            start_utc - pre_steps * step,
+            start_utc + (end_index - 1) * step,
+            step,
+        )
+        if native_buy is None:
+            warnings.append(
+                "Later-slot penalty requires a buy price forecast or fixed/day-night tariff; "
+                "ignored."
+            )
+            return [None] * row_count
+        buy_series = native_buy.map_values(lambda v: round(v, 4))
+        payload["load_cost_forecast"] = buy_series.to_payload()
+
+    base_values = _aligned_bucket_values(buy_series, start_utc, step, -pre_steps, end_index)
+    active_set = set(active_rows)
+    per_load_costs: list[dict[str, float] | None] = []
+    for row_index, row in enumerate(described):
+        if row_index not in active_set:
+            per_load_costs.append(None)
+            continue
+        row_mask = masks[row_index] if masks is not None and row_index < len(masks) else None
+        first_slot = _first_eligible_slot(row, row_mask, inputs.horizon_steps)
+        origin_utc = start_utc + first_slot * step
+        cost_map: dict[str, float] = {}
+        for index, base in zip(range(-pre_steps, end_index), base_values, strict=True):
+            moment = start_utc + index * step
+            hours_late = max(0.0, (moment - origin_utc).total_seconds() / 3600.0)
+            cost_map[moment.isoformat()] = base + hours_late * row.later_slot_penalty
+        per_load_costs.append(cost_map)
+    return per_load_costs
+
+
 def _deferrable_settings(
     inputs: PayloadInputs, step: timedelta
 ) -> tuple[dict[str, Any], list[str], list[str], list[ExtraRow]]:
+    settings, load_order, warnings, extra_rows, _described, _masks = _build_deferrable_settings(
+        inputs, step
+    )
+    return settings, load_order, warnings, extra_rows
+
+
+def _build_deferrable_settings(
+    inputs: PayloadInputs, step: timedelta
+) -> tuple[
+    dict[str, Any],
+    list[str],
+    list[str],
+    list[ExtraRow],
+    list[_LoadSettings],
+    list[list[float] | None] | None,
+]:
     # Every configured load, always, in the registry's stable order: a load's
     # deferrable number is meant to be as durable as the load itself.
     loads = list(inputs.loads)
     if not loads:
-        return {"number_of_deferrable_loads": 0}, [], [], []
+        return {"number_of_deferrable_loads": 0}, [], [], [], [], None
 
     warnings: list[str] = []
     warnings.extend(
@@ -2734,6 +2963,7 @@ def _deferrable_settings(
     extras = _extra_window_rows(loads, inputs, step, warnings)
     extra_rows = [ExtraRow(parent, name) for _n, parent, name, _row in extras]
     described = [*real, *(row for _n, _parent, _name, row in extras)]
+    owners = [*loads, *(loads[parent] for _n, parent, _name, _row in extras)]
 
     overhead_supported = bool(
         inputs.backend_version
@@ -2745,6 +2975,10 @@ def _deferrable_settings(
             inputs.backend_version, MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST
         )
     )
+    thermal_power_change_cost_supported = bool(
+        inputs.backend_version
+        and version_at_least(inputs.backend_version, MIN_EMHASS_VERSION_THERMAL_POWER_CHANGE_COST)
+    )
 
     masks = None
     if inputs.load_availability:
@@ -2752,7 +2986,6 @@ def _deferrable_settings(
             raise PayloadError(
                 "Allowed times schedules require EMHASS 0.18.9 or newer and MPC planning"
             )
-        owners = [*loads, *(loads[parent] for _n, parent, _name, _row in extras)]
         masks = []
         for row_index, (load, row) in enumerate(zip(owners, described, strict=True)):
             schedule = inputs.load_availability.get(load.subentry_id)
@@ -2864,12 +3097,38 @@ def _deferrable_settings(
         )
 
     if power_change_cost_supported:
-        settings["deferrable_power_change_cost"] = [row.power_change_cost for row in described]
-    elif any(row.power_change_cost > 0 for row in described):
-        warnings.append(
-            f"Power change cost requires EMHASS "
-            f"{MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST} or newer; ignored."
-        )
+        thermal_zeroed = False
+        change_costs: list[float] = []
+        for owner, row in zip(owners, described, strict=True):
+            if isinstance(owner.thermal, ThermalConfig) and not thermal_power_change_cost_supported:
+                if row.power_change_cost > 0:
+                    thermal_zeroed = True
+                change_costs.append(0.0)
+            else:
+                change_costs.append(row.power_change_cost)
+        settings["deferrable_power_change_cost"] = change_costs
+        if thermal_zeroed:
+            warnings.append(
+                f"Power change cost on thermal room loads requires EMHASS "
+                f"{MIN_EMHASS_VERSION_THERMAL_POWER_CHANGE_COST} or newer; ignored."
+            )
+    else:
+        if any(
+            row.power_change_cost > 0 and not isinstance(owner.thermal, ThermalConfig)
+            for owner, row in zip(owners, described, strict=True)
+        ):
+            warnings.append(
+                f"Power change cost requires EMHASS "
+                f"{MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST} or newer; ignored."
+            )
+        if any(
+            row.power_change_cost > 0 and isinstance(owner.thermal, ThermalConfig)
+            for owner, row in zip(owners, described, strict=True)
+        ):
+            warnings.append(
+                f"Power change cost on thermal room loads requires EMHASS "
+                f"{MIN_EMHASS_VERSION_THERMAL_POWER_CHANGE_COST} or newer; ignored."
+            )
 
     if masks is not None:
         settings["def_availability"] = masks
@@ -2887,7 +3146,7 @@ def _deferrable_settings(
             row.timesteps for row in described
         ]
 
-    return settings, [load.subentry_id for load in loads], warnings, extra_rows
+    return settings, [load.subentry_id for load in loads], warnings, extra_rows, described, masks
 
 
 def def_availability_supported(version: str | None) -> bool:

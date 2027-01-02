@@ -571,3 +571,57 @@ def test_payload_gates_heating_curve_on_emhass_0_19_0():
         tb_old = res_old.payload["def_load_config"][0]["thermal_battery"]
         assert tb_old["supply_temperature"] == 35.0
         assert any("Heating curve" in w and "0.19.0" in w for w in res_old.warnings)
+
+
+def test_source_temperature_with_heating_curve_native_on_0_22_and_legacy_below():
+    curve = ((15.0, 25.0), (0.0, 35.0), (-15.0, 45.0))
+    # Reject source temperature at or above any heating curve supply temperature.
+    with pytest.raises(ValueError, match="heating_curve"):
+        _model(supply_temperature=35.0, source_temperature=25.0, heating_curve=curve)
+
+    model = _model(supply_temperature=35.0, source_temperature=4.0, heating_curve=curve)
+    room = _room(model=model).with_outdoor_forecast([15.0, 0.0, -15.0, 7.5])
+
+    native = room.to_emhass(NOW, STEP, 4, native_source_temperature=True)
+    assert native["source_temperature"] == 4.0
+    assert "efficiency" not in native
+    assert native["supply_temperature"] == [25.0, 35.0, 45.0, 30.0]
+
+    # Direct legacy call must strip the curve before computing floors so it matches emitted COP.
+    legacy = room.to_emhass(NOW, STEP, 4, native_source_temperature=False)
+    assert "source_temperature" not in legacy
+    assert legacy["supply_temperature"] == 35.0
+    assert legacy["efficiency"] == pytest.approx(
+        _model(supply_temperature=35.0, source_temperature=4.0).fixed_cop()
+    )
+    assert (
+        legacy["min_temperatures"]
+        == room.without_heating_curve().to_emhass(NOW, STEP, 4)["min_temperatures"]
+    )
+
+    # Payload gates native source_temperature on 0.22.0.
+    load = _load(_room(model=model))
+    res_new = build_payload(
+        _inputs(loads=(load,), outdoor_temperature=_outdoor(0.0), backend_version="0.22.0")
+    )
+    tb_new = res_new.payload["def_load_config"][0]["thermal_battery"]
+    assert tb_new["source_temperature"] == 4.0
+    assert "efficiency" not in tb_new
+    assert isinstance(tb_new["supply_temperature"], list)
+
+    res_old = build_payload(
+        _inputs(loads=(load,), outdoor_temperature=_outdoor(0.0), backend_version="0.21.0")
+    )
+    tb_old = res_old.payload["def_load_config"][0]["thermal_battery"]
+    assert "source_temperature" not in tb_old
+    assert tb_old["supply_temperature"] == 35.0
+    assert "efficiency" in tb_old
+    assert any("0.22.0" in w for w in res_old.warnings)
+
+    # Constant COP still overrides source_temperature even on native path.
+    const_room = _room(
+        model=_model(supply_temperature=35.0, source_temperature=4.0, constant_cop=4.2)
+    ).with_outdoor_forecast([0.0] * 4)
+    const_entry = const_room.to_emhass(NOW, STEP, 4, native_source_temperature=True)
+    assert const_entry["efficiency"] == 4.2
+    assert "source_temperature" not in const_entry

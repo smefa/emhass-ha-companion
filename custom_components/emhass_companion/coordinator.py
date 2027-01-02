@@ -61,6 +61,7 @@ from .const import (
     EMHASS_CONF_VAR_MODEL,
     END_SOC_OPTIMIZED,
     INFEASIBLE_CAUSE_CODES,
+    ISSUE_BUILTIN_SCHEDULER_ENABLED,
     ISSUE_HEAT_TOPOLOGY_REPLACES,
     ISSUE_LOAD_NEVER_STARTED,
     ISSUE_ML_FORECASTER_NOT_READY,
@@ -78,6 +79,7 @@ from .const import (
     LOAD_FORECAST_METHOD_MLFORECASTER,
     LOAD_FORECAST_METHOD_TYPICAL,
     LOAD_MODE_FORCE_ON,
+    MIN_EMHASS_VERSION_BUILTIN_SCHEDULER,
     MIN_EMHASS_VERSION_CAPACITY_INTERVAL,
     MIN_EMHASS_VERSION_CHARGE_DERATING,
     MIN_EMHASS_VERSION_DEMAND_CHARGE,
@@ -87,7 +89,6 @@ from .const import (
     MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
     MIN_EMHASS_VERSION_SOC_FINAL_REWARD,
     MIN_EMHASS_VERSION_SOC_FLOOR,
-    MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
     ML_MIN_HISTORY_DAYS,
     MODE_AUTO,
     PROFILE_KEY_LOAD_SENSOR,
@@ -215,6 +216,7 @@ _RESERVE_STORE_VERSION = 1
 _TERMINAL_LOAD_STORE_VERSION = 1
 _TERMINAL_LOAD_MAX_AGE = timedelta(hours=24)
 _SETTINGS_REFRESH_DELAY = 3
+_BUILTIN_SCHEDULER_CHECK_INTERVAL = timedelta(hours=6)
 
 # How long the coordinator keeps building the load forecast itself after a run
 # that left that job to EMHASS failed.
@@ -596,6 +598,7 @@ def _set_load_forecast_method(settings: dict[str, Any], method: str) -> None:
         and method != LOAD_FORECAST_METHOD_MLFORECASTER
     ):
         settings.pop("historic_days_to_retrieve", None)
+        settings.pop("mlforecaster_cutoff_hours", None)
     settings[EMHASS_CONF_LOAD_FORECAST_METHOD] = method
 
 
@@ -700,6 +703,7 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         # setup (unit tests), in which case the demand charge gate below is
         # conservative and treats it as unsupported.
         self.backend_version: str | None = None
+        self._builtin_scheduler_checked_at: datetime | None = None
         self._water_tank_plan_blocked: str | None = None
         self._outdoor_forecast: Series = Series.empty()
         # Set once, right after __init__.async_setup_entry builds them (may be
@@ -1726,6 +1730,10 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 baseline, warnings = self._persistent_baseline()
             except (ProfileError, TopologyError) as err:
                 raise HomeAssistantError(f"Settings were not written to EMHASS: {err}") from err
+            if self.backend_version is not None and version_at_least(
+                self.backend_version, MIN_EMHASS_VERSION_BUILTIN_SCHEDULER
+            ):
+                baseline["scheduler_enabled"] = False
             try:
                 current = await self.client.async_get_config()
             except EmhassError as err:
@@ -1753,6 +1761,9 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
                 raise HomeAssistantError(
                     f"Settings were not written to EMHASS: {self._export_failure('save', err)}"
                 ) from None
+            if "scheduler_enabled" in baseline:
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED)
+                self._builtin_scheduler_checked_at = dt_util.utcnow()
         for warning in warnings:
             _LOGGER.warning("Settings export: %s", warning)
         _LOGGER.info("Wrote %d Companion settings to EMHASS", len(baseline))
@@ -1825,6 +1836,34 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
     async def async_check_heat_topology(self) -> None:
         """Clear the obsolete repair: each request now disables saved topology."""
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEAT_TOPOLOGY_REPLACES)
+
+    async def async_check_builtin_scheduler(self, config: dict[str, Any] | None = None) -> None:
+        """Warn when EMHASS 0.22.0+ has its own built-in scheduler turned on."""
+        if self.backend_version is None or not version_at_least(
+            self.backend_version, MIN_EMHASS_VERSION_BUILTIN_SCHEDULER
+        ):
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED)
+            return
+        if config is None:
+            try:
+                config = await self.client.async_get_config()
+            except EmhassError as err:
+                _LOGGER.debug("Could not check EMHASS scheduler_enabled state: %s", err)
+                return
+        if not isinstance(config, dict) or not config:
+            return
+        self._builtin_scheduler_checked_at = dt_util.utcnow()
+        if config.get("scheduler_enabled") is True:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_BUILTIN_SCHEDULER_ENABLED,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_BUILTIN_SCHEDULER_ENABLED,
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED)
 
     # -- deferrable loads -----------------------------------------------------
 
@@ -1977,19 +2016,13 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         config = load.thermal_config(current_temperature)
         now = dt_util.utcnow()
         if isinstance(config, HeatPumpRoomConfig):
-            if self.backend_version is None or not version_at_least(
-                self.backend_version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER
-            ):
-                config = config.without_max_thermal_power()
-            if self.backend_version is None or not version_at_least(
-                self.backend_version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE
-            ):
-                config = config.without_heating_curve()
+            config = config.for_backend(self.backend_version)
             if not self._outdoor_forecast:
                 return config
             step = timedelta(minutes=self.config.time_step_minutes)
+            start = row_zero_start(now, step, self._row_zero_mode)
             return config.with_outdoor_forecast(
-                outdoor_per_step(self._outdoor_forecast, now, step, self.config.horizon_steps)
+                outdoor_per_step(self._outdoor_forecast, start, step, self.config.horizon_steps)
             )
         if not isinstance(config, ThermalConfig) or not config.cop_curve:
             return config
@@ -2009,29 +2042,24 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
         supported = self.backend_version is not None and version_at_least(
             self.backend_version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER
         )
-        curve_supported = self.backend_version is not None and version_at_least(
-            self.backend_version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE
-        )
         outdoor_values: tuple[float, ...] = ()
         if self._outdoor_forecast:
             step = timedelta(minutes=self.config.time_step_minutes)
+            start = row_zero_start(now or dt_util.utcnow(), step, self._row_zero_mode)
             outdoor_values = outdoor_per_step(
                 self._outdoor_forecast,
-                now or dt_util.utcnow(),
+                start,
                 step,
                 self.config.horizon_steps,
             )
         for load in self.loads.all():
             if not load.is_heat_pump_room or load.heat_pump_model is None:
                 continue
+            adapted = load.heat_pump_model.for_backend(self.backend_version)
+            load.effective_heat_pump_model = adapted
             load.max_thermal_power_supported = supported
             if outdoor_values:
-                model = (
-                    load.heat_pump_model
-                    if curve_supported
-                    else replace(load.heat_pump_model, heating_curve=())
-                )
-                load.max_forecast_cop = max(model.cop(temp) for temp in outdoor_values)
+                load.max_forecast_cop = max(adapted.cop(temp) for temp in outdoor_values)
             else:
                 load.max_forecast_cop = None
 
@@ -2406,6 +2434,17 @@ class EmhassCoordinator(DataUpdateCoordinator[EmhassData]):
             if inputs.sell_price_source_end is not None
             else buy_source_end
         )
+
+        if (
+            self.backend_version is not None
+            and version_at_least(self.backend_version, MIN_EMHASS_VERSION_BUILTIN_SCHEDULER)
+            and (
+                self._builtin_scheduler_checked_at is None
+                or dt_util.utcnow() - self._builtin_scheduler_checked_at
+                >= _BUILTIN_SCHEDULER_CHECK_INTERVAL
+            )
+        ):
+            await self.async_check_builtin_scheduler()
 
         return EmhassData(
             plan=plan,

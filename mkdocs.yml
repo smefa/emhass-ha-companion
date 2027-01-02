@@ -6,6 +6,8 @@ repo_url: https://github.com/smefa/emhass-ha-companion
 edit_uri: edit/main/docs/
 
 docs_dir: docs
+exclude_docs: |
+  plan/
 
 theme:
   name: material
@@ -25,7 +27,7 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
   features:
-    - navigation.sections
+    - navigation.indexes
     - navigation.top
     - navigation.tracking
     - search.suggest
@@ -45,46 +47,50 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - User Guide:
-      - guide/index.md
-      - Install: guide/install.md
-      - Setup: guide/setup.md
-      - Deferrable loads: guide/deferrable_loads.md
-      - Thermal loads: guide/thermal_loads.md
-      - Surplus loads: guide/surplus_loads.md
-      - Inverter control: guide/inverter_control.md
-      - Several batteries or inverters: guide/multiple_inverters.md
-      - Hub controls: guide/hub_controls.md
-      - Actions (advanced): guide/actions.md
-      - Network tariffs: guide/network_tariffs.md
-      - Dashboard cards: guide/dashboard_cards.md
-  - Technical reference:
-      - Setup:
-          - Overview: setup.md
-          - Data sources: data_sources.md
-          - Dynamic grid limits: grid_limits.md
-          - Network tariffs: network_tariffs.md
-          - End SOC: end_soc.md
-          - Cost and savings: savings.md
-          - Settings ownership: settings_ownership.md
-      - Loads:
-          - Deferrable loads: deferrable_loads.md
-          - Thermal loads: thermal_loads.md
-          - Surplus loads: surplus_loads.md
-          - On-demand loads: on_demand_loads.md
-          - Load groups: load_groups.md
-          - Battery lockout: battery_lockout.md
-          - Request-run service (planned): request_run_service.md
-      - Inverter control:
-          - Overview: inverter_control.md
-          - Handing over control: handing_over_control.md
-          - Several batteries and inverters: multiple_inverters.md
-          - Writing a profile: profiles.md
-          - Inverter profile roadmap:
-              - Overview: inverter_profile_roadmap.md
-              - Fronius GEN24 scripts: fronius_gen24_scripts.md
-      - Dashboard cards: dashboard_cards.md
-      - Additional dashboard cards: lab_cards.md
+  - Install:
+      - install/index.md
+      - First-time setup: install/setup.md
+      - Dashboard cards: install/dashboard_cards.md
+      - Handing over control: install/handing_over_control.md
+  - Settings:
+      - settings/index.md
+      - Connection & API token: settings/connection.md
+      - House consumption: settings/house_consumption.md
+      - Solar: settings/solar.md
+      - Battery: settings/battery.md
+      - Inverter: settings/inverter.md
+      - Grid and schedule: settings/grid_schedule.md
+      - Buy and sell prices: settings/prices.md
+      - Inverter profile: settings/inverter_profile.md
+      - Outdoor temperature: settings/outdoor_temperature.md
+      - Network tariff: settings/network_tariff.md
+      - Cost and savings: settings/cost_and_savings.md
+      - EMHASS entity names: settings/entity_names.md
+      - Advanced settings: settings/advanced.md
+      - Deferrable loads: settings/deferrable_loads.md
+      - Thermal loads: settings/thermal_loads.md
+      - Load groups: settings/load_groups.md
+      - Several batteries or inverters: settings/multiple_inverters.md
+      - Hub controls & actions: settings/hub_controls.md
+  - Technical:
+      - technical/index.md
+      - Settings ownership: settings_ownership.md
+      - Data sources & profiles: data_sources.md
       - Entities: entities.md
-      - Template additions: template_additions.md
+      - Algorithms & models:
+          - End SOC: end_soc.md
+          - Dynamic grid limits & phase guard: grid_limits.md
+          - Network tariffs internals: network_tariffs.md
+          - Cost and savings methodology: savings.md
+          - Deferrable loads internals: deferrable_loads.md
+          - On-demand loads internals: on_demand_loads.md
+          - Surplus loads internals: surplus_loads.md
+          - Thermal loads internals: thermal_loads.md
+          - Battery lockout: battery_lockout.md
+          - Several batteries & inverters internals: multiple_inverters.md
+      - Extending & profiles:
+          - Writing a profile: profiles.md
+          - Template additions: template_additions.md
+          - Inverter profile roadmap: inverter_profile_roadmap.md
+      - Additional dashboard cards: lab_cards.md
       - Troubleshooting: troubleshooting.md

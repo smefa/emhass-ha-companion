@@ -274,6 +274,7 @@
               "charge_efficiency": "Batteriets laddningsverkningsgrad",
               "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
               "self_discharge_power_w": "Batteriets självurladdningseffekt",
+              "active_power_loss_w": "Batteriets aktiva effektförlust",
               "weight_battery_discharge": "Cykelkostnad urladdning",
               "weight_battery_charge": "Cykelkostnad laddning",
               "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -295,6 +296,7 @@
             "data_description": {
               "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
               "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
+              "active_power_loss_w": "Valfritt. Fast effektförlust i watt när batteriet laddas eller laddas ur (DC/DC-steg och aktiv BMS-förbrukning), som bara tas ut under tidssteg då batteriet används så att EMHASS undviker lång lågeffektsdrift. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.22.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
               "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
               "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
               "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
@@ -832,6 +834,7 @@
               "charge_efficiency": "Batteriets laddningsverkningsgrad",
               "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
               "self_discharge_power_w": "Batteriets självurladdningseffekt",
+              "active_power_loss_w": "Batteriets aktiva effektförlust",
               "weight_battery_discharge": "Cykelkostnad urladdning",
               "weight_battery_charge": "Cykelkostnad laddning",
               "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -853,6 +856,7 @@
             "data_description": {
               "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
               "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
+              "active_power_loss_w": "Valfritt. Fast effektförlust i watt när batteriet laddas eller laddas ur (DC/DC-steg och aktiv BMS-förbrukning), som bara tas ut under tidssteg då batteriet används så att EMHASS undviker lång lågeffektsdrift. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.22.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
               "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
               "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
               "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",
@@ -1558,6 +1562,9 @@
       "power_change_cost": {
         "name": "24. Kostnad för effektändring"
       },
+      "later_slot_penalty": {
+        "name": "25. Tillägg för senare tidssteg"
+      },
       "max_startups": {
         "name": "08. Högsta antal starter per plan"
       },
@@ -1789,6 +1796,10 @@
       "title": "Fasvakten kan inte sänka batteriladdningen tillräckligt snabbt",
       "description": "En huvudsäkring är angiven i nätsteget, men växelriktarprofilen {profile} får bara skrivas en gång var {interval}:e sekund. En sänkning som hålls tillbaka så länge kan vara längre än en överbelastad säkring tål, så tvångsladdning begränsas inte i realtid med den här profilen. Planens importgräns från faserna gäller fortfarande. En profil som pratar direkt med växelriktaren, till exempel över Modbus, har inte den begränsningen."
     },
+    "emhass_builtin_scheduler_enabled": {
+      "title": "EMHASS inbyggda schemaläggare är aktiverad",
+      "description": "EMHASS har sin egen inbyggda schemaläggare aktiverad (`scheduler_enabled`), vilket kör optimeringar oberoende av EMHASS Companion och kan orsaka konkurrerande körningar eller fel om att EMHASS är upptagen. Stäng av den i EMHASS inställningar (eller tryck på **Export settings to EMHASS** i Companion, som stänger av den automatiskt). Om du ändrar den direkt i EMHASS, ladda om EMHASS Companion efteråt för att ta bort denna varning."
+    },
     "heat_topology_replaces_loads": {
       "title": "EMHASS värmetopologi ersätter Companions laster",
       "description": "EMHASS-tillägget har en värmetopologi sparad i sin egen konfiguration. EMHASS ersätter då alla laster som Companion skickar med de som topologin bygger, så Companions laster planeras inte. Lägg till \"extend_deferrable_loads\": true överst i topologin (kräver EMHASS {required} eller nyare), eller töm topologin i tilläggets konfiguration. Ladda sedan om den här integrationen."
@@ -1983,6 +1994,7 @@
                 "semi_continuous": "Kör bara på full effekt",
                 "startup_penalty": "Kostnad för att starta",
                 "power_change_cost": "Kostnad för effektändring",
+                "later_slot_penalty": "Tillägg för senare tidssteg",
                 "single_constant": "Måste köra i ett sammanhängande block",
                 "max_startups": "Högsta antal starter per plan",
                 "minimum_on_time_minutes": "Minsta tid på",
@@ -1997,7 +2009,8 @@
                 "overhead_power_w": "Fast effekt som dras när lasten är på men inte räknas mot dess energimål (t.ex. billaddarens elektronik). Kräver EMHASS 0.21.0 eller nyare, \"Kör bara på full effekt\" av och lägsta effekt över detta värde.",
                 "semi_continuous": "På för en diskmaskin eller pump, som antingen är på eller av. Av för något vars effekt kan varieras, som en billaddare.",
                 "startup_penalty": "Motverkar att den slås på och av upprepade gånger. Lämna på noll om det inte är ett problem. På solöverskott är detta rätt sätt att hindra korta cykler -- det prissätter en omstart i stället för att förbjuda ett avbrott, så lasten kör i ett block en klar dag men kan delas över två toppar en molnig.",
-                "power_change_cost": "Avgift per kW effektändring mellan på varandra följande tidssteg för variabla laster, för att jämna ut snabba effektsvängningar. Kräver EMHASS 0.21.0 eller nyare och \"Kör bara på full effekt\" av. Lämna på noll om det inte behövs.",
+                "power_change_cost": "Avgift per kW effektändring mellan på varandra följande tidssteg för variabla laster, för att jämna ut snabba effektsvängningar. Kräver EMHASS 0.21.0 eller nyare (0.22.0 eller nyare för uppmätta rums värmelaster) och \"Kör bara på full effekt\" av. Lämna på noll om det inte behövs.",
+                "later_slot_penalty": "Tillägg i valuta/kWh per timme efter det tidigaste möjliga tidssteget för behovsstyrda laster, för att bryta lika priser till fördel för tidigare start. Kräver EMHASS 0.22.0 eller nyare under målfunktionen profit eller cost. Lämna på noll för att stänga av.",
                 "single_constant": "På om det vore ett problem att avbryta den, som ett tvättprogram.",
                 "minimum_on_time_minutes": "När lasten slås på måste den vara på minst så här länge. Skyddar kompressordrivna laster (värmepumpar, frysar) mot korta cykler. Noll betyder ingen minimigräns.",
                 "minimum_off_time_minutes": "När lasten stängs av måste den vara av minst så här länge. Noll betyder ingen minimigräns.",
@@ -2236,7 +2249,7 @@
               "data_description": {
                 "carnot_efficiency": "Hur nära värmepumpen kommer den ideala Carnot-COP:n. 0,4 är typiskt; EMHASS begränsar COP:n till 1-8.",
                 "constant_cop": "Valfritt. En fast COP, till exempel värdet för B0/W35 eller B0/W45 i värmepumpens manual. Ersätter Carnot-beräkningen, så utetemperaturen påverkar inte längre COP:n. Den styr fortfarande husets värmebehov.",
-                "source_temperature": "Valfritt. Kallsidans temperatur i °C för COP:n, till exempel en typisk brinetemperatur för en bergvärmepump. Ersätter utetemperaturen i Carnot-formeln, som fortfarande styr värmebehovet. Ignoreras om en fast COP är angiven.",
+                "source_temperature": "Valfritt. Kallsidans temperatur i °C för COP:n, till exempel en typisk brinetemperatur för en bergvärmepump. Ersätter utetemperaturen i Carnot-formeln, som fortfarande styr framledningstemperaturen (när en värmekurva är angiven) och värmebehovet. Kombination med värmekurva kräver EMHASS 0.22.0 eller nyare; äldre versioner faller tillbaka på fast framledningstemperatur. Ignoreras om en fast COP är angiven.",
                 "base_temperature": "Utetemperatur över vilken huset inte behöver värme.",
                 "annual_reference_hdd": "Graddagar för det år som det specifika värmebehovet avser.",
                 "thermal_inertia_time_constant": "Timmar innan levererad värme syns i rumstemperaturen, till exempel för golvvärme. 0 betyder direkt.",
@@ -2289,7 +2302,7 @@
               "data_description": {
                 "carnot_efficiency": "Hur nära värmepumpen kommer den ideala Carnot-COP:n. 0,4 är typiskt; EMHASS begränsar COP:n till 1-8.",
                 "constant_cop": "Valfritt. En fast COP, till exempel värdet för B0/W35 eller B0/W45 i värmepumpens manual. Ersätter Carnot-beräkningen, så utetemperaturen påverkar inte längre COP:n. Den styr fortfarande husets värmebehov.",
-                "source_temperature": "Valfritt. Kallsidans temperatur i °C för COP:n, till exempel en typisk brinetemperatur för en bergvärmepump. Ersätter utetemperaturen i Carnot-formeln, som fortfarande styr värmebehovet. Ignoreras om en fast COP är angiven.",
+                "source_temperature": "Valfritt. Kallsidans temperatur i °C för COP:n, till exempel en typisk brinetemperatur för en bergvärmepump. Ersätter utetemperaturen i Carnot-formeln, som fortfarande styr framledningstemperaturen (när en värmekurva är angiven) och värmebehovet. Kombination med värmekurva kräver EMHASS 0.22.0 eller nyare; äldre versioner faller tillbaka på fast framledningstemperatur. Ignoreras om en fast COP är angiven.",
                 "base_temperature": "Utetemperatur över vilken huset inte behöver värme.",
                 "annual_reference_hdd": "Graddagar för det år som det specifika värmebehovet avser.",
                 "thermal_inertia_time_constant": "Timmar innan levererad värme syns i rumstemperaturen, till exempel för golvvärme. 0 betyder direkt.",
@@ -2306,7 +2319,7 @@
         "invalid_tank_band": "Lägsta vilotemperatur måste vara högst önskad varmvattentemperatur, som måste vara högst maxtemperaturen.",
         "invalid_cop_curve": "Ange minst två par av \"utomhustemperatur: COP\", åtskilda med kommatecken, med COP över 0 och varje temperatur högst en gång, till exempel \"7: 5.2, 0: 4.0, -10: 3.0\".",
         "invalid_heating_curve": "Ange minst två par av \"utomhustemperatur: framledningstemperatur\" i °C, åtskilda med kommatecken, med framledningstemperatur mellan 20 och 80 °C och varje utomhustemperatur högst en gång, till exempel \"15: 25, 0: 35, -15: 45\".",
-        "heating_curve_with_fixed_cop": "En värmekurva kan inte kombineras med konstant COP eller fast källtemperatur; töm dessa fält för att låta EMHASS beräkna COP från kurvan.",
+        "heating_curve_with_fixed_cop": "En värmekurva kan inte kombineras med konstant COP; töm konstant COP för att låta EMHASS beräkna COP från kurvan.",
         "invalid_heat_pump_value": "Ange ett giltigt värde; tal måste vara ändliga och inom tillåtet intervall.",
         "invalid_heat_pump_band": "Sänkt temperatur får inte överstiga komforttemperaturen, som inte får överstiga högsta temperaturen.",
         "invalid_power_sequence": "Ogiltig effektsekvens eller för kort drifttid.",
@@ -2425,6 +2438,7 @@
                 "charge_efficiency": "Batteriets laddningsverkningsgrad",
                 "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
                 "self_discharge_power_w": "Batteriets självurladdningseffekt",
+              "active_power_loss_w": "Batteriets aktiva effektförlust",
                 "weight_battery_discharge": "Cykelkostnad urladdning",
                 "weight_battery_charge": "Cykelkostnad laddning",
                 "battery_soc_surplus_threshold": "Bekväm högsta laddningsnivå",
@@ -2437,6 +2451,7 @@
               "data_description": {
                 "soc_target": "Där optimeringen siktar på att lämna batteriet vid horisontens slut. Med slutladdningsnivå \"Optimerad\" är detta i stället reservgolvet som det beräknade målet aldrig planerar under; med \"Fast %-reglage\" är detta exakt den nivå den siktar på.",
                 "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
+              "active_power_loss_w": "Valfritt. Fast effektförlust i watt när batteriet laddas eller laddas ur (DC/DC-steg och aktiv BMS-förbrukning), som bara tas ut under tidssteg då batteriet används så att EMHASS undviker lång lågeffektsdrift. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.22.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
                 "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
                 "battery_soc_surplus_threshold": "Nivån över vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Att stå fulladdat åldrar ett litiumbatteri snabbare, så detta motverkar att det parkeras där i timmar.",
@@ -2584,6 +2599,7 @@
                 "charge_efficiency": "Batteriets laddningsverkningsgrad",
                 "discharge_efficiency": "Batteriets urladdningsverkningsgrad",
                 "self_discharge_power_w": "Batteriets självurladdningseffekt",
+              "active_power_loss_w": "Batteriets aktiva effektförlust",
                 "weight_battery_discharge": "Cykelkostnad urladdning",
                 "weight_battery_charge": "Cykelkostnad laddning",
                 "battery_soc_deficit_threshold": "Bekväm lägsta laddningsnivå",
@@ -2605,6 +2621,7 @@
               "data_description": {
                 "charge_power_derating": "Valfritt. Ett BMS sänker ofta tillåten laddström när batteriet fylls, så en plan som räknar med full effekt hela vägen startar för sent och missar målet. Varje rad är \"från denna laddningsnivå, ladda med högst denna procent av Maximal laddeffekt\". Lämna tomt för att behålla den platta maxeffekten. Kräver EMHASS 0.18.3 eller nyare; på ett äldre tillägg sparas tabellen men skickas inte.",
                 "self_discharge_power_w": "Valfritt. Konstant likströmseffekt som går förlorad i batteriets och BMS:ets viloförbrukning, i watt. EMHASS drar av den i laddningsbalansen och laddar vid behov för att hålla sig över lägsta laddningsnivå. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.21.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
+              "active_power_loss_w": "Valfritt. Fast effektförlust i watt när batteriet laddas eller laddas ur (DC/DC-steg och aktiv BMS-förbrukning), som bara tas ut under tidssteg då batteriet används så att EMHASS undviker lång lågeffektsdrift. 0 stänger av detta, vilket är standard. Kräver EMHASS 0.22.0 eller nyare; på ett äldre tillägg sparas värdet men skickas inte.",
                 "weight_battery_discharge": "Vad en kWh ur batteriet kostar dig i slitage, i samma valuta som dina priser. Optimeringen lägger på den vid varje urladdning, så batteriet töms bara när prisskillnaden den jagar överstiger kostnaden. 0 betyder cykla fritt; en grov utgångspunkt är batteriets pris delat med dess garanterade livstidsgenomströmning, ofta 0,02-0,10 per kWh.",
                 "weight_battery_charge": "Samma kostnad tillämpad på en kWh in i batteriet. Lämna på 0 om du redan räknat in hela tur-och-retur-förlusten i urladdningskostnaden ovan -- sätter du båda debiteras varje lagrad kWh två gånger.",
                 "battery_soc_deficit_threshold": "Nivån under vilken batteriet debiteras en hållkostnad, om en sådan är satt nedan. Till skillnad från Lägsta laddningsnivå är detta en önskan, inte en gräns -- planen får gå under när det klart lönar sig.",

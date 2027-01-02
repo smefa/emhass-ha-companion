@@ -282,6 +282,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     _report_profile_errors(hass, coordinator)
     await coordinator.async_ensure_emhass_baseline()
     await coordinator.async_check_heat_topology()
+    await coordinator.async_check_builtin_scheduler()
 
     scheduler = Scheduler(hass, coordinator)
     executor = Executor(hass, coordinator)

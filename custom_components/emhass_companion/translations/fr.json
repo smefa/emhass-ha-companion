@@ -274,6 +274,7 @@
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
               "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
+              "active_power_loss_w": "Perte de puissance active de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -295,6 +296,7 @@
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
               "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
+              "active_power_loss_w": "Facultatif. Puissance fixe en watts perdue pendant la charge ou la décharge de la batterie (étage CC/CC et consommation active du BMS), comptée uniquement sur les pas de temps où la batterie fonctionne afin qu'EMHASS évite les longues périodes à faible puissance. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.22.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -686,6 +688,7 @@
               "charge_efficiency": "Rendement de charge de la batterie",
               "discharge_efficiency": "Rendement de décharge de la batterie",
               "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
+              "active_power_loss_w": "Perte de puissance active de la batterie",
               "weight_battery_discharge": "Coût de cycle de décharge",
               "weight_battery_charge": "Coût de cycle de charge",
               "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -707,6 +710,7 @@
             "data_description": {
               "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
               "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
+              "active_power_loss_w": "Facultatif. Puissance fixe en watts perdue pendant la charge ou la décharge de la batterie (étage CC/CC et consommation active du BMS), comptée uniquement sur les pas de temps où la batterie fonctionne afin qu'EMHASS évite les longues périodes à faible puissance. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.22.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
               "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
               "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
               "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",
@@ -1558,6 +1562,9 @@
       "power_change_cost": {
         "name": "24. Coût de variation de puissance"
       },
+      "later_slot_penalty": {
+        "name": "25. Pénalité de créneau tardif"
+      },
       "max_startups": {
         "name": "08. Nombre maximal de démarrages par plan"
       },
@@ -1789,6 +1796,10 @@
       "title": "La protection de phase ne peut pas couper la charge de la batterie assez vite",
       "description": "Un fusible principal est défini à l'étape réseau, mais le profil d'onduleur {profile} ne peut être écrit qu'une fois toutes les {interval} secondes. Une coupure retardée aussi longtemps peut dépasser ce que supporte un fusible surchargé ; la charge forcée n'est donc pas limitée en temps réel avec ce profil. La limite d'import du plan issue des phases s'applique toujours. Un profil qui communique localement avec l'onduleur, par exemple en Modbus, n'a pas cette limite."
     },
+    "emhass_builtin_scheduler_enabled": {
+      "title": "Le planificateur intégré d'EMHASS est activé",
+      "description": "EMHASS a son propre planificateur intégré activé (`scheduler_enabled`), qui lance des optimisations indépendamment d'EMHASS Companion et peut provoquer des exécutions concurrentes ou des erreurs d'occupation. Désactivez-le dans les paramètres d'EMHASS (ou appuyez sur **Export settings to EMHASS** dans Companion, qui le désactive automatiquement). Si vous le modifiez directement dans EMHASS, rechargez EMHASS Companion ensuite pour effacer cet avertissement."
+    },
     "heat_topology_replaces_loads": {
       "title": "La topologie de chauffage d'EMHASS remplace les charges de Companion",
       "description": "L'add-on EMHASS a une topologie de chauffage enregistrée dans sa propre configuration. EMHASS remplace alors toutes les charges envoyées par Companion par celles que construit la topologie ; les charges de Companion ne sont donc pas planifiées. Ajoutez \"extend_deferrable_loads\": true au niveau supérieur de la topologie (nécessite EMHASS {required} ou plus récent), ou videz la topologie dans la configuration de l'add-on. Puis rechargez cette intégration."
@@ -1983,6 +1994,7 @@
                 "semi_continuous": "Fonctionne uniquement à pleine puissance",
                 "startup_penalty": "Coût de démarrage",
                 "power_change_cost": "Coût de variation de puissance",
+                "later_slot_penalty": "Pénalité de créneau tardif",
                 "single_constant": "Doit fonctionner en un seul bloc continu",
                 "max_startups": "Nombre maximal de démarrages par plan",
                 "minimum_on_time_minutes": "Durée minimale de marche",
@@ -1997,7 +2009,8 @@
                 "overhead_power_w": "Puissance fixe consommée en marche qui ne compte pas dans l'objectif énergétique de la charge (p. ex. électronique d'un chargeur VE). Nécessite EMHASS 0.21.0 ou plus récent, « Fonctionne uniquement à pleine puissance » désactivé et une puissance minimale supérieure à cette valeur.",
                 "semi_continuous": "Activé pour un lave-vaisselle ou une pompe, qui sont soit allumés soit éteints. Désactivé pour ce dont la puissance peut varier, comme un chargeur de voiture.",
                 "startup_penalty": "Décourage les allumages et extinctions répétés. Laissez à zéro sauf si c'est un problème. Sur surplus solaire, c'est la bonne façon d'éviter les cycles courts d'une charge -- cela tarife un redémarrage plutôt que d'interdire une pause, donc la charge fonctionne toujours en un seul bloc par temps dégagé mais peut se répartir sur deux pics par temps nuageux.",
-                "power_change_cost": "Pénalité par kW de variation de puissance entre pas de temps consécutifs pour les charges à puissance variable, afin de lisser les variations brusques. Nécessite EMHASS 0.21.0 ou plus récent et « Fonctionne uniquement à pleine puissance » désactivé. Laissez à zéro si inutile.",
+                "power_change_cost": "Pénalité par kW de variation de puissance entre pas de temps consécutifs pour les charges à puissance variable, afin de lisser les variations brusques. Nécessite EMHASS 0.21.0 ou plus récent (0.22.0 ou plus récent pour les charges thermiques de pièce mesurées) et « Fonctionne uniquement à pleine puissance » désactivé. Laissez à zéro si inutile.",
+                "later_slot_penalty": "Pénalité en devise/kWh par heure après le premier créneau éligible pour les charges à la demande, afin de départager les prix égaux en faveur d'un démarrage plus tôt. Nécessite EMHASS 0.22.0 ou plus récent avec l'objectif profit ou cost. Laissez à zéro pour désactiver.",
                 "single_constant": "Activé si l'interrompre poserait problème, comme un cycle de lavage.",
                 "minimum_on_time_minutes": "Une fois allumée, la charge doit rester allumée au moins aussi longtemps. Protège les charges à compresseur (pompes à chaleur, congélateurs) des cycles courts. Zéro signifie aucun minimum.",
                 "minimum_off_time_minutes": "Une fois éteinte, la charge doit rester éteinte au moins aussi longtemps. Zéro signifie aucun minimum.",
@@ -2236,7 +2249,7 @@
               "data_description": {
                 "carnot_efficiency": "À quel point la pompe à chaleur s'approche du COP de Carnot idéal. 0,4 est typique ; EMHASS limite le COP obtenu à 1-8.",
                 "constant_cop": "Facultatif. Un COP fixe, par exemple la valeur B0/W35 ou B0/W45 du manuel de la pompe à chaleur. Remplace le calcul de Carnot, la température extérieure n'affecte donc plus le COP. Elle détermine toujours le besoin de chaleur du bâtiment.",
-                "source_temperature": "Facultatif. Température du côté froid en °C pour le COP, comme une température de saumure typique pour une pompe à chaleur géothermique. Remplace la température extérieure dans la formule de Carnot, qui détermine toujours le besoin de chaleur. Ignorée quand un COP constant est défini.",
+                "source_temperature": "Facultatif. Température du côté froid en °C pour le COP, comme une température de saumure typique pour une pompe à chaleur géothermique. Remplace la température extérieure dans la formule de Carnot, qui détermine toujours la température de départ (lorsqu'une courbe de chauffe est définie) et le besoin de chaleur. La combinaison avec une courbe de chauffe nécessite EMHASS 0.22.0 ou plus récent ; les versions plus anciennes reviennent à la température de départ fixe. Ignorée quand un COP constant est défini.",
                 "base_temperature": "Température extérieure au-dessus de laquelle la maison n'a pas besoin de chauffage.",
                 "annual_reference_hdd": "Degrés-jours de chauffage de l'année auxquels se rapporte le besoin de chauffage spécifique.",
                 "thermal_inertia_time_constant": "Heures avant que la chaleur fournie apparaisse dans la température de la pièce, par exemple pour un plancher chauffant. 0 signifie immédiatement.",
@@ -2289,7 +2302,7 @@
               "data_description": {
                 "carnot_efficiency": "À quel point la pompe à chaleur s'approche du COP de Carnot idéal. 0,4 est typique ; EMHASS limite le COP obtenu à 1-8.",
                 "constant_cop": "Facultatif. Un COP fixe, par exemple la valeur B0/W35 ou B0/W45 du manuel de la pompe à chaleur. Remplace le calcul de Carnot, la température extérieure n'affecte donc plus le COP. Elle détermine toujours le besoin de chaleur du bâtiment.",
-                "source_temperature": "Facultatif. Température du côté froid en °C pour le COP, comme une température de saumure typique pour une pompe à chaleur géothermique. Remplace la température extérieure dans la formule de Carnot, qui détermine toujours le besoin de chaleur. Ignorée quand un COP constant est défini.",
+                "source_temperature": "Facultatif. Température du côté froid en °C pour le COP, comme une température de saumure typique pour une pompe à chaleur géothermique. Remplace la température extérieure dans la formule de Carnot, qui détermine toujours la température de départ (lorsqu'une courbe de chauffe est définie) et le besoin de chaleur. La combinaison avec une courbe de chauffe nécessite EMHASS 0.22.0 ou plus récent ; les versions plus anciennes reviennent à la température de départ fixe. Ignorée quand un COP constant est défini.",
                 "base_temperature": "Température extérieure au-dessus de laquelle la maison n'a pas besoin de chauffage.",
                 "annual_reference_hdd": "Degrés-jours de chauffage de l'année auxquels se rapporte le besoin de chauffage spécifique.",
                 "thermal_inertia_time_constant": "Heures avant que la chaleur fournie apparaisse dans la température de la pièce, par exemple pour un plancher chauffant. 0 signifie immédiatement.",
@@ -2306,7 +2319,7 @@
         "invalid_tank_band": "La température de veille minimale ne doit pas dépasser la température d'eau chaude requise, qui ne doit pas dépasser la température maximale.",
         "invalid_cop_curve": "Saisissez au moins deux paires « température extérieure: COP », séparées par des virgules, avec un COP supérieur à 0 et chaque température indiquée une seule fois, comme « 7: 5.2, 0: 4.0, -10: 3.0 ».",
         "invalid_heating_curve": "Saisissez au moins deux paires « température extérieure: température de départ » en °C, séparées par des virgules, avec des températures de départ entre 20 et 80 °C et chaque température extérieure indiquée une seule fois, comme « 15: 25, 0: 35, -15: 45 ».",
-        "heating_curve_with_fixed_cop": "Une courbe de chauffe ne peut pas être combinée avec un COP constant ou une température de source fixe ; videz ces champs pour qu'EMHASS calcule le COP à partir de la courbe.",
+        "heating_curve_with_fixed_cop": "Une courbe de chauffe ne peut pas être combinée avec un COP constant ; videz le COP constant pour qu'EMHASS calcule le COP à partir de la courbe.",
         "invalid_heat_pump_value": "Saisissez une valeur valide ; les nombres doivent être finis et dans la plage autorisée.",
         "invalid_heat_pump_band": "La température de réduit ne doit pas dépasser la température de confort, qui ne doit pas dépasser la température maximale.",
         "invalid_power_sequence": "Séquence de puissance invalide ou durée trop courte pour le nombre de valeurs.",
@@ -2425,6 +2438,7 @@
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
                 "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
+              "active_power_loss_w": "Perte de puissance active de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_surplus_threshold": "Niveau de charge de confort haut",
@@ -2437,6 +2451,7 @@
               "data_description": {
                 "soc_target": "Le niveau auquel l'optimiseur vise à laisser la batterie à la fin de l'horizon. Avec SOC final réglé sur « Optimisé », c'est plutôt le plancher de réserve sous lequel la cible calculée ne descend jamais ; avec « Curseur % fixe », c'est le niveau exact visé.",
                 "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
+              "active_power_loss_w": "Facultatif. Puissance fixe en watts perdue pendant la charge ou la décharge de la batterie (étage CC/CC et consommation active du BMS), comptée uniquement sur les pas de temps où la batterie fonctionne afin qu'EMHASS évite les longues périodes à faible puissance. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.22.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_surplus_threshold": "Le niveau au-dessus duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Rester à pleine charge fait vieillir plus vite une batterie au lithium ; cela décourage donc de rester à ce niveau pendant des heures.",
@@ -2584,6 +2599,7 @@
                 "charge_efficiency": "Rendement de charge de la batterie",
                 "discharge_efficiency": "Rendement de décharge de la batterie",
                 "self_discharge_power_w": "Puissance d'autodécharge de la batterie",
+              "active_power_loss_w": "Perte de puissance active de la batterie",
                 "weight_battery_discharge": "Coût de cycle de décharge",
                 "weight_battery_charge": "Coût de cycle de charge",
                 "battery_soc_deficit_threshold": "Niveau de charge de confort bas",
@@ -2605,6 +2621,7 @@
               "data_description": {
                 "charge_power_derating": "Facultatif. Un BMS réduit souvent le courant de charge autorisé à mesure que la batterie se remplit ; un plan qui suppose la pleine puissance jusqu'au bout démarre trop tard et n'atteint pas l'objectif. Chaque ligne signifie « à partir de ce niveau de charge, charger à ce pourcentage maximum de la puissance de charge maximale ». Laissez vide pour conserver le maximum constant. Nécessite EMHASS 0.18.3 ou plus récent ; avec un add-on plus ancien, le tableau est conservé mais pas envoyé.",
                 "self_discharge_power_w": "Facultatif. Puissance CC constante perdue par l'autodécharge de la batterie et la consommation de veille du BMS, en watts. EMHASS la soustrait du bilan d'état de charge et recharge si nécessaire pour rester au-dessus du niveau de charge minimal. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.21.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
+              "active_power_loss_w": "Facultatif. Puissance fixe en watts perdue pendant la charge ou la décharge de la batterie (étage CC/CC et consommation active du BMS), comptée uniquement sur les pas de temps où la batterie fonctionne afin qu'EMHASS évite les longues périodes à faible puissance. 0 la désactive, ce qui est la valeur par défaut. Nécessite EMHASS 0.22.0 ou plus récent ; avec un add-on plus ancien, la valeur est conservée mais pas envoyée.",
                 "weight_battery_discharge": "Ce que coûte en usure un kWh sorti de la batterie, dans la même devise que vos prix. L'optimiseur l'ajoute à chaque décharge, donc il ne vide la batterie que si l'écart de prix visé dépasse ce coût. 0 signifie cycler librement ; un point de départ approximatif est le prix de la batterie divisé par son débit énergétique garanti sur sa durée de vie, souvent 0,02-0,10 par kWh.",
                 "weight_battery_charge": "Le même coût appliqué à un kWh entrant dans la batterie. Laissez à 0 si vous avez déjà intégré tout l'aller-retour dans le coût de décharge ci-dessus -- renseigner les deux ferait payer deux fois chaque kWh stocké.",
                 "battery_soc_deficit_threshold": "Le niveau en dessous duquel la batterie se voit appliquer un coût de maintien, s'il est défini plus bas. Contrairement au Niveau de charge minimal, c'est une préférence et non une limite -- le plan peut descendre en dessous quand c'est clairement avantageux.",

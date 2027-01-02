@@ -74,3 +74,22 @@ def test_default_tariff_is_a_no_op():
     buy, sell = Tariff.from_dict({}).compose(None, SPOT)
     assert buy.values == SPOT.values
     assert sell.values == SPOT.values
+
+
+def test_native_buy_tariff_series_ignores_sell_settings():
+    from custom_components.emhass_companion.tariff import native_buy_tariff_series
+
+    buy = native_buy_tariff_series(
+        {
+            "load_cost_forecast_method": "hp_hc_periods",
+            "load_peak_hours_cost": 0.30,
+            "load_offpeak_hours_cost": 0.10,
+            "load_peak_hour_periods": {},
+            "production_price_forecast_method": "csv",
+        },
+        T0,
+        T0 + timedelta(minutes=30),
+        timedelta(minutes=15),
+    )
+    assert buy is not None
+    assert buy.values == pytest.approx((0.10, 0.10, 0.10))

@@ -47,8 +47,12 @@ from .const import (
     CONF_SUPPLY_TEMPERATURE,
     CONF_THERMAL_MASS,
     CONF_WINDOW_AREA,
+    MIN_EMHASS_VERSION_MAX_THERMAL_POWER,
+    MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE,
+    MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE,
 )
 from .thermal import MAX_THERMAL_TEMPERATURE, MIN_THERMAL_TEMPERATURE, ThermalConfig
+from .util import version_at_least
 from .water_tank import CLAMP_EPSILON_K, REACH_MARGIN_K, UNREACHABLE_TOLERANCE_K, TankShortfall
 
 # EMHASS's own defaults, used where the request leaves a key out.
@@ -222,6 +226,14 @@ class HeatPumpModel:
             and self.source_temperature >= self.supply_temperature
         ):
             raise ValueError("source_temperature must be below supply_temperature")
+        if (
+            self.source_temperature is not None
+            and self.heating_curve
+            and any(self.source_temperature >= supply for _, supply in self.heating_curve)
+        ):
+            raise ValueError(
+                "source_temperature must be below all heating_curve supply temperatures"
+            )
         if not 0 < self.carnot_efficiency <= 1:
             raise ValueError("carnot_efficiency must be above 0 and at most 1")
         if not 0 <= self.inertia_hours <= MAX_INERTIA_HOURS:
@@ -259,14 +271,15 @@ class HeatPumpModel:
         return CONCRETE_DENSITY_KG_M3 * CONCRETE_HEAT_CAPACITY_KJ_KG_K * self.thermal_mass_m3 / 3600
 
     def fixed_cop(self) -> float | None:
-        """The COP EMHASS is given as ``efficiency``, or None to let it use the outdoor air.
+        """The COP EMHASS is given as ``efficiency``, or None to let it vary per step.
 
-        A constant COP wins. Otherwise a source temperature gives one Carnot COP
-        that does not change over the horizon, which ``efficiency`` can carry.
+        A constant COP wins. Otherwise a source temperature without a heating
+        curve gives one Carnot COP that does not change over the horizon, which
+        ``efficiency`` can carry.
         """
         if self.constant_cop is not None:
             return self.constant_cop
-        if self.source_temperature is not None:
+        if self.source_temperature is not None and not self.heating_curve:
             return self._carnot_cop(self.source_temperature)
         return None
 
@@ -278,10 +291,34 @@ class HeatPumpModel:
 
     def cop(self, outdoor: float) -> float:
         """The COP EMHASS will use, for one outdoor temperature."""
-        fixed = self.fixed_cop()
-        if fixed is not None:
-            return fixed
-        return self._carnot_cop(outdoor, self.supply_temperature_at(outdoor))
+        if self.constant_cop is not None:
+            return self.constant_cop
+        cold_side = self.source_temperature if self.source_temperature is not None else outdoor
+        return self._carnot_cop(cold_side, self.supply_temperature_at(outdoor))
+
+    def for_backend(self, backend_version: str | None) -> HeatPumpModel:
+        """Adapt the model to what ``backend_version`` actually supports."""
+        max_thermal = (
+            self.max_thermal_power_w
+            if backend_version is not None
+            and version_at_least(backend_version, MIN_EMHASS_VERSION_MAX_THERMAL_POWER)
+            else None
+        )
+        curve_ok = backend_version is not None and version_at_least(
+            backend_version, MIN_EMHASS_VERSION_SUPPLY_TEMPERATURE_PROFILE
+        )
+        source_ok = backend_version is not None and version_at_least(
+            backend_version, MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE
+        )
+        keep_curve = (
+            curve_ok
+            and self.constant_cop is None
+            and (self.source_temperature is None or source_ok)
+        )
+        new_curve = self.heating_curve if keep_curve else ()
+        if max_thermal == self.max_thermal_power_w and new_curve == self.heating_curve:
+            return self
+        return replace(self, max_thermal_power_w=max_thermal, heating_curve=new_curve)
 
     def min_capped_electrical_power_w(
         self,
@@ -379,6 +416,11 @@ class HeatPumpRoomConfig:
 
     def with_outdoor_forecast(self, outdoor: Sequence[float]) -> HeatPumpRoomConfig:
         return replace(self, outdoor=tuple(float(value) for value in outdoor))
+
+    def for_backend(self, backend_version: str | None) -> HeatPumpRoomConfig:
+        """Return a copy adapted to what ``backend_version`` actually supports."""
+        adapted = self.model.for_backend(backend_version)
+        return self if adapted is self.model else replace(self, model=adapted)
 
     def without_max_thermal_power(self) -> HeatPumpRoomConfig:
         """Return a copy with ``max_thermal_power_w`` cleared (for EMHASS < 0.19.0)."""
@@ -506,7 +548,12 @@ class HeatPumpRoomConfig:
         return None
 
     def to_emhass(
-        self, grid_start: datetime, step: timedelta, horizon_steps: int
+        self,
+        grid_start: datetime,
+        step: timedelta,
+        horizon_steps: int,
+        *,
+        native_source_temperature: bool = False,
     ) -> dict[str, Any]:
         """The ``thermal_battery`` entry.
 
@@ -515,50 +562,72 @@ class HeatPumpRoomConfig:
         a floor is lowered to just under the best case; EMHASS then heats as
         fast as it can and the schedule catches up.
         """
-        minimums, maximums, best = self._floors(grid_start, step, horizon_steps)
+        # On the legacy (< 0.22.0) path, strip heating_curve when combined with
+        # source_temperature before replaying floors so comfort floors and the
+        # serialized COP always use the exact same model.
+        effective = (
+            self.without_heating_curve()
+            if not native_source_temperature
+            and self.model.constant_cop is None
+            and self.model.source_temperature is not None
+            and self.model.heating_curve
+            else self
+        )
+        minimums, maximums, best = effective._floors(grid_start, step, horizon_steps)
         minimums = [
             best[index] - REACH_MARGIN_K
             if index and floor > best[index] + CLAMP_EPSILON_K
             else floor
             for index, floor in enumerate(minimums)
         ]
-        fixed_cop = self.model.fixed_cop()
+        model = effective.model
+        use_native_source = (
+            native_source_temperature
+            and model.constant_cop is None
+            and model.source_temperature is not None
+        )
         supply_temperature: float | list[float] = (
             [
-                round(self.model.supply_temperature_at(self._outdoor_at(index)), 2)
+                round(model.supply_temperature_at(effective._outdoor_at(index)), 2)
                 for index in range(horizon_steps)
             ]
-            if self.model.heating_curve and fixed_cop is None
-            else self.model.supply_temperature
+            if model.heating_curve and model.constant_cop is None
+            else model.supply_temperature
         )
         entry: dict[str, Any] = {
-            "volume": self.model.thermal_mass_m3,
+            "volume": model.thermal_mass_m3,
             "density": CONCRETE_DENSITY_KG_M3,
             "heat_capacity": CONCRETE_HEAT_CAPACITY_KJ_KG_K,
             "supply_temperature": supply_temperature,
-            "carnot_efficiency": self.model.carnot_efficiency,
-            "specific_heating_demand": self.model.specific_heating_demand,
-            "area": self.model.floor_area_m2,
-            "base_temperature": self.model.base_temperature,
-            "annual_reference_hdd": self.model.annual_reference_hdd,
+            "carnot_efficiency": model.carnot_efficiency,
+            "specific_heating_demand": model.specific_heating_demand,
+            "area": model.floor_area_m2,
+            "base_temperature": model.base_temperature,
+            "annual_reference_hdd": model.annual_reference_hdd,
             "sense": "heat",
             "min_temperatures": minimums,
             "max_temperatures": maximums,
         }
-        if self.model.window_area_m2:
+        if model.window_area_m2:
             # EMHASS subtracts window_area * shgc * GHI from the heat demand. The
             # replay above ignores it, so the lowered floors stay conservative.
-            entry["solar_absorption_area"] = self.model.window_area_m2
-            entry["solar_absorption_factor"] = self.model.shgc
-        if self.model.max_thermal_power_w is not None:
+            entry["solar_absorption_area"] = model.window_area_m2
+            entry["solar_absorption_factor"] = model.shgc
+        if model.max_thermal_power_w is not None:
             # Needs EMHASS 0.19.0+ (emhass#1369); omitted for older backends.
-            entry["max_thermal_power"] = self.model.max_thermal_power_w
-        if self.model.inertia_hours > 0:
-            entry["thermal_inertia_time_constant"] = self.model.inertia_hours
-        if fixed_cop is not None:
-            # EMHASS then uses this as the COP and ignores the outdoor air for it;
-            # the outdoor forecast still drives the heat demand.
-            entry["efficiency"] = fixed_cop
-        if self.current_temperature is not None:
-            entry["start_temperature"] = self.current_temperature
+            entry["max_thermal_power"] = model.max_thermal_power_w
+        if model.inertia_hours > 0:
+            entry["thermal_inertia_time_constant"] = model.inertia_hours
+        if model.constant_cop is not None:
+            # Constant COP overrides source_temperature and outdoor air.
+            entry["efficiency"] = model.constant_cop
+        elif use_native_source:
+            # EMHASS 0.22.0+: overrides outdoor air for Carnot COP only; the
+            # outdoor forecast still drives supply_temperature and heat demand.
+            entry["source_temperature"] = model.source_temperature
+        elif model.source_temperature is not None:
+            # Legacy (< 0.22.0): effective already stripped heating_curve above.
+            entry["efficiency"] = model.fixed_cop()
+        if effective.current_temperature is not None:
+            entry["start_temperature"] = effective.current_temperature
         return entry

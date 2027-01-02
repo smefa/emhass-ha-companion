@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Redirecting...</title>
+  <link rel="canonical" href="../settings/">
+  <meta http-equiv="refresh" content="0; url=../settings/">
+  <script>
+    (function () {
+      var map = {"#template-examples": "../settings/prices/#template-examples", "#buy-and-sell-prices": "../settings/prices/", "#price-forecast": "../settings/prices/#5-look-further-ahead-optional", "#battery": "../settings/battery/", "#solar": "../settings/solar/", "#blending-live-pvload-into-mpc": "../settings/solar/#blending-live-pvload-into-mpc", "#snow-on-the-panels": "../settings/solar/#snow-on-the-panels", "#inverter": "../settings/inverter/", "#inverter-profile": "../settings/inverter_profile/", "#grid-and-schedule": "../settings/grid_schedule/", "#house-consumption": "../settings/house_consumption/", "#outdoor-temperature": "../settings/outdoor_temperature/", "#network-tariff": "../settings/network_tariff/", "#cost-and-savings": "../settings/cost_and_savings/", "#emhass-entity-names": "../settings/entity_names/", "#advanced-settings": "../settings/advanced/", "#connect": "../settings/connection/"};
+      var hash = window.location.hash || "";
+      var dest;
+      if (Object.prototype.hasOwnProperty.call(map, hash)) {
+        dest = map[hash];
+      } else {
+        dest = "../settings/" + (hash || "");
+      }
+      window.location.replace(dest);
+    })();
+  </script>
+</head>
+<body>
+  <p>This page has moved to <a href="../settings/">../settings/</a>.</p>
+</body>
+</html>

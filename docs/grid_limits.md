@@ -245,8 +245,7 @@ down.
 - **The plan still doesn't know which phase a load is on.** A single-phase
   appliance on the worst phase costs three times its power in aggregate
   headroom. The look-back window catches it after it has been seen. Planning
-  around a known single-phase load before it starts is future work. See
-  [docs/plan/phase_imbalance_safety.md](plan/phase_imbalance_safety.md).
+  around a known single-phase load before it starts is future work.
 
 ### Several inverters
 

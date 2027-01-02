@@ -152,3 +152,124 @@ async def test_run_forecast_fit_sends_the_sensor_and_method(hass: HomeAssistant)
     assert action == ACTION_FORECAST_FIT
     assert params["load_forecast_method"] == "mlforecaster"
     assert params["sensor_power_load_no_var_loads"] == LOAD_SENSOR
+
+
+async def test_week_mean_is_not_mlforecaster(hass: HomeAssistant) -> None:
+    coordinator = await _coordinator(hass, method="week_mean")
+    assert coordinator.uses_mlforecaster is False
+
+
+async def test_set_load_forecast_method_drops_ml_cutoff_hours_on_fallback() -> None:
+    from custom_components.emhass_companion.coordinator import _set_load_forecast_method
+
+    settings = {
+        "load_forecast_method": "mlforecaster",
+        "historic_days_to_retrieve": 14,
+        "mlforecaster_cutoff_hours": 6,
+    }
+    _set_load_forecast_method(settings, "list")
+    assert settings["load_forecast_method"] == "list"
+    assert "historic_days_to_retrieve" not in settings
+    assert "mlforecaster_cutoff_hours" not in settings
+
+
+async def test_builtin_scheduler_check_and_export(hass: HomeAssistant) -> None:
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.emhass_companion.const import ISSUE_BUILTIN_SCHEDULER_ENABLED
+
+    coordinator = await _coordinator(hass, method="typical")
+    coordinator.backend_version = "0.22.0"
+    coordinator.client.async_get_config = AsyncMock(
+        return_value={"scheduler_enabled": True, "optimization_time_step": 15}
+    )
+    coordinator.client.async_set_config = AsyncMock()
+
+    await coordinator.async_check_builtin_scheduler()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is not None
+
+    # Failed save keeps the issue active.
+    coordinator.client.async_set_config = AsyncMock(side_effect=EmhassConnectionError("down"))
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_export_settings()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is not None
+
+    # Successful export writes scheduler_enabled=False, counts it, and clears the issue.
+    coordinator.client.async_set_config = AsyncMock()
+    written = await coordinator.async_export_settings()
+    saved = coordinator.client.async_set_config.await_args.args[0]
+    assert saved["scheduler_enabled"] is False
+    assert written >= 1
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is None
+
+    # Recheck on older backend clears any stale issue without reading config.
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_BUILTIN_SCHEDULER_ENABLED,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_BUILTIN_SCHEDULER_ENABLED,
+    )
+    coordinator.backend_version = "0.21.0"
+    coordinator.client.async_get_config.reset_mock()
+    await coordinator.async_check_builtin_scheduler()
+    coordinator.client.async_get_config.assert_not_called()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is None
+
+
+async def test_sensor_profile_renders_week_mean_and_raw_ml_cutoff(hass: HomeAssistant) -> None:
+    from custom_components.emhass_companion.profiles import resolve_settings
+
+    loaded = (await async_load_profiles(hass)).profiles["load/sensor"]
+
+    week_mean = resolve_settings(hass, loaded, {"entity": LOAD_SENSOR, "method": "week_mean"})
+    assert week_mean["load_forecast_method"] == "week_mean"
+    assert week_mean["mlforecaster_cutoff_hours"] is None
+
+    ml_raw = resolve_settings(
+        hass, loaded, {"entity": LOAD_SENSOR, "method": "mlforecaster", "ml_cutoff_hours": 1.5}
+    )
+    assert ml_raw["mlforecaster_cutoff_hours"] == 1.5
+
+    ml_blank = resolve_settings(
+        hass, loaded, {"entity": LOAD_SENSOR, "method": "mlforecaster", "ml_cutoff_hours": ""}
+    )
+    assert ml_blank["mlforecaster_cutoff_hours"] is None
+
+    typical_cutoff = resolve_settings(
+        hass, loaded, {"entity": LOAD_SENSOR, "method": "typical", "ml_cutoff_hours": 6}
+    )
+    assert typical_cutoff["mlforecaster_cutoff_hours"] is None
+
+
+async def test_builtin_scheduler_periodic_recheck_triggers_after_interval(
+    hass: HomeAssistant,
+) -> None:
+    from datetime import timedelta
+
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.emhass_companion.const import ISSUE_BUILTIN_SCHEDULER_ENABLED
+    from custom_components.emhass_companion.coordinator import _BUILTIN_SCHEDULER_CHECK_INTERVAL
+
+    coordinator = await _coordinator(hass, method="typical")
+    coordinator.backend_version = "0.22.0"
+    coordinator.client.async_get_config = AsyncMock(
+        return_value={"scheduler_enabled": True, "optimization_time_step": 15}
+    )
+    await coordinator.async_check_builtin_scheduler()
+    assert coordinator._builtin_scheduler_checked_at is not None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is not None
+
+    # Simulate user turning it off in EMHASS and interval elapsing.
+    coordinator.client.async_get_config = AsyncMock(
+        return_value={"scheduler_enabled": False, "optimization_time_step": 15}
+    )
+    coordinator._builtin_scheduler_checked_at = (
+        dt_util.utcnow() - _BUILTIN_SCHEDULER_CHECK_INTERVAL - timedelta(seconds=1)
+    )
+    await coordinator.async_check_builtin_scheduler()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BUILTIN_SCHEDULER_ENABLED) is None

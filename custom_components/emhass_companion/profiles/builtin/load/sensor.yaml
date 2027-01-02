@@ -33,8 +33,12 @@ options:
     name: Forecast method
     description: >-
       "Typical" uses a generic daily profile. "Naive" repeats the last day,
-      which suits stable households. "ML forecaster" trains on your history and
-      is the most accurate, but must be trained before first use.
+      which suits stable households. "Weekly mean" averages the same local time
+      of day across up to the 7 most recent days (requires EMHASS 0.22.0 or
+      newer; at least 8 days of recorder history in Home Assistant is
+      recommended so a full 7 days are available). "ML forecaster" trains on
+      your history and is the most accurate, but must be trained before first
+      use.
     default: typical
     selector:
       select:
@@ -44,6 +48,8 @@ options:
             value: typical
           - label: Naive (repeat yesterday)
             value: naive
+          - label: Weekly mean (7-day average by time of day)
+            value: week_mean
           - label: Machine-learning forecaster
             value: mlforecaster
   history_days:
@@ -65,6 +71,23 @@ options:
         step: 1
         mode: box
         unit_of_measurement: days
+  ml_cutoff_hours:
+    advanced: true
+    required: false
+    name: Switch to naive after (ML forecaster)
+    description: >-
+      Hours ahead after which ML load predictions switch from the trained ML
+      model to naive same-time-of-day persistence (ML before the cutoff, naive
+      at and after it). Only used with "ML forecaster" on EMHASS 0.22.0 or
+      newer. Leave empty or 0 to disable. Changing it does not retrain the
+      model.
+    selector:
+      number:
+        min: 0
+        max: 138240
+        step: 1
+        mode: box
+        unit_of_measurement: hours
 
 emhass:
   sensor_power_load_no_var_loads: "{{ options.entity }}"
@@ -78,3 +101,8 @@ emhass:
        else (options.get('history_days') | int(9))
        if options.get('history_days') is number
        else [[(recorder_keep_days | int(10)) - 1, 9] | max, 30] | min }}
+  # Raw value passed through so effective_settings validates type/range and
+  # treats only absent or validated 0 as unset on EMHASS < 0.22.0.
+  mlforecaster_cutoff_hours: >-
+    {{ none if options.method != 'mlforecaster' or options.get('ml_cutoff_hours') in (none, '')
+       else options.get('ml_cutoff_hours') }}

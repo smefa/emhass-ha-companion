@@ -216,11 +216,19 @@ async def test_reconfigure_rejects_heating_curve_with_fixed_cop(hass: HomeAssist
     assert res_cop["type"] is FlowResultType.FORM
     assert res_cop["errors"] == {"heating_curve": "heating_curve_with_fixed_cop"}
 
-    res_src = await hass.config_entries.subentries.async_configure(
-        res_cop["flow_id"], {**base_form, "advanced": {"source_temperature": 4.0}}
+    res_bad_src = await hass.config_entries.subentries.async_configure(
+        res_cop["flow_id"], {**base_form, "advanced": {"source_temperature": 25.0}}
     )
-    assert res_src["type"] is FlowResultType.FORM
-    assert res_src["errors"] == {"heating_curve": "heating_curve_with_fixed_cop"}
+    assert res_bad_src["type"] is FlowResultType.FORM
+    assert res_bad_src["errors"] == {"base": "invalid_heat_pump_value"}
+
+    res_src = await hass.config_entries.subentries.async_configure(
+        res_bad_src["flow_id"], {**base_form, "advanced": {"source_temperature": 4.0}}
+    )
+    assert res_src["type"] is FlowResultType.ABORT
+    updated = next(iter(_entry.subentries.values())).data
+    assert updated["source_temperature"] == 4.0
+    assert updated["heating_curve"] == "15: 25, 0: 35, -15: 45"
 
 
 async def test_reconfigure_stores_and_clears_the_solar_gain_settings(hass: HomeAssistant):
@@ -400,3 +408,32 @@ async def test_effective_config_gates_heating_curve_by_backend_version(hass: Hom
     new_cfg = coordinator.effective_thermal_config(runtime, 20.5)
     assert isinstance(new_cfg, HeatPumpRoomConfig)
     assert new_cfg.model.heating_curve == ((15.0, 25.0), (-15.0, 45.0))
+
+
+async def test_sync_heat_pump_thresholds_uses_adapted_model_on_0_21_and_0_22(hass: HomeAssistant):
+    coordinator = _coordinator(
+        hass,
+        supply_temperature=35.0,
+        source_temperature=4.0,
+        heating_curve="15: 25, 0: 35, -15: 45",
+        max_thermal_power=1500.0,
+    )
+    (runtime,) = coordinator.loads.all()
+    runtime.nominal_power_w = 5000.0
+
+    # At startup (no forecast yet), 0.21.0 must adapt to scalar COP without the curve.
+    coordinator.backend_version = "0.21.0"
+    coordinator.sync_heat_pump_thresholds()
+    assert runtime.effective_heat_pump_model is not None
+    assert runtime.effective_heat_pump_model.heating_curve == ()
+    scalar_cop = runtime.effective_heat_pump_model.fixed_cop()
+    assert runtime.running_threshold_w == pytest.approx(max((1500.0 / scalar_cop) * 0.1, 10.0))
+
+    # On 0.22.0, the adapted model retains the heating curve.
+    coordinator.backend_version = "0.22.0"
+    coordinator.sync_heat_pump_thresholds()
+    assert runtime.effective_heat_pump_model.heating_curve == (
+        (15.0, 25.0),
+        (0.0, 35.0),
+        (-15.0, 45.0),
+    )

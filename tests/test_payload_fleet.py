@@ -358,7 +358,7 @@ def _with_batteries(*batteries: Battery) -> Topology:
 
 
 def test_every_battery_key_is_a_full_length_list_even_when_batteries_are_equal():
-    payload = build_payload(_inputs(_tester_topology(), backend_version="0.21.0")).payload
+    payload = build_payload(_inputs(_tester_topology(), backend_version="0.22.0")).payload
 
     for key in PER_BATTERY_LIST_KEYS:
         assert isinstance(payload[key], list), key
@@ -841,3 +841,62 @@ def test_fleet_self_discharge_power_is_omitted_below_0_21_0(version):
     payload = build_payload(_inputs(topology, backend_version=version)).payload
 
     assert "battery_self_discharge_power" not in payload
+
+
+def test_fleet_active_power_loss_two_batteries_and_one_battery_across_two_inverters():
+    from custom_components.emhass_companion.effective_settings import resolve_effective_settings
+
+    first = replace(_battery("battery_0", "inverter_0"), active_power_loss_w=30.0)
+    second = replace(_battery("battery_1", "inverter_1"), active_power_loss_w=55.0)
+    two_batt = _with_batteries(first, second)
+
+    payload_two = build_payload(_inputs(two_batt, backend_version="0.22.0")).payload
+    assert payload_two["battery_active_power_loss"] == [30.0, 55.0]
+    persistent_two = resolve_effective_settings(
+        battery=BatteryConfig(enabled=True, capacity_wh=10000.0),
+        grid=GridConfig(),
+        hybrid=HybridInverterConfig(),
+        time_step_minutes=30,
+        cost_fun="profit",
+        row_zero_mode="nearest",
+        num_lags=48,
+        profile_settings={},
+        backend_version="0.22.0",
+        fleet=(two_batt, derive_emhass_topology(two_batt)),
+    ).persistent()
+    assert persistent_two["battery_active_power_loss"] == [30.0, 55.0]
+
+    old = build_payload(_inputs(two_batt, backend_version="0.21.0")).payload
+    assert "battery_active_power_loss" not in old
+
+    one_batt_two_inv = Topology(
+        inverters=(
+            Inverter(id="inverter_0", name="Hybrid", ac_output_max_w=5000),
+            Inverter(id="inverter_1", name="PV", ac_output_max_w=5000),
+        ),
+        batteries=(replace(_battery("battery_0", "inverter_0"), active_power_loss_w=42.0),),
+        pv_arrays=(_array("pv_array_0", "inverter_1"),),
+    )
+    payload_one = build_payload(
+        _inputs(
+            one_batt_two_inv,
+            backend_version="0.22.0",
+            pv_array_series={},
+            pv=_series([1000.0] * STEPS),
+        )
+    ).payload
+    assert payload_one["number_of_batteries"] == 1
+    assert payload_one["battery_active_power_loss"] == [42.0]
+    persistent_one = resolve_effective_settings(
+        battery=BatteryConfig(enabled=True, capacity_wh=10000.0),
+        grid=GridConfig(),
+        hybrid=HybridInverterConfig(),
+        time_step_minutes=30,
+        cost_fun="profit",
+        row_zero_mode="nearest",
+        num_lags=48,
+        profile_settings={},
+        backend_version="0.22.0",
+        fleet=(one_batt_two_inv, derive_emhass_topology(one_batt_two_inv)),
+    ).persistent()
+    assert persistent_one["battery_active_power_loss"] == [42.0]

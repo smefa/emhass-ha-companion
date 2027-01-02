@@ -14,14 +14,12 @@ EVENT_INVERTER_WRITE: Final = f"{DOMAIN}_inverter_write"
 # so the link reaches the text through a description placeholder.
 DISCORD_INVITE_URL: Final = "https://discord.gg/ugDwJwynC5"
 ISSUES_URL: Final = "https://github.com/smefa/emhass-ha-companion/issues"
-SETUP_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/setup/"
+SETUP_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/settings/prices/"
 NETWORK_TARIFF_DOCS_URL: Final = (
-    "https://smefa.github.io/emhass-ha-companion/guide/network_tariffs/"
+    "https://smefa.github.io/emhass-ha-companion/settings/network_tariff/"
 )
 
-PRICE_DOCS_URL: Final = (
-    "https://smefa.github.io/emhass-ha-companion/guide/setup/#entity-attribute-your-own-price-list"
-)
+PRICE_DOCS_URL: Final = "https://smefa.github.io/emhass-ha-companion/settings/prices/#entity-attribute-your-own-price-list"
 
 # --- EMHASS backend contract -------------------------------------------------
 
@@ -70,7 +68,12 @@ EMHASS_CONF_SENSOR_PV: Final = "sensor_power_photovoltaics"
 EMHASS_CONF_LOAD_FORECAST_METHOD: Final = "load_forecast_method"
 LOAD_FORECAST_METHOD_MLFORECASTER: Final = "mlforecaster"
 LOAD_FORECAST_METHOD_TYPICAL: Final = "typical"
+LOAD_FORECAST_METHOD_NAIVE: Final = "naive"
+LOAD_FORECAST_METHOD_WEEK_MEAN: Final = "week_mean"
 LOAD_FORECAST_METHOD_LIST: Final = "list"
+MIN_EMHASS_VERSION_WEEK_MEAN: Final = "0.22.0"
+MIN_EMHASS_VERSION_ML_CUTOFF_HOURS: Final = "0.22.0"
+MAX_ML_CUTOFF_HOURS: Final = 138240
 
 # Minimum days of recorder history EMHASS's own forecast-model-fit requires --
 # utils.py forces `historic_days_to_retrieve` up to this floor itself and
@@ -134,6 +137,10 @@ CONF_DISCHARGE_POWER_MAX: Final = "discharge_power_max_w"
 # Constant battery-side DC standby drain in W, sent as EMHASS's
 # `battery_self_discharge_power` (v0.21.0+, PR #1467). Zero disables it.
 CONF_BATTERY_SELF_DISCHARGE_POWER: Final = "self_discharge_power_w"
+# Fixed power lost in W while the battery charges or discharges (DC/DC stage
+# and BMS active draw), sent as EMHASS's `battery_active_power_loss`
+# (v0.22.0+, PR #1530). Zero disables it.
+CONF_BATTERY_ACTIVE_POWER_LOSS: Final = "active_power_loss_w"
 # Optional SOC-dependent charge-power ceiling, sent as EMHASS's
 # `battery_charge_power_derating` (v0.18.3+, PR #1107). Stored as
 # [[soc_threshold, fraction_of_max], ...] with both values in 0-1; empty
@@ -334,8 +341,17 @@ CONF_STARTUP_PENALTY: Final = "startup_penalty"
 # modulating deferrable load (EMHASS 0.21.0+ `deferrable_power_change_cost`).
 # 0 means no penalty.
 CONF_POWER_CHANGE_COST: Final = "power_change_cost"
+# Soft penalty in currency/kWh per hour after the earliest eligible slot for
+# an on-demand electric load, sent via EMHASS 0.22.0+ timestamped
+# `cost_forecast_per_deferrable_load` (PR #1534). Zero disables it.
+CONF_LATER_SLOT_PENALTY: Final = "later_slot_penalty"
+DEFAULT_LATER_SLOT_PENALTY: Final = 0.0
 MIN_EMHASS_VERSION_DEFERRABLE_OVERHEAD: Final = "0.21.0"
 MIN_EMHASS_VERSION_DEFERRABLE_POWER_CHANGE_COST: Final = "0.21.0"
+MIN_EMHASS_VERSION_THERMAL_POWER_CHANGE_COST: Final = "0.22.0"
+MIN_EMHASS_VERSION_LATER_SLOT_PENALTY: Final = "0.22.0"
+# Matches EMHASS `MAX_SAVED_TIME_STEPS = 4 * MAX_TIME_STEPS` (4 * 5760).
+MAX_EMHASS_SAVED_TIME_STEPS: Final = 23040
 # Hard cap on how many times a load may be switched on across the horizon,
 # sent as EMHASS's `set_deferrable_max_startups`. 0 means no cap; unlike the
 # startup penalty this is a constraint, not a cost, so a too-low value makes
@@ -502,6 +518,7 @@ DEFAULT_BATTERY_SOC_SURPLUS_THRESHOLD: Final = 0.90
 DEFAULT_BATTERY_SOC_SURPLUS_COST: Final = 0.0
 DEFAULT_BATTERY_SOC_FINAL_REWARD_FACTOR: Final = 0.0
 DEFAULT_BATTERY_SELF_DISCHARGE_POWER: Final = 0.0
+DEFAULT_BATTERY_ACTIVE_POWER_LOSS: Final = 0.0
 DEFAULT_BATTERY_STRESS_COST: Final = 0.0
 # 10 piecewise-linear pieces per quadratic curve. More tracks the curve closer
 # at the cost of two extra solver constraints each; EMHASS's own default.
@@ -1059,6 +1076,17 @@ MIN_EMHASS_VERSION_BELOW_MIN_SOC_WAIVER: Final = "0.21.0"
 # Below this the value is stored but omitted from payloads and static exports.
 MIN_EMHASS_VERSION_BATTERY_SELF_DISCHARGE: Final = "0.21.0"
 
+# The EMHASS release ``battery_active_power_loss`` shipped in (PR #1530).
+# Below this the value is stored but omitted from payloads and static exports.
+MIN_EMHASS_VERSION_BATTERY_ACTIVE_POWER_LOSS: Final = "0.22.0"
+
+# The EMHASS release ``scheduler_enabled`` shipped in (PR #1535).
+MIN_EMHASS_VERSION_BUILTIN_SCHEDULER: Final = "0.22.0"
+
+# The EMHASS release native ``source_temperature`` on ``thermal_battery``
+# shipped in (PR #1541), allowing it to combine with a heating curve.
+MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE: Final = "0.22.0"
+
 # The EMHASS release that accepts ``number_of_inverters`` above 1 with the
 # per-inverter index lists and the nested ``pv_power_forecast`` (EMHASS #1150).
 # Fleet payloads below it are refused; single-inverter installs are unaffected.
@@ -1387,6 +1415,9 @@ ISSUE_PEAK_TRACKING_OFF: Final = "peak_tracking_off"
 # default replace mode, overwrites every deferrable load the Companion sends.
 # One issue id, a second translation for a backend too old for the fix.
 ISSUE_HEAT_TOPOLOGY_REPLACES: Final = "heat_topology_replaces_loads"
+# EMHASS 0.22.0+ built-in scheduler (`scheduler_enabled`) is turned on and may
+# run optimizations independently alongside EMHASS Companion.
+ISSUE_BUILTIN_SCHEDULER_ENABLED: Final = "emhass_builtin_scheduler_enabled"
 
 # Solcast's day sensors are named today / tomorrow / day_3..day_7 -- "tomorrow"
 # *is* day 2, there is no forecast_day_2. Day 3 is the first sensor past the

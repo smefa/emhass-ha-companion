@@ -50,7 +50,7 @@ building and heat pump instead of a measured heating rate. The Companion sends
 it as EMHASS's `thermal_battery` model, and EMHASS calculates the COP and the
 heat demand per timestep from the outdoor forecast. It is a GUI over that model
 only: it adds no physics of its own. Use it for heating; it is always sent with
-`sense: heat`. See the [guide](guide/thermal_loads.md#room-advanced-heat-pump)
+`sense: heat`. See the [Thermal loads](settings/thermal_loads.md#room-advanced-heat-pump)
 for step-by-step setup.
 
 | Question | EMHASS key | Meaning |
@@ -62,10 +62,10 @@ for step-by-step setup.
 | Heated floor area (m²) | `area` | |
 | Specific heating demand (kWh/m² per year) | `specific_heating_demand` | Heat, not electricity. |
 | Supply temperature (°C) | `supply_temperature` | Default 35. Used when no heating curve is set, or as a fallback on EMHASS older than 0.19.0. |
-| Heating curve | `supply_temperature` (list) | Optional alternative to a fixed supply temperature, in `outdoor: supply` °C pairs such as `15: 25, 0: 35, -15: 45` (supply 20–80 °C, at least two points). Linearly interpolated from the outdoor temperature forecast (clamped at the ends) so each step gets its own supply temperature and Carnot COP. **Requires EMHASS 0.19.0 or newer; falls back to the fixed supply temperature on older versions.** Ignored when a constant COP or source temperature is set. |
+| Heating curve | `supply_temperature` (list) | Optional alternative to a fixed supply temperature, in `outdoor: supply` °C pairs such as `15: 25, 0: 35, -15: 45` (supply 20-80 °C, at least two points). Linearly interpolated from the outdoor temperature forecast (clamped at the ends) so each step gets its own supply temperature and Carnot COP. **Requires EMHASS 0.19.0 or newer; falls back to the fixed supply temperature on older versions.** Ignored when a constant COP is set; combining with source temperature requires EMHASS 0.22.0+. |
 | Carnot efficiency (*Advanced*) | `carnot_efficiency` | Default 0.4. COP = efficiency × (supply + 273.15) / (supply − outdoor), clipped by EMHASS to 1–8. |
 | Constant COP (*Advanced*) | `efficiency` | Optional, 1–8. A flat COP, such as the manufacturer's B0/W35 or B0/W45 figure. EMHASS then ignores the outdoor temperature for the COP; it still drives the heat demand. Wins over source temperature. |
-| Source temperature (*Advanced*, °C) | `efficiency` | Optional. Cold-side temperature for a ground-source heat pump (typical brine temperature). The companion computes one Carnot COP from it, `carnot_efficiency × (supply + 273.15) / (supply − source)`, and sends it as `efficiency`. Must be below the supply temperature. |
+| Source temperature (*Advanced*, °C) | `source_temperature` (0.22.0+) or `efficiency` | Optional. Cold-side temperature for a ground-source heat pump (typical brine temperature). On EMHASS 0.22.0+, sent natively as `source_temperature` so it can combine with a heating curve (the outdoor forecast still drives supply temperature and heat demand). On older versions, the companion computes one Carnot COP from it, `carnot_efficiency × (supply + 273.15) / (supply - source)`, and sends it as `efficiency`. Must be below the supply temperature and all heating curve supply temperatures. |
 | Base temperature (*Advanced*) | `base_temperature` | Default 18 °C. Degree-day demand is zero above it. |
 | Annual heating degree days (*Advanced*) | `annual_reference_hdd` | Default 3000. |
 | Thermal inertia (*Advanced*, h) | `thermal_inertia_time_constant` | Default 0, and then omitted. |
@@ -168,7 +168,7 @@ a `periods` list of 1–8 objects with `draw_start`, `draw_end`, `draw_energy_kw
 optional `name`, and optional boolean `enabled` (default true). It validates and
 saves the whole plan atomically, then requests one optimisation. New slots get
 entities live; removed slots become unavailable. See the
-[guide example](guide/thermal_loads.md) for automation YAML. Legacy tanks must
+[Thermal loads example](settings/thermal_loads.md#repeating-hot-water-period-pages) for automation YAML. Legacy tanks must
 first be reconfigured to adopt period-based scheduling.
 
 Reconfigure the tank to change its volume, period count or individual periods.
@@ -330,6 +330,6 @@ shared thermal tanks on EMHASS 0.18.6 or newer.
 A topology you keep in EMHASS still applies to runs you start from EMHASS's own
 UI, and the Companion does not plan it. Do not use **Write settings to EMHASS**
 if you want to keep it: that action writes the empty topology too (see
-[Hub controls](guide/hub_controls.md#write-settings-to-emhass)). The topology's
+[Hub controls & actions](settings/hub_controls.md#write-settings-to-emhass)). The topology's
 own loads get no entities or controls from the Companion; drive that hardware
 from EMHASS's own outputs.
