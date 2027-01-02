@@ -416,7 +416,22 @@
           "charge_rate_number": "Taux de puissance de charge",
           "discharge_rate_number": "Taux de puissance de décharge",
           "period_enable_select": "Activation de la période Batterie d'abord",
-          "ac_charge_select": "Activation de la charge AC"
+          "ac_charge_select": "Activation de la charge AC",
+          "hybrid_charge_limit": "Puissance de charge totale maximale de la batterie",
+          "hybrid_ac_switch": "Autorisation de charge depuis le réseau",
+          "hybrid_discharge_limit": "Puissance de décharge maximale",
+          "hybrid_mode": "Mode de fonctionnement de la batterie",
+          "hybrid_pv_priority": "Utilisation du surplus PV en TOU",
+          "hybrid_tou_readback": "Périodes TOU Huawei existantes",
+          "hybrid_battery_forecast": "Puissance batterie planifiée (Companion)",
+          "hybrid_grid_forecast": "Puissance réseau planifiée (Companion)",
+          "hybrid_plan_stale": "Plan Companion obsolète",
+          "hybrid_source_health": "Mesures sources Companion indisponibles",
+          "hybrid_optim_status": "Statut d'optimisation Companion",
+          "hybrid_system_mode": "Mode système Companion",
+          "hybrid_last_action": "Action batterie Companion (facultatif)",
+          "hybrid_charge_max_w": "Plafond normal de charge totale (W)",
+          "hybrid_discharge_max_w": "Plafond normal de décharge (W)"
         },
         "sections": {
           "advanced": {
@@ -1017,7 +1032,22 @@
           "charge_rate_number": "Taux de puissance de charge",
           "discharge_rate_number": "Taux de puissance de décharge",
           "period_enable_select": "Activation de la période Batterie d'abord",
-          "ac_charge_select": "Activation de la charge AC"
+          "ac_charge_select": "Activation de la charge AC",
+          "hybrid_charge_limit": "Puissance de charge totale maximale de la batterie",
+          "hybrid_ac_switch": "Autorisation de charge depuis le réseau",
+          "hybrid_discharge_limit": "Puissance de décharge maximale",
+          "hybrid_mode": "Mode de fonctionnement de la batterie",
+          "hybrid_pv_priority": "Utilisation du surplus PV en TOU",
+          "hybrid_tou_readback": "Périodes TOU Huawei existantes",
+          "hybrid_battery_forecast": "Puissance batterie planifiée (Companion)",
+          "hybrid_grid_forecast": "Puissance réseau planifiée (Companion)",
+          "hybrid_plan_stale": "Plan Companion obsolète",
+          "hybrid_source_health": "Mesures sources Companion indisponibles",
+          "hybrid_optim_status": "Statut d'optimisation Companion",
+          "hybrid_system_mode": "Mode système Companion",
+          "hybrid_last_action": "Action batterie Companion (facultatif)",
+          "hybrid_charge_max_w": "Plafond normal de charge totale (W)",
+          "hybrid_discharge_max_w": "Plafond normal de décharge (W)"
         },
         "sections": {
           "advanced": {

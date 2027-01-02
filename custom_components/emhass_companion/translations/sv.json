@@ -416,7 +416,22 @@
           "charge_rate_number": "Laddeffekt (%)",
           "discharge_rate_number": "Urladdningseffekt (%)",
           "period_enable_select": "Battery First-period på",
-          "ac_charge_select": "Nätladdning på"
+          "ac_charge_select": "Nätladdning på",
+          "hybrid_charge_limit": "Max total laddeffekt för batteriet",
+          "hybrid_ac_switch": "Tillåt laddning från nätet",
+          "hybrid_discharge_limit": "Max urladdningseffekt",
+          "hybrid_mode": "Batteriets driftläge",
+          "hybrid_pv_priority": "Användning av överskotts-PV i TOU",
+          "hybrid_tou_readback": "Befintliga Huawei TOU-perioder",
+          "hybrid_battery_forecast": "Companion planerad batterieffekt",
+          "hybrid_grid_forecast": "Companion planerad näteffekt",
+          "hybrid_plan_stale": "Companion plan inaktuell",
+          "hybrid_source_health": "Companion källvärden otillgängliga",
+          "hybrid_optim_status": "Companion optimeringsstatus",
+          "hybrid_system_mode": "Companion systemläge",
+          "hybrid_last_action": "Companion batteriåtgärd (valfri)",
+          "hybrid_charge_max_w": "Normalt tak för total laddning (W)",
+          "hybrid_discharge_max_w": "Normalt tak för urladdning (W)"
         },
         "sections": {
           "advanced": {
@@ -1017,7 +1032,22 @@
           "charge_rate_number": "Laddeffekt (%)",
           "discharge_rate_number": "Urladdningseffekt (%)",
           "period_enable_select": "Battery First-period på",
-          "ac_charge_select": "Nätladdning på"
+          "ac_charge_select": "Nätladdning på",
+          "hybrid_charge_limit": "Max total laddeffekt för batteriet",
+          "hybrid_ac_switch": "Tillåt laddning från nätet",
+          "hybrid_discharge_limit": "Max urladdningseffekt",
+          "hybrid_mode": "Batteriets driftläge",
+          "hybrid_pv_priority": "Användning av överskotts-PV i TOU",
+          "hybrid_tou_readback": "Befintliga Huawei TOU-perioder",
+          "hybrid_battery_forecast": "Companion planerad batterieffekt",
+          "hybrid_grid_forecast": "Companion planerad näteffekt",
+          "hybrid_plan_stale": "Companion plan inaktuell",
+          "hybrid_source_health": "Companion källvärden otillgängliga",
+          "hybrid_optim_status": "Companion optimeringsstatus",
+          "hybrid_system_mode": "Companion systemläge",
+          "hybrid_last_action": "Companion batteriåtgärd (valfri)",
+          "hybrid_charge_max_w": "Normalt tak för total laddning (W)",
+          "hybrid_discharge_max_w": "Normalt tak för urladdning (W)"
         },
         "sections": {
           "advanced": {

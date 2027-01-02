@@ -83,6 +83,7 @@ nav:
           - Inverter profile roadmap:
               - Overview: inverter_profile_roadmap.md
               - Fronius GEN24 scripts: fronius_gen24_scripts.md
+              - Huawei TOU hybrid: huawei_tou_hybrid.md
       - Dashboard cards: dashboard_cards.md
       - Additional dashboard cards: lab_cards.md
       - Entities: entities.md
