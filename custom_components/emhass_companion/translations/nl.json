@@ -416,7 +416,22 @@
           "charge_rate_number": "Laadvermogensnelheid",
           "discharge_rate_number": "Ontlaadvermogensnelheid",
           "period_enable_select": "Periode Battery First inschakelen",
-          "ac_charge_select": "AC-laden inschakelen"
+          "ac_charge_select": "AC-laden inschakelen",
+          "hybrid_charge_limit": "Maximaal totaal laadvermogen batterij",
+          "hybrid_ac_switch": "Toestemming laden vanaf het net",
+          "hybrid_discharge_limit": "Maximaal ontlaadvermogen",
+          "hybrid_mode": "Werkmodus batterij",
+          "hybrid_pv_priority": "Gebruik van PV-overschot in TOU",
+          "hybrid_tou_readback": "Bestaande Huawei TOU-periodes",
+          "hybrid_battery_forecast": "Gepland batterijvermogen (Companion)",
+          "hybrid_grid_forecast": "Gepland netvermogen (Companion)",
+          "hybrid_plan_stale": "Companion-plan verouderd",
+          "hybrid_source_health": "Companion-bronmetingen niet beschikbaar",
+          "hybrid_optim_status": "Companion-optimalisatiestatus",
+          "hybrid_system_mode": "Companion-systeemmodus",
+          "hybrid_last_action": "Companion-batterijactie (optioneel)",
+          "hybrid_charge_max_w": "Normaal plafond totaal laden (W)",
+          "hybrid_discharge_max_w": "Normaal plafond ontladen (W)"
         },
         "sections": {
           "advanced": {
@@ -1017,7 +1032,22 @@
           "charge_rate_number": "Laadvermogensnelheid",
           "discharge_rate_number": "Ontlaadvermogensnelheid",
           "period_enable_select": "Periode Battery First inschakelen",
-          "ac_charge_select": "AC-laden inschakelen"
+          "ac_charge_select": "AC-laden inschakelen",
+          "hybrid_charge_limit": "Maximaal totaal laadvermogen batterij",
+          "hybrid_ac_switch": "Toestemming laden vanaf het net",
+          "hybrid_discharge_limit": "Maximaal ontlaadvermogen",
+          "hybrid_mode": "Werkmodus batterij",
+          "hybrid_pv_priority": "Gebruik van PV-overschot in TOU",
+          "hybrid_tou_readback": "Bestaande Huawei TOU-periodes",
+          "hybrid_battery_forecast": "Gepland batterijvermogen (Companion)",
+          "hybrid_grid_forecast": "Gepland netvermogen (Companion)",
+          "hybrid_plan_stale": "Companion-plan verouderd",
+          "hybrid_source_health": "Companion-bronmetingen niet beschikbaar",
+          "hybrid_optim_status": "Companion-optimalisatiestatus",
+          "hybrid_system_mode": "Companion-systeemmodus",
+          "hybrid_last_action": "Companion-batterijactie (optioneel)",
+          "hybrid_charge_max_w": "Normaal plafond totaal laden (W)",
+          "hybrid_discharge_max_w": "Normaal plafond ontladen (W)"
         },
         "sections": {
           "advanced": {

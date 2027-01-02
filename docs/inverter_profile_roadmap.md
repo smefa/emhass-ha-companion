@@ -31,6 +31,7 @@ Shipped built-in inverter profiles (12 hardware profiles plus Scripts):
 - **Growatt MOD / MID TL3-XH** *(untested)*: `solax_modbus`, the first `tou_rewrite` profile and the first using `percent_of_rated`.
 - **Growatt SPA 3000-6000TL-BL** *(untested)*: `0xAHA/Growatt_ModbusTCP` (SPA profile), `percent_of_rated` charge and discharge rates plus priority mode. Entity names come from a real SPA3000TL-BL install; Battery First charging is confirmed by the integration developer, while Grid First and 0 % Battery First idle hold remain untested.
 - **Huawei SUN2000 M1 / MB0 + LUNA2000** *(tested OK, user report)*: `wlcrs/huawei_solar`, `command_with_duration`, the first profile using `lifetime: expires`.
+- **Huawei SUN2000 + LUNA2000, TOU hybrid** *(experimental)*: `wlcrs/huawei_solar`, `mode_and_magnitude`, writes native TOU periods from the plan; see [Huawei TOU hybrid](huawei_tou_hybrid.md).
 - **Sigenergy SigenStor** *(untested)*: `TypQxQ/Sigenergy-Local-Modbus`, the first profile to use `prepare`, and the first in kilowatts.
 - **SolaX X3-Hybrid G4 / X3-Ultra** *(untested)*: `solax_modbus`, the first `signed_power` profile and the first using `invert_sign`.
 - **Solis S6-EH3P Gen6 HV Hybrid** *(untested)*: `solax_modbus` (`plugin_solis_fb00`), separate charge and discharge power registers.
@@ -201,6 +202,7 @@ GoodWe ET / EH                   (needs the goodwe integration)                 
 Growatt MOD / MID TL3-XH         (needs solax_modbus, not growatt_server)           - UNTESTED
 Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)                    - UNTESTED
 Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                         - TESTED OK (user report)
+Huawei SUN2000 TOU hybrid        (needs wlcrs/huawei_solar)                         - EXPERIMENTAL
 Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)                     - UNTESTED
 SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus, not core solax)               - UNTESTED
 SolarEdge Home Hybrid            (needs solaredge-modbus-multi, not core solaredge) [not yet shipped]

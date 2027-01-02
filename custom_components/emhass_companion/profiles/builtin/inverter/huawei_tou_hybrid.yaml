@@ -1,0 +1,1178 @@
+# Experimental Huawei profile; uses only Companion's existing YAML API.
+name: Huawei SUN2000 + LUNA2000 (TOU hybrid)
+kind: inverter
+version: 2
+revision: 2
+brand: Huawei
+requires: Huawei Solar with elevated permissions
+untested: true
+docs: https://smefa.github.io/emhass-ha-companion/huawei_tou_hybrid/
+description: >-
+  Use native TOU periods from the 15-minute EMHASS plan, PV surplus priority,
+  native discharge limits and timed forced discharge for planned battery export.
+notes: >-
+  Experimental single-battery profile. Select the total battery charging
+  power number and AC charge permission switch. The grid-only maximum power
+  number is never written; set its desired ceiling manually. Ordinary TOU gaps
+  do not need zero power limits. Reconfigure the new entity options on upgrade.
+  Select all Companion plan and health entities from the same installation.
+  Operates in TOU during automatic control; restore and unhealthy/manual
+  self-consume hand back to native self-consumption. The unmodified executor
+  runs on its existing plan/action cadence, not a minute before each period.
+  Stop other controllers. Native schedules persist after abrupt HA loss.
+  Verify the schedule, PV priority and power limits in dry-run first.
+control:
+  archetype: mode_and_magnitude
+  power_unit: w
+  signed: false
+  round_to: 10
+  lifetime: expires
+  # A forced command may be shorter than a quarter if started late. Ask the
+  # existing expiry refresh to consider the action again after 30 seconds;
+  # the Huawei command below still gets the remaining minutes of the quarter.
+  duration_min: 1
+  deadband_w: 100
+  min_write_interval_s: 5
+  restore_required: true
+  curtail_mode: export_limit
+  curtail_unit: w
+options:
+  battery_device:
+    name: Battery device
+    selector:
+      device: {integration: huawei_solar}
+  inverter_device:
+    name: Inverter device for export limiting
+    required: false
+    selector:
+      device: {integration: huawei_solar}
+  hybrid_charge_limit:
+    name: Maximum total battery charging power (W)
+    description: Limits all battery charging, including PV. Not the grid-only charging power number.
+    suggest: [number.inverter_maximum_charging_power, number.batteries_maximum_charging_power]
+    selector:
+      entity: {domain: number, integration: huawei_solar}
+  hybrid_ac_switch:
+    name: Charge from grid permission
+    description: Normally enabled in TOU; temporarily blocked for an unsafe/stale charge window or inhibited charge.
+    suggest: [switch.batteries_charge_from_grid, switch.storage_charge_from_grid_function]
+    selector:
+      entity: {domain: switch, integration: huawei_solar}
+  hybrid_discharge_limit:
+    name: Maximum discharging power (W)
+    suggest: [number.inverter_maximum_discharging_power, number.batteries_maximum_discharging_power]
+    selector:
+      entity: {domain: number, integration: huawei_solar}
+  hybrid_mode:
+    name: Battery working mode
+    suggest: [select.batteries_working_mode, select.inverter_working_mode_settings]
+    selector:
+      entity: {domain: select, integration: huawei_solar}
+  hybrid_pv_priority:
+    name: Excess PV energy use in TOU
+    suggest: [select.batteries_excess_pv_energy_use_in_tou]
+    selector:
+      entity: {domain: select, integration: huawei_solar}
+  hybrid_tou_readback:
+    name: Existing Huawei TOU periods
+    suggest: [sensor.batteries_tou_charging_and_discharging_periods]
+    selector:
+      entity: {domain: sensor, integration: huawei_solar}
+  hybrid_battery_forecast:
+    name: Companion planned battery power
+    suggest: [sensor.emhass_companion_planned_battery_power, sensor.emhass_companion_p_batt_forecast, sensor.p_batt_forecast]
+    selector:
+      entity: {domain: sensor, integration: emhass_companion}
+  hybrid_grid_forecast:
+    name: Companion planned grid power
+    suggest: [sensor.emhass_companion_planned_grid_power, sensor.emhass_companion_p_grid_forecast, sensor.p_grid_forecast]
+    selector:
+      entity: {domain: sensor, integration: emhass_companion}
+  hybrid_plan_stale:
+    name: Companion plan out of date
+    suggest: [binary_sensor.emhass_companion_plan_out_of_date]
+    selector:
+      entity: {domain: binary_sensor, integration: emhass_companion}
+  hybrid_source_health:
+    name: Companion source readings unavailable
+    suggest: [binary_sensor.emhass_companion_source_readings_unavailable]
+    selector:
+      entity: {domain: binary_sensor, integration: emhass_companion}
+  hybrid_optim_status:
+    name: Companion optimisation status
+    suggest: [sensor.emhass_companion_optimisation_status, sensor.emhass_companion_optim_status, sensor.optim_status]
+    selector:
+      entity: {domain: sensor, integration: emhass_companion}
+  hybrid_system_mode:
+    name: Companion system mode
+    suggest: [select.emhass_companion_mode]
+    selector:
+      entity: {domain: select, integration: emhass_companion}
+  hybrid_last_action:
+    name: Companion battery action (optional schedule write grace)
+    required: false
+    suggest: [sensor.emhass_companion_battery_action]
+    selector:
+      entity: {domain: sensor, integration: emhass_companion}
+  hybrid_charge_max_w:
+    name: Normal total charging ceiling (W)
+    default: 5000
+    selector:
+      number: {min: 0, max: 50000, step: 10, unit_of_measurement: W, mode: box}
+  hybrid_discharge_max_w:
+    name: Normal discharge ceiling (W)
+    default: 5000
+    selector:
+      number: {min: 0, max: 50000, step: 10, unit_of_measurement: W, mode: box}
+sensors:
+  battery_soc: sensor.batteries_state_of_capacity
+  battery_power: sensor.batteries_charge_discharge_power
+  grid_power: sensor.power_meter_active_power
+  pv_power: sensor.inverter_input_power
+actions:
+  force_charge: &hybrid
+    - service: switch.turn_off
+      target:
+        entity_id: |-
+          {% set charge = options.hybrid_charge_limit | default('') %}{% set discharge = options.hybrid_discharge_limit | default('') %}
+          {% set ac = options.hybrid_ac_switch | default('') %}
+          {% set mode = options.hybrid_mode %}{% set pv = options.hybrid_pv_priority %}
+          {% set valid = options.battery_device and charge != discharge and mode != pv
+             and charge.startswith('number.') and discharge.startswith('number.') and ac.startswith('switch.')
+             and mode.startswith('select.') and pv.startswith('select.')
+             and is_number(states(charge)) and is_number(states(discharge))
+             and state_attr(charge, 'unit_of_measurement') == 'W' and state_attr(discharge, 'unit_of_measurement') == 'W'
+             and state_attr(charge, 'min') == 0 and state_attr(discharge, 'min') == 0
+             and is_number(state_attr(charge, 'max')) and is_number(state_attr(discharge, 'max'))
+             and is_number(options.hybrid_charge_max_w) and is_number(options.hybrid_discharge_max_w)
+             and 0 <= options.hybrid_charge_max_w | float <= state_attr(charge, 'max') | float
+             and 0 <= options.hybrid_discharge_max_w | float <= state_attr(discharge, 'max') | float
+             and states(ac) in ['on', 'off'] and has_value(mode) and has_value(pv)
+             and 'time_of_use_luna2000' in (state_attr(mode, 'options') or [])
+             and 'maximise_self_consumption' in (state_attr(mode, 'options') or [])
+             and 'charge' in (state_attr(pv, 'options') or []) and 'fed_to_grid' in (state_attr(pv, 'options') or []) %}
+          {# The engine renders all fields before dispatch. Fail the complete action on
+             missing/invalid actuators rather than making an unnecessary validation write. #}
+          {% if not valid %}{{ 'TOU hybrid: reconfigure total charging limit, discharge limit, AC permission and Huawei mode/selects' | float }}{% endif %}
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {{ options.hybrid_ac_switch if block_ac and is_state(options.hybrid_ac_switch, "on") else "" }}
+    - service: huawei_solar.stop_forcible_charge
+      target:
+        device_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {{ options.battery_device if not export else "" }}
+    - service: number.set_value
+      target:
+        entity_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {% set discharge_entity = options.hybrid_discharge_limit %}
+          {% set discharge_max = options.hybrid_discharge_max_w | float %}
+          {% set discharge_current = states(discharge_entity) | float %}
+          {% set wants_discharge = active and (action == 'force_discharge' and power > 0 or action == 'self_consume' and b > 100) %}
+          {# A normal TOU gap needs no zero. Block only a conflicting active/unknown
+             discharge window when idle/charging (or manual hold). #}
+          {% set inhibit_discharge = not fallback and not wants_discharge and (not schedule_ok or seen.minus_now or out.minus_now) %}
+          {% set desired_discharge = discharge_max if fallback else
+             [power, discharge_max] | min if active and action == 'force_discharge' and power > 0 else
+             [b, discharge_max] | min if active and action == 'self_consume' and b > 100 else
+             0 if inhibit_discharge else
+             [out.next_discharge, discharge_max] | min if active and confirmed and action != 'self_consume' and out.next_discharge > 0 else
+             discharge_max if active and confirmed and discharge_current == 0 else discharge_current %}
+          {% set discharge_w = desired_discharge | round(0) | int %}
+          {{ discharge_entity if discharge_current != discharge_w else "" }}
+      data:
+        value: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {% set discharge_entity = options.hybrid_discharge_limit %}
+          {% set discharge_max = options.hybrid_discharge_max_w | float %}
+          {% set discharge_current = states(discharge_entity) | float %}
+          {% set wants_discharge = active and (action == 'force_discharge' and power > 0 or action == 'self_consume' and b > 100) %}
+          {# A normal TOU gap needs no zero. Block only a conflicting active/unknown
+             discharge window when idle/charging (or manual hold). #}
+          {% set inhibit_discharge = not fallback and not wants_discharge and (not schedule_ok or seen.minus_now or out.minus_now) %}
+          {% set desired_discharge = discharge_max if fallback else
+             [power, discharge_max] | min if active and action == 'force_discharge' and power > 0 else
+             [b, discharge_max] | min if active and action == 'self_consume' and b > 100 else
+             0 if inhibit_discharge else
+             [out.next_discharge, discharge_max] | min if active and confirmed and action != 'self_consume' and out.next_discharge > 0 else
+             discharge_max if active and confirmed and discharge_current == 0 else discharge_current %}
+          {% set discharge_w = desired_discharge | round(0) | int %}
+          {{ discharge_w }}
+    - service: number.set_value
+      target:
+        entity_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {% set charge_entity = options.hybrid_charge_limit %}
+          {% set charge_max = options.hybrid_charge_max_w | float %}
+          {% set charge_current = states(charge_entity) | float %}
+          {% set desired_charge = charge_max if fallback else
+             [power, charge_max] | min if active and action == 'force_charge' and power > 0 else
+             [-b, charge_max] | min if active and b < -100 and action in ['self_consume', 'idle'] else
+             [out.next_power, charge_max] | min if active and confirmed and action != 'self_consume' and not out.plus_now and out.next_power > 0 else
+             charge_max if active and confirmed and charge_current == 0 else charge_current %}
+          {% set charge_w = desired_charge | round(0) | int %}
+          {{ charge_entity if charge_current != charge_w else "" }}
+      data:
+        value: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {% set charge_entity = options.hybrid_charge_limit %}
+          {% set charge_max = options.hybrid_charge_max_w | float %}
+          {% set charge_current = states(charge_entity) | float %}
+          {% set desired_charge = charge_max if fallback else
+             [power, charge_max] | min if active and action == 'force_charge' and power > 0 else
+             [-b, charge_max] | min if active and b < -100 and action in ['self_consume', 'idle'] else
+             [out.next_power, charge_max] | min if active and confirmed and action != 'self_consume' and not out.plus_now and out.next_power > 0 else
+             charge_max if active and confirmed and charge_current == 0 else charge_current %}
+          {% set charge_w = desired_charge | round(0) | int %}
+          {{ charge_w }}
+    - service: huawei_solar.set_tou_periods
+      target:
+        device_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {{ options.battery_device if update else "" }}
+      data:
+        periods: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {{ desired_text }}
+    - service: select.select_option
+      target:
+        entity_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set wanted = "maximise_self_consumption" if fallback else "time_of_use_luna2000" %}
+          {{ options.hybrid_mode if not is_state(options.hybrid_mode, wanted) else "" }}
+      data:
+        option: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {{ "maximise_self_consumption" if fallback else "time_of_use_luna2000" }}
+    - service: select.select_option
+      target:
+        entity_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set wanted = "charge" if fallback or active and b < -100 else "fed_to_grid" %}
+          {{ options.hybrid_pv_priority if not is_state(options.hybrid_pv_priority, wanted) else "" }}
+      data:
+        option: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {{ "charge" if fallback or active and b < -100 else "fed_to_grid" }}
+    - service: switch.turn_on
+      target:
+        entity_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {% set stamp = as_timestamp(now()) %}{% set readback = options.hybrid_tou_readback %}
+          {% set battery_rows = state_attr(bp, 'forecast') or [] %}{% set grid_rows = state_attr(gp, 'forecast') or [] %}
+          {% set grid_lookup = namespace(values={}) %}
+          {% for row in grid_rows if row is mapping and row.time is defined and row.value is defined and is_number(row.value) %}
+            {% set grid_lookup.values = dict(grid_lookup.values, **{row.time: row.value | float}) %}
+          {% endfor %}
+          {# Merge adjacent 15-minute slots, keep direction (not wattage) in TOU,
+             split at local midnight and retain at most seven live/future periods. #}
+          {% set ns = namespace(windows=[], kind='', start=0, end=0, day=0, first=0, power=0, bad=false) %}
+          {% if active %}
+            {% for row in battery_rows if row is mapping and row.time is defined and row.value is defined %}
+              {% set t = as_timestamp(row.time, 0) %}
+              {% if t > 0 and t < stamp + 86400 and t + 900 > stamp - 86400 and is_number(row.value) %}
+                {% set gr = grid_lookup.values.get(row.time) %}
+                {% set local = as_local(as_datetime(t)) %}
+                {% set end = as_local(as_datetime(t + 900)) %}
+                {% set local_start = local.hour * 60 + local.minute %}
+                {% set local_end = end.hour * 60 + end.minute %}
+                {% set day = local.isoweekday() %}
+                {% set e = local_start + 15 %}
+                {% set k = '-' if row.value | float > 100 else '+' if row.value | float < -100 and is_number(gr) and gr | float > 100 else '' %}
+                {# A phase-guard discharge is an explicit current override, not a future rewrite. #}
+                {% if t <= stamp < t + 900 and action == 'force_discharge' and power > 0 %}{% set k = '-' %}{% endif %}
+                {% if local.second != 0 or local.minute % 15 != 0 or local_end != e % 1440 or local.utcoffset() != end.utcoffset() %}
+                  {% if t + 900 > stamp %}{% set ns.bad = true %}{% endif %}
+                  {% set k = '' %}
+                {% endif %}
+                {% if ns.kind and (k != ns.kind or day != ns.day or t != ns.end) %}
+                  {% if ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+                  {% set ns.kind = '' %}
+                {% endif %}
+                {% if k %}
+                  {% if not ns.kind %}
+                    {% set ns.kind = k %}{% set ns.start = t %}{% set ns.day = day %}
+                    {% set ns.first = local_start %}{% set ns.power = row.value | float | abs %}
+                  {% endif %}
+                  {% set ns.end = t + 900 %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if ns.kind and ns.end > stamp %}{% set ns.windows = ns.windows + [[ns.start, ns.end, ns.day, ns.kind, ns.power, ns.first]] %}{% endif %}
+          {% endif %}
+          {% set out = namespace(lines=[], next_power=0, next_discharge=0, plus_now=false, minus_now=false) %}
+          {% if not ns.bad %}
+            {% for w in ns.windows[:7] %}
+              {% set first = w[5] %}{% set last = first + ((w[1] - w[0]) / 60) | int %}
+              {% set line = '%02d:%02d-%02d:%02d/%d/%s' | format(first // 60, first % 60, last // 60, last % 60, w[2], w[3]) %}
+              {% set out.lines = out.lines + [line] %}
+              {% if w[3] == '+' and w[0] <= stamp < w[1] %}{% set out.plus_now = true %}{% endif %}
+              {% if w[3] == '+' and w[0] > stamp and out.next_power == 0 %}{% set out.next_power = w[4] %}{% endif %}
+              {% if w[3] == '-' and w[0] <= stamp < w[1] %}{% set out.minus_now = true %}{% endif %}
+              {% if w[3] == '-' and w[0] > stamp and out.next_discharge == 0 %}{% set out.next_discharge = w[4] %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set seen = namespace(lines=[], valid=false, plus_now=false, minus_now=false, removed_charge=false) %}
+          {% set local_now = as_local(as_datetime(stamp)) %}
+          {% set minute = local_now.hour * 60 + local_now.minute %}
+          {% if is_number(states(readback)) and 0 <= states(readback) | int <= 14 %}
+            {% set seen.valid = true %}
+            {% for i in range(1, states(readback) | int + 1) %}
+              {% set line = state_attr(readback, 'Period ' ~ i) %}
+              {% if line is string and line | regex_match('^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]/[1-7]{0,7}/[+-]$') %}
+                {% set parts = line.split('/') %}
+                {% if parts[1] %}
+                  {% set seen.lines = seen.lines + [line] %}
+                  {% set first = parts[0][0:2] | int * 60 + parts[0][3:5] | int %}
+                  {% set last = parts[0][6:8] | int * 60 + parts[0][9:11] | int %}
+                  {% if first >= last or last > 1440 %}{% set seen.valid = false %}{% endif %}
+                  {% if local_now.isoweekday() | string in parts[1] and first <= minute < last %}
+                    {% if parts[2] == '+' %}{% set seen.plus_now = true %}{% else %}{% set seen.minus_now = true %}{% endif %}
+                  {% endif %}
+                  {% if parts[2] == '+' and line not in out.lines %}{% set seen.removed_charge = true %}{% endif %}
+                {% endif %}
+              {% else %}{% set seen.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set desired_text = (out.lines if out.lines else ['00:00-00:14//+']) | join('\n') %}
+          {% set schedule_ok = seen.valid and not ns.bad %}
+          {% set confirmed = schedule_ok and (seen.lines | sort == out.lines | sort) %}
+          {# Last applied decision: best-effort grace for an identical successful write. #}
+          {% set prior = options.hybrid_last_action | default('') %}
+          {% set pending = namespace(value=false) %}
+          {% if prior and state_attr(prior, 'control_enabled') == true and state_attr(prior, 'applied') == true
+             and state_attr(prior, 'error') == none and 0 <= stamp - as_timestamp(state_attr(prior, 'at'), 0) < 120 %}
+            {% for step in state_attr(prior, 'steps') or [] %}
+              {% if step.service == 'huawei_solar.set_tou_periods' and step.target.device_id == options.battery_device
+                 and step.data.periods == desired_text %}{% set pending.value = true %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {% set update = schedule_ok and not confirmed and not pending.value %}
+          {% set guarding_charge = active and b < -100 and g > 100 and not charge_now %}
+          {# AC stays permitted in ordinary TOU operation; disable only if stale charge
+             windows are being replaced, a charge is inhibited, or handing back. #}
+          {% set block_ac = not active or not schedule_ok or guarding_charge or (update and seen.removed_charge) %}
+          {% set allow_ac = active and schedule_ok and not guarding_charge and (confirmed or update or pending.value) %}
+          {{ options.hybrid_ac_switch if allow_ac and (is_state(options.hybrid_ac_switch, "off") or block_ac) else "" }}
+    - service: huawei_solar.forcible_discharge
+      target:
+        device_id: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {{ options.battery_device if export else "" }}
+      data:
+        power: |-
+          {% set bp = options.hybrid_battery_forecast %}{% set gp = options.hybrid_grid_forecast %}
+          {% set b = states(bp) | float(0) %}{% set g = states(gp) | float(0) %}
+          {% set active = action != 'restore' and is_state(options.hybrid_system_mode, 'auto')
+             and is_state(options.hybrid_plan_stale, 'off') and has_value(options.hybrid_source_health)
+             and state_attr(options.hybrid_source_health, 'blind_critical_entities') == []
+             and has_value(options.hybrid_optim_status) and not is_state(options.hybrid_optim_status, 'Optimal (Relaxed)')
+             and is_number(states(bp)) and is_number(states(gp)) and state_attr(bp, 'forecast') and state_attr(gp, 'forecast') %}
+          {% set fallback = not active and action != 'idle' %}
+          {% set export = active and action == 'force_discharge' and not no_discharge_to_grid and b > 100 and g < -100 and power > 0 %}
+          {% set charge_now = active and action == 'force_charge' and g > 100 and power > 0 %}
+          {{ [power, options.hybrid_discharge_max_w | float(0)] | min | round(0) | int }}
+        duration: |-
+          {{ [1, [15, ((900 - (as_timestamp(now()) % 900)) / 60) | round(0, "ceil") | int] | min] | max }}
+  idle: *hybrid
+  force_discharge: *hybrid
+  self_consume: *hybrid
+  restore: *hybrid
+  curtail:
+    - service: huawei_solar.set_maximum_feed_grid_power
+      target: {device_id: "{{ options.inverter_device }}"}
+      data: {power: "{{ curtail_w }}"}
+  uncurtail:
+    - service: huawei_solar.reset_maximum_feed_grid_power
+      target: {device_id: "{{ options.inverter_device }}"}

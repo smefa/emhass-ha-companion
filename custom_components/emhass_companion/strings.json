@@ -416,7 +416,22 @@
           "charge_rate_number": "Charge power rate",
           "discharge_rate_number": "Discharge power rate",
           "period_enable_select": "Battery First period enable",
-          "ac_charge_select": "AC charge enable"
+          "ac_charge_select": "AC charge enable",
+          "hybrid_charge_limit": "Maximum total battery charging power",
+          "hybrid_ac_switch": "Charge from grid permission",
+          "hybrid_discharge_limit": "Maximum discharging power",
+          "hybrid_mode": "Battery working mode",
+          "hybrid_pv_priority": "Excess PV energy use in TOU",
+          "hybrid_tou_readback": "Existing Huawei TOU periods",
+          "hybrid_battery_forecast": "Companion planned battery power",
+          "hybrid_grid_forecast": "Companion planned grid power",
+          "hybrid_plan_stale": "Companion plan out of date",
+          "hybrid_source_health": "Companion source readings unavailable",
+          "hybrid_optim_status": "Companion optimisation status",
+          "hybrid_system_mode": "Companion system mode",
+          "hybrid_last_action": "Companion battery action (optional)",
+          "hybrid_charge_max_w": "Normal total charging ceiling (W)",
+          "hybrid_discharge_max_w": "Normal discharge ceiling (W)"
         },
         "sections": {
           "advanced": {
@@ -1017,7 +1032,22 @@
           "charge_rate_number": "Charge power rate",
           "discharge_rate_number": "Discharge power rate",
           "period_enable_select": "Battery First period enable",
-          "ac_charge_select": "AC charge enable"
+          "ac_charge_select": "AC charge enable",
+          "hybrid_charge_limit": "Maximum total battery charging power",
+          "hybrid_ac_switch": "Charge from grid permission",
+          "hybrid_discharge_limit": "Maximum discharging power",
+          "hybrid_mode": "Battery working mode",
+          "hybrid_pv_priority": "Excess PV energy use in TOU",
+          "hybrid_tou_readback": "Existing Huawei TOU periods",
+          "hybrid_battery_forecast": "Companion planned battery power",
+          "hybrid_grid_forecast": "Companion planned grid power",
+          "hybrid_plan_stale": "Companion plan out of date",
+          "hybrid_source_health": "Companion source readings unavailable",
+          "hybrid_optim_status": "Companion optimisation status",
+          "hybrid_system_mode": "Companion system mode",
+          "hybrid_last_action": "Companion battery action (optional)",
+          "hybrid_charge_max_w": "Normal total charging ceiling (W)",
+          "hybrid_discharge_max_w": "Normal discharge ceiling (W)"
         },
         "sections": {
           "advanced": {
