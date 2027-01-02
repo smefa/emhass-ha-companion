@@ -20,6 +20,14 @@ therefore stays marked `untested` until those have been checked on hardware.
 
 ## Setup
 
+!!! important "First time: select the new profile"
+    The profile is not picked automatically, and an existing Huawei setup keeps
+    using **Huawei SUN2000 M1 / MB0**. The first time, open Companion's inverter
+    profile picker (**Settings → Devices & Services → EMHASS Companion →
+    Configure**, or the primary-inverter row's Configure menu) and select
+    **Huawei SUN2000 + LUNA2000 (TOU hybrid)**, then fill in the entities below.
+    Keep `switch.emhass_control_enabled` off until the dry-run actions look right.
+
 The profile ships with the Companion. To try a newer revision before a release, place
 `huawei_tou_hybrid.yaml` in `/config/emhass_companion/profiles/inverter/` and reload the Companion integration.
 Revision 2 has two new required entity choices; reselect/configure the profile
