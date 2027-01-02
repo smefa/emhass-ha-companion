@@ -274,6 +274,7 @@
               "charge_efficiency": "Battery charge efficiency",
               "discharge_efficiency": "Battery discharge efficiency",
               "self_discharge_power_w": "Battery self-discharge power",
+              "active_power_loss_w": "Battery active power loss",
               "weight_battery_discharge": "Discharge cycle cost",
               "weight_battery_charge": "Charge cycle cost",
               "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -295,6 +296,7 @@
             "data_description": {
               "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
               "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
+              "active_power_loss_w": "Optional. Fixed power in watts lost while the battery charges or discharges (DC/DC stage and BMS active draw), paid only in timesteps where the battery moves so EMHASS avoids long low-power battery use. 0 turns this off, which is the default. Needs EMHASS 0.22.0 or newer; on an older add-on the value is kept but not sent.",
               "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
               "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
               "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
@@ -686,6 +688,7 @@
               "charge_efficiency": "Battery charge efficiency",
               "discharge_efficiency": "Battery discharge efficiency",
               "self_discharge_power_w": "Battery self-discharge power",
+              "active_power_loss_w": "Battery active power loss",
               "weight_battery_discharge": "Discharge cycle cost",
               "weight_battery_charge": "Charge cycle cost",
               "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -707,6 +710,7 @@
             "data_description": {
               "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
               "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
+              "active_power_loss_w": "Optional. Fixed power in watts lost while the battery charges or discharges (DC/DC stage and BMS active draw), paid only in timesteps where the battery moves so EMHASS avoids long low-power battery use. 0 turns this off, which is the default. Needs EMHASS 0.22.0 or newer; on an older add-on the value is kept but not sent.",
               "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
               "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
               "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",
@@ -1558,6 +1562,9 @@
       "power_change_cost": {
         "name": "24. Power change cost"
       },
+      "later_slot_penalty": {
+        "name": "25. Later-slot penalty"
+      },
       "max_startups": {
         "name": "08. Most starts per plan"
       },
@@ -1793,6 +1800,10 @@
       "title": "EMHASS's heat topology replaces the Companion's loads",
       "description": "The EMHASS add-on has a heat topology saved in its own configuration. EMHASS then replaces every load the Companion sends with the ones the topology builds, so the Companion's loads are not planned. Add \"extend_deferrable_loads\": true at the top level of the topology (needs EMHASS {required} or newer), or clear the topology in the add-on configuration. Then reload this integration."
     },
+    "emhass_builtin_scheduler_enabled": {
+      "title": "EMHASS built-in scheduler is enabled",
+      "description": "EMHASS has its own built-in scheduler enabled (`scheduler_enabled`), which runs optimisations independently of EMHASS Companion and can cause competing runs or busy errors. Disable it in EMHASS's settings (or press **Export settings to EMHASS** in Companion, which turns it off automatically). If you change it directly in EMHASS, reload EMHASS Companion afterwards to clear this warning."
+    },
     "heat_topology_replaces_loads_upgrade": {
       "title": "EMHASS's heat topology replaces the Companion's loads",
       "description": "The EMHASS add-on has a heat topology saved in its own configuration. EMHASS then replaces every load the Companion sends with the ones the topology builds, so the Companion's loads are not planned. This EMHASS is older than {required}, the first version that can keep the Companion's loads next to a topology. Update the add-on and add \"extend_deferrable_loads\": true at the top level of the topology, or clear the topology in the add-on configuration. Then reload this integration."
@@ -1983,6 +1994,7 @@
                 "semi_continuous": "Runs at full power only",
                 "startup_penalty": "Cost of starting",
                 "power_change_cost": "Power change cost",
+                "later_slot_penalty": "Later-slot penalty",
                 "single_constant": "Must run in one unbroken block",
                 "max_startups": "Most starts per plan",
                 "minimum_on_time_minutes": "Minimum time on",
@@ -1997,7 +2009,8 @@
                 "overhead_power_w": "Fixed power drawn while on that does not count toward the load's energy target (e.g. EV charger electronics). Requires EMHASS 0.21.0 or newer, \"Runs at full power only\" off, and a lowest power above this value.",
                 "semi_continuous": "On for a dishwasher or pump, which are either on or off. Off for something whose power can be varied, such as a car charger.",
                 "startup_penalty": "Discourages switching on and off repeatedly. Leave at zero unless that is a problem. On spare solar this is the right way to keep a load from short-cycling -- it prices a restart rather than forbidding a break, so the load still runs in one block on a clear day but may split across two peaks on a cloudy one.",
-                "power_change_cost": "Penalty per kW of power change between consecutive timesteps for variable-power loads, smoothing out rapid power swings. Requires EMHASS 0.21.0 or newer and \"Runs at full power only\" off. Leave at zero unless needed.",
+                "power_change_cost": "Penalty per kW of power change between consecutive timesteps for variable-power loads, smoothing out rapid power swings. Requires EMHASS 0.21.0 or newer (0.22.0 or newer for measured room thermal loads) and \"Runs at full power only\" off. Leave at zero unless needed.",
+                "later_slot_penalty": "Penalty in currency/kWh per hour after the earliest eligible slot for on-demand loads, breaking price ties in favour of running sooner. Requires EMHASS 0.22.0 or newer under the profit or cost objective. Leave at zero to disable.",
                 "single_constant": "On if interrupting it would be a problem, such as a wash cycle.",
                 "minimum_on_time_minutes": "Once switched on, the load must stay on at least this long. Protects compressor-driven loads (heat pumps, freezers) from short-cycling. Zero means no minimum.",
                 "minimum_off_time_minutes": "Once switched off, the load must stay off at least this long. Zero means no minimum.",
@@ -2236,7 +2249,7 @@
               "data_description": {
                 "carnot_efficiency": "How close the heat pump gets to the ideal Carnot COP. 0.4 is typical; EMHASS clips the resulting COP to 1-8.",
                 "constant_cop": "Optional. A flat COP, for example the B0/W35 or B0/W45 figure from the heat pump manual. Overrides the Carnot calculation, so the outdoor temperature no longer affects the COP. It still drives the building's heat demand.",
-                "source_temperature": "Optional. Cold-side temperature in °C for the COP, such as a typical brine temperature for a ground-source heat pump. Replaces the outdoor temperature in the Carnot formula, which still drives the heat demand. Ignored when a constant COP is set.",
+                "source_temperature": "Optional. Cold-side temperature in °C for the COP, such as a typical brine temperature for a ground-source heat pump. Replaces the outdoor temperature in the Carnot formula, which still drives supply temperature (when a heating curve is set) and heat demand. Combining with a heating curve requires EMHASS 0.22.0 or newer; older versions fall back to the fixed supply temperature. Ignored when a constant COP is set.",
                 "base_temperature": "Outdoor temperature above which the house needs no heating.",
                 "annual_reference_hdd": "Heating degree days of the year the specific heating demand refers to.",
                 "thermal_inertia_time_constant": "Hours before delivered heat shows in the room temperature, such as for floor heating. 0 means immediately.",
@@ -2289,7 +2302,7 @@
               "data_description": {
                 "carnot_efficiency": "How close the heat pump gets to the ideal Carnot COP. 0.4 is typical; EMHASS clips the resulting COP to 1-8.",
                 "constant_cop": "Optional. A flat COP, for example the B0/W35 or B0/W45 figure from the heat pump manual. Overrides the Carnot calculation, so the outdoor temperature no longer affects the COP. It still drives the building's heat demand.",
-                "source_temperature": "Optional. Cold-side temperature in °C for the COP, such as a typical brine temperature for a ground-source heat pump. Replaces the outdoor temperature in the Carnot formula, which still drives the heat demand. Ignored when a constant COP is set.",
+                "source_temperature": "Optional. Cold-side temperature in °C for the COP, such as a typical brine temperature for a ground-source heat pump. Replaces the outdoor temperature in the Carnot formula, which still drives supply temperature (when a heating curve is set) and heat demand. Combining with a heating curve requires EMHASS 0.22.0 or newer; older versions fall back to the fixed supply temperature. Ignored when a constant COP is set.",
                 "base_temperature": "Outdoor temperature above which the house needs no heating.",
                 "annual_reference_hdd": "Heating degree days of the year the specific heating demand refers to.",
                 "thermal_inertia_time_constant": "Hours before delivered heat shows in the room temperature, such as for floor heating. 0 means immediately.",
@@ -2306,7 +2319,7 @@
         "invalid_tank_band": "Lowest standby temperature must not exceed required hot-water temperature, which must not exceed maximum temperature.",
         "invalid_cop_curve": "Enter at least two pairs of \"outdoor temperature: COP\", separated by commas, with a COP above 0 and each temperature listed once, such as \"7: 5.2, 0: 4.0, -10: 3.0\".",
         "invalid_heating_curve": "Enter at least two pairs of \"outdoor temperature: supply temperature\" in °C, separated by commas, with supply temperatures between 20 and 80 °C and each outdoor temperature listed once, such as \"15: 25, 0: 35, -15: 45\".",
-        "heating_curve_with_fixed_cop": "A heating curve cannot be combined with a constant COP or fixed source temperature; clear those fields to let EMHASS compute COP from the curve.",
+        "heating_curve_with_fixed_cop": "A heating curve cannot be combined with a constant COP; clear constant COP to let EMHASS compute COP from the curve.",
         "invalid_heat_pump_value": "Enter a valid value; numbers must be finite and within the allowed range.",
         "invalid_heat_pump_band": "Setback temperature must not exceed comfort temperature, which must not exceed maximum temperature.",
         "invalid_power_sequence": "Invalid power sequence or runtime too short for the number of values.",
@@ -2425,6 +2438,7 @@
                 "charge_efficiency": "Battery charge efficiency",
                 "discharge_efficiency": "Battery discharge efficiency",
                 "self_discharge_power_w": "Battery self-discharge power",
+              "active_power_loss_w": "Battery active power loss",
                 "weight_battery_discharge": "Discharge cycle cost",
                 "weight_battery_charge": "Charge cycle cost",
                 "battery_soc_surplus_threshold": "High charge comfort level",
@@ -2437,6 +2451,7 @@
               "data_description": {
                 "soc_target": "Where the optimiser aims to leave the battery at the end of the horizon. With End SOC set to \"Optimized\" this is instead the reserve floor the computed target never plans below; with \"Fixed % slider\" this is the exact level it aims for.",
                 "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
+              "active_power_loss_w": "Optional. Fixed power in watts lost while the battery charges or discharges (DC/DC stage and BMS active draw), paid only in timesteps where the battery moves so EMHASS avoids long low-power battery use. 0 turns this off, which is the default. Needs EMHASS 0.22.0 or newer; on an older add-on the value is kept but not sent.",
                 "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
                 "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
                 "battery_soc_surplus_threshold": "The level above which the battery is charged a holding cost, if one is set below. Sitting at full charge ages a lithium battery faster, so this discourages parking there for hours.",
@@ -2584,6 +2599,7 @@
                 "charge_efficiency": "Battery charge efficiency",
                 "discharge_efficiency": "Battery discharge efficiency",
                 "self_discharge_power_w": "Battery self-discharge power",
+              "active_power_loss_w": "Battery active power loss",
                 "weight_battery_discharge": "Discharge cycle cost",
                 "weight_battery_charge": "Charge cycle cost",
                 "battery_soc_deficit_threshold": "Low charge comfort level",
@@ -2605,6 +2621,7 @@
               "data_description": {
                 "charge_power_derating": "Optional. A BMS often lowers the allowed charge current as the battery fills, so a plan that assumes full power the whole way starts too late and undershoots. Each row is \"from this charge level, charge at most this percent of Maximum charge power\". Leave empty to keep the flat maximum. Needs EMHASS 0.18.3 or newer; on an older add-on the table is kept but not sent.",
                 "self_discharge_power_w": "Optional. Constant DC power lost to battery and BMS standby drain while idle, in watts. EMHASS subtracts it from the state-of-charge balance and recharges as needed to stay above the minimum charge level. 0 turns this off, which is the default. Needs EMHASS 0.21.0 or newer; on an older add-on the value is kept but not sent.",
+              "active_power_loss_w": "Optional. Fixed power in watts lost while the battery charges or discharges (DC/DC stage and BMS active draw), paid only in timesteps where the battery moves so EMHASS avoids long low-power battery use. 0 turns this off, which is the default. Needs EMHASS 0.22.0 or newer; on an older add-on the value is kept but not sent.",
                 "weight_battery_discharge": "What a kWh out of the battery costs you in wear, in the same currency as your prices. The optimiser adds it to every discharge, so it only empties the battery when the price spread it is chasing beats the cost. 0 means cycle freely; a rough starting point is the battery's price divided by its warranted lifetime throughput, often 0.02-0.10 per kWh.",
                 "weight_battery_charge": "The same cost applied to a kWh into the battery. Leave at 0 if you already priced the whole round trip into the discharge cost above -- setting both charges each stored kWh twice.",
                 "battery_soc_deficit_threshold": "The level below which the battery is charged a holding cost, if one is set below. Unlike Minimum charge level this is a preference, not a limit -- the plan may still go under when that is clearly worth it.",

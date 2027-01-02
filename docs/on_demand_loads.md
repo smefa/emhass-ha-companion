@@ -32,6 +32,7 @@ appliance directly.
 | `select.<load>_recurrence` | *Every day* (default) / *On demand* / *On spare solar* — see [Surplus loads](surplus_loads.md) for the third option |
 | `switch.<load>_requested` | On = a run is wanted; the load enters the plan until it's done. Off = no demand, and turning it off **cancels** a pending request |
 | `number.<load>_run_within` | Optional deadline, in hours — see below. Only available while recurrence is *On demand* — a surplus load has no run-length target for a deadline to count down against either |
+| `number.<load>_later_slot_penalty` | Optional penalty in `currency/kWh per hour` added for each hour after the earliest eligible slot, breaking price ties in favour of running sooner. On-demand electric loads only; requires EMHASS 0.22.0+ under the `profit` or `cost` objective (ignored under `self-consumption`). Works with dynamic price forecasts and fixed/day-night tariffs |
 
 There is no separate "pending" sensor — the requested switch's own state is
 what to watch or display.

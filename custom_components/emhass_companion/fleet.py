@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from .const import (
     CONF_BATTERY,
+    CONF_BATTERY_ACTIVE_POWER_LOSS,
     CONF_BATTERY_POWER_ENTITY,
     CONF_BATTERY_POWER_INVERT,
     CONF_BATTERY_SELF_DISCHARGE_POWER,
@@ -60,6 +61,7 @@ from .const import (
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+    DEFAULT_BATTERY_ACTIVE_POWER_LOSS,
     DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
     DEFAULT_BATTERY_SOC_DEFICIT_COST,
     DEFAULT_BATTERY_SOC_DEFICIT_THRESHOLD,
@@ -81,6 +83,7 @@ from .const import (
 from .models import (
     BatteryConfig,
     HybridInverterConfig,
+    parse_active_power_loss,
     parse_charge_power_derating,
     parse_self_discharge_power,
     parse_soc_final_reward_factor,
@@ -257,6 +260,7 @@ class Battery:
     charge_power_max_w: float = 0.0
     discharge_power_max_w: float = 0.0
     self_discharge_power_w: float = DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+    active_power_loss_w: float = DEFAULT_BATTERY_ACTIVE_POWER_LOSS
     soc_entity: str | None = None
     power_entity: str | None = None
     power_invert: bool = False
@@ -296,6 +300,7 @@ class Battery:
             charge_power_max_w=battery.charge_power_max_w,
             discharge_power_max_w=battery.discharge_power_max_w,
             self_discharge_power_w=battery.self_discharge_power_w,
+            active_power_loss_w=battery.active_power_loss_w,
             soc_entity=soc_entity or None,
             power_entity=power_entity or None,
             power_invert=power_invert,
@@ -326,6 +331,7 @@ class Battery:
         charge_power_max_w: float = 0.0,
         discharge_power_max_w: float = 0.0,
         self_discharge_power_w: float = DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
+        active_power_loss_w: float = DEFAULT_BATTERY_ACTIVE_POWER_LOSS,
         soc_entity: str | None = None,
         defaults_from: Battery | None = None,
         power_entity: str | None = None,
@@ -355,6 +361,7 @@ class Battery:
             charge_power_max_w=charge_power_max_w,
             discharge_power_max_w=discharge_power_max_w,
             self_discharge_power_w=self_discharge_power_w,
+            active_power_loss_w=active_power_loss_w,
             soc_entity=soc_entity or None,
             power_entity=power_entity or None,
             power_invert=power_invert,
@@ -477,6 +484,7 @@ class Battery:
         derating_raw = raw.get(CONF_CHARGE_POWER_DERATING)
         derating = None if derating_raw is None else parse_charge_power_derating(derating_raw)
         self_discharge = parse_self_discharge_power(raw.get(CONF_BATTERY_SELF_DISCHARGE_POWER))
+        active_power_loss = parse_active_power_loss(raw.get(CONF_BATTERY_ACTIVE_POWER_LOSS))
 
         return cls.with_defaults(
             id=id,
@@ -486,6 +494,7 @@ class Battery:
             charge_power_max_w=float(raw.get("charge_power_max_w", 0) or 0),
             discharge_power_max_w=float(raw.get("discharge_power_max_w", 0) or 0),
             self_discharge_power_w=self_discharge,
+            active_power_loss_w=active_power_loss,
             soc_entity=raw.get(CONF_SOC_ENTITY) or None,
             power_entity=raw.get(CONF_BATTERY_POWER_ENTITY) or None,
             power_invert=bool(raw.get(CONF_BATTERY_POWER_INVERT, False)),
@@ -936,6 +945,7 @@ def validate_topology(topology: Topology) -> tuple[str, ...]:
             ("charge_power_max_w", battery.charge_power_max_w),
             ("discharge_power_max_w", battery.discharge_power_max_w),
             ("self_discharge_power_w", battery.self_discharge_power_w),
+            ("active_power_loss_w", battery.active_power_loss_w),
             ("stress_cost", battery.stress_cost),
             ("soc_deficit_cost", battery.soc_deficit_cost),
             ("soc_surplus_cost", battery.soc_surplus_cost),
@@ -1100,6 +1110,7 @@ PER_BATTERY_LIST_KEYS: Mapping[str, str] = MappingProxyType(
         "battery_charge_power_max": "charge_power_max_w",
         "battery_discharge_power_max": "discharge_power_max_w",
         "battery_self_discharge_power": "self_discharge_power_w",
+        "battery_active_power_loss": "active_power_loss_w",
         "battery_charge_efficiency": "charge_efficiency",
         "battery_discharge_efficiency": "discharge_efficiency",
         "battery_minimum_state_of_charge": "soc_min",

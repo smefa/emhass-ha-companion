@@ -3216,6 +3216,299 @@ def test_battery_self_discharge_power_is_omitted_below_0_21_0(version):
     assert "battery_self_discharge_power" not in payload
 
 
+def test_battery_active_power_loss_is_sent_on_emhass_0_22_0_or_newer():
+    battery = BatteryConfig(enabled=True, capacity_wh=25600, active_power_loss_w=35.0)
+    payload = build_payload(
+        _inputs(battery=battery, soc_init=0.5, backend_version="0.22.0")
+    ).payload
+    assert payload["battery_active_power_loss"] == 35.0
+
+
+def test_battery_active_power_loss_zero_is_sent_explicitly_on_0_22_0():
+    battery = BatteryConfig(enabled=True, capacity_wh=25600)
+    payload = build_payload(
+        _inputs(battery=battery, soc_init=0.5, backend_version="0.22.0")
+    ).payload
+    assert payload["battery_active_power_loss"] == 0.0
+
+
+@pytest.mark.parametrize("version", [None, "0.20.0", "0.21.0"])
+def test_battery_active_power_loss_is_omitted_below_0_22_0(version):
+    battery = BatteryConfig(enabled=True, capacity_wh=25600, active_power_loss_w=35.0)
+    payload = build_payload(_inputs(battery=battery, soc_init=0.5, backend_version=version)).payload
+    assert "battery_active_power_loss" not in payload
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_room_power_change_cost_mixed_request_on_0_21_and_0_22():
+    loads = [
+        DeferrableLoad(
+            subentry_id="car",
+            name="Car",
+            nominal_power_w=11000,
+            minimum_power_w=1380,
+            operating_hours=3,
+            semi_continuous=False,
+            power_change_cost=0.15,
+        ),
+        DeferrableLoad(
+            subentry_id="room",
+            name="Room",
+            nominal_power_w=3000,
+            minimum_power_w=500,
+            overhead_power_w=100,
+            operating_hours=3,
+            semi_continuous=False,
+            power_change_cost=0.20,
+            thermal=ThermalConfig(heating_rate=2.0, current_temperature=19.5),
+        ),
+        DeferrableLoad(
+            subentry_id="ev2",
+            name="EV 2",
+            nominal_power_w=7000,
+            minimum_power_w=1400,
+            operating_hours=2,
+            semi_continuous=False,
+            power_change_cost=0.05,
+        ),
+    ]
+
+    old = build_payload(_inputs(loads=loads, backend_version="0.21.0"))
+    assert old.payload["deferrable_power_change_cost"] == [0.15, 0.0, 0.05]
+    assert old.payload["overhead_power_of_deferrable_loads"] == [0.0, 0.0, 0.0]
+    assert any("thermal room" in w and "0.22.0" in w for w in old.warnings)
+
+    new = build_payload(_inputs(loads=loads, backend_version="0.22.0"))
+    assert new.payload["deferrable_power_change_cost"] == [0.15, 0.20, 0.05]
+    assert new.payload["overhead_power_of_deferrable_loads"] == [0.0, 0.0, 0.0]
+    assert not any("power change" in w.lower() for w in new.warnings)
+
+    ancient = build_payload(_inputs(loads=loads, backend_version="0.20.0"))
+    assert "deferrable_power_change_cost" not in ancient.payload
+    assert any("0.21.0" in w for w in ancient.warnings)
+    assert any("0.22.0" in w for w in ancient.warnings)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_later_slot_penalty_sparse_and_mixed_resolution_alignment():
+    from custom_components.emhass_companion.payload import _aligned_bucket_values
+
+    start = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    step = timedelta(minutes=15)
+    # Mixed resolution: 5-min points inside the first hour, then sparse hourly prices.
+    buy = Series(
+        [
+            Point(start, 1.00),
+            Point(start + timedelta(minutes=5), 1.30),
+            Point(start + timedelta(minutes=10), 1.60),
+            Point(start + timedelta(hours=1), 2.00),
+            Point(start + timedelta(hours=3), 3.00),
+        ]
+    )
+    load = DeferrableLoad(
+        subentry_id="ev",
+        name="EV",
+        nominal_power_w=3000,
+        operating_hours=1.0,
+        later_slot_penalty=0.001,
+    )
+    result = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=buy,
+            loads=[load],
+            backend_version="0.22.0",
+            cost_fun="profit",
+        )
+    )
+    per_load = result.payload["cost_forecast_per_deferrable_load"][0]
+    assert isinstance(per_load, dict)
+    keys = sorted(per_load)
+    aligned_buy = _aligned_bucket_values(buy, start, step, -2, len(keys) - 2)
+    for idx, ts in enumerate(keys):
+        moment = datetime.fromisoformat(ts)
+        hours_late = max(0.0, (moment - start).total_seconds() / 3600.0)
+        assert per_load[ts] - aligned_buy[idx] == pytest.approx(hours_late * 0.001, abs=1e-12)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_later_slot_penalty_covers_five_minute_dst_fallback_dayahead():
+    # Stockholm DST fall-back: 2026-10-25 has 25 local hours = 300 five-minute steps.
+    local_start = datetime(2026, 10, 25, 0, 0, tzinfo=dt_util.DEFAULT_TIME_ZONE)
+    start_utc = dt_util.as_utc(local_start)
+    buy = Series([Point(start_utc + timedelta(hours=h), 1.0 + 0.01 * h) for h in range(26)])
+    load = DeferrableLoad(
+        subentry_id="ev",
+        name="EV",
+        nominal_power_w=3000,
+        operating_hours=1.0,
+        later_slot_penalty=0.01,
+    )
+    result = build_payload(
+        _inputs(
+            action=ACTION_DAYAHEAD,
+            now=start_utc,
+            time_step_minutes=5,
+            horizon_steps=288,
+            buy_price=buy,
+            loads=[load],
+            backend_version="0.22.0",
+            cost_fun="cost",
+        )
+    )
+    per_load = result.payload["cost_forecast_per_deferrable_load"][0]
+    assert isinstance(per_load, dict)
+    last_ts = max(datetime.fromisoformat(ts) for ts in per_load)
+    # Must extend past the 25th hour (300 * 5 min) plus the 1-hour safety margin.
+    assert last_ts >= start_utc + timedelta(hours=25, minutes=55)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_later_slot_penalty_follows_effective_costfun_and_masks_and_sequences():
+    from custom_components.emhass_companion.load_availability import DAYS, WeeklyAvailability
+
+    start = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    buy = Series([Point(start + timedelta(minutes=15 * i), 1.0) for i in range(16)])
+    schedule = WeeklyAvailability.parse(
+        {day: [{"from": "13:00", "to": "24:00"}] for day in DAYS}, 3000
+    )
+    # Stockholm is UTC+2 in July, so 10:00 UTC is 12:00 local; mask opens at 13:00 (step 4).
+    ev = DeferrableLoad(
+        subentry_id="ev",
+        name="EV",
+        nominal_power_w=3000,
+        operating_hours=1.0,
+        later_slot_penalty=0.02,
+    )
+    seq = DeferrableLoad(
+        subentry_id="wash",
+        name="Wash",
+        nominal_power_w=2000,
+        power_sequence=(500.0, 2000.0, 1000.0),
+        operating_hours=0.75,
+        later_slot_penalty=0.03,
+    )
+    running_seq = DeferrableLoad(
+        subentry_id="runseq",
+        name="RunningSeq",
+        nominal_power_w=2000,
+        power_sequence=(500.0, 2000.0),
+        cycle_values=(500.0, 2000.0),
+        cycle_anchor=start,
+        operating_hours=0.5,
+        later_slot_penalty=0.03,
+    )
+
+    suppressed = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=buy,
+            loads=[ev],
+            backend_version="0.22.0",
+            cost_fun="profit",
+            extra_settings={"costfun": "self-consumption"},
+        )
+    )
+    assert suppressed.payload["cost_forecast_per_deferrable_load"] == [None]
+    assert any("self-consumption" in w for w in suppressed.warnings)
+
+    enabled = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=buy,
+            loads=[ev, seq, running_seq],
+            load_availability={"ev": schedule},
+            backend_version="0.22.0",
+            cost_fun="self-consumption",
+            extra_settings={"costfun": "cost"},
+        )
+    )
+    ev_map, seq_map, running_map = enabled.payload["cost_forecast_per_deferrable_load"]
+    assert isinstance(ev_map, dict)
+    assert isinstance(seq_map, dict)
+    assert running_map is None
+    # Mask blocks steps 0..3, so EV anchor is step 4 (11:00 UTC): 0 at step 4, +0.02 at step 8.
+    assert ev_map[(start + timedelta(hours=1)).isoformat()] == pytest.approx(1.0)
+    assert ev_map[(start + timedelta(hours=2)).isoformat()] == pytest.approx(1.02)
+    # Sequence anchor is step 0 (10:00 UTC): 0 at step 0, +0.03 at step 4.
+    assert seq_map[start.isoformat()] == pytest.approx(1.0)
+    assert seq_map[(start + timedelta(hours=1)).isoformat()] == pytest.approx(1.03)
+
+
+@pytest.mark.usefixtures("stockholm_timezone")
+def test_later_slot_penalty_native_fixed_tariff_synthesizes_buy_only():
+    start = datetime(2026, 7, 28, 10, 0, tzinfo=UTC)
+    load = DeferrableLoad(
+        subentry_id="ev",
+        name="EV",
+        nominal_power_w=3000,
+        operating_hours=1.0,
+        later_slot_penalty=0.01,
+    )
+    result = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=None,
+            sell_price=None,
+            loads=[load],
+            backend_version="0.22.0",
+            cost_fun="profit",
+            extra_settings={
+                "load_cost_forecast_method": "hp_hc_periods",
+                "load_peak_hours_cost": 0.25,
+                "load_offpeak_hours_cost": 0.15,
+                "load_peak_hour_periods": {},
+                "production_price_forecast_method": "constant",
+                "photovoltaic_production_sell_price": 0.05,
+            },
+        )
+    )
+    assert "load_cost_forecast" in result.payload
+    assert "prod_price_forecast" not in result.payload
+    per_load = result.payload["cost_forecast_per_deferrable_load"][0]
+    assert isinstance(per_load, dict)
+    assert per_load[start.isoformat()] == pytest.approx(0.15)
+    assert per_load[(start + timedelta(hours=1)).isoformat()] == pytest.approx(0.16)
+
+    unsupported = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=None,
+            sell_price=None,
+            loads=[load],
+            backend_version="0.22.0",
+            cost_fun="profit",
+            extra_settings={"load_cost_forecast_method": "csv"},
+        )
+    )
+    assert unsupported.payload["cost_forecast_per_deferrable_load"] == [None]
+    assert any("buy price forecast" in w for w in unsupported.warnings)
+
+    old = build_payload(
+        _inputs(
+            now=start,
+            time_step_minutes=15,
+            horizon_steps=16,
+            buy_price=Series([Point(start, 0.2)]),
+            loads=[load],
+            backend_version="0.21.0",
+            cost_fun="profit",
+        )
+    )
+    assert old.payload["cost_forecast_per_deferrable_load"] == [None]
+    assert any("0.22.0" in w for w in old.warnings)
+
+
 # --- heat pump COP curve -------------------------------------------------------
 
 

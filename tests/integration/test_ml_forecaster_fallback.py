@@ -390,7 +390,10 @@ async def test_custom_model_settings_match_fit_and_prediction(hass: HomeAssistan
         await coordinator.async_run_forecast_fit()
         fit = coordinator.client.async_run_action.await_args.args[1]
         _inputs, built = await coordinator._build("naive-mpc-optim")
+    assert "mlforecaster_cutoff_hours" not in fit
     for name, value in settings.items():
+        if value is None:
+            continue
         assert fit[name] == built.payload[name] == value
 
 

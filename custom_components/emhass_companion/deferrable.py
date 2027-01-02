@@ -63,6 +63,7 @@ from .const import (
     CONF_HEATER_COP,
     CONF_HEATING_RATE,
     CONF_HOT_WATER_PERIODS,
+    CONF_LATER_SLOT_PENALTY,
     CONF_LATEST_END,
     CONF_MAX_STARTUPS,
     CONF_MAX_TEMPERATURE,
@@ -97,6 +98,7 @@ from .const import (
     DEFAULT_HEATER_COP,
     DEFAULT_IDLE_MINUTES,
     DEFAULT_IDLE_POWER_W,
+    DEFAULT_LATER_SLOT_PENALTY,
     DEFAULT_SURPLUS_HEADROOM_W,
     DEFAULT_SURPLUS_PRIORITY,
     DEFAULT_TIME_STEP,
@@ -339,10 +341,13 @@ class DeferrableRuntime:
     """Room heat pump COP against outdoor temperature, owned by the subentry."""
     heat_pump_model: HeatPumpModel | None = None
     """The building and heat pump of a heat pump room; None if incomplete."""
+    effective_heat_pump_model: HeatPumpModel | None = None
+    """Backend-adapted heat pump model synced for running-threshold checks."""
     max_thermal_power_supported: bool = False
     """Whether the connected EMHASS backend supports ``max_thermal_power`` (0.19.0+)."""
     max_forecast_cop: float | None = None
     """Highest COP forecast over the active horizon for this heat pump, if known."""
+    later_slot_penalty: float = DEFAULT_LATER_SLOT_PENALTY
     tank_volume_litres: float = 0.0
     standby_loss_w: float = 0.0
     heater_cop: float = DEFAULT_HEATER_COP
@@ -731,10 +736,10 @@ class DeferrableRuntime:
         reference_w = self.nominal_power_w
         if (
             self.is_heat_pump_room
-            and self.heat_pump_model is not None
+            and (model := self.effective_heat_pump_model or self.heat_pump_model) is not None
             and self.max_thermal_power_supported
         ):
-            reference_w = self.heat_pump_model.min_capped_electrical_power_w(
+            reference_w = model.min_capped_electrical_power_w(
                 reference_w, self.minimum_power_w, max_cop=self.max_forecast_cop
             )
         return max(reference_w * RUNNING_FRACTION, RUNNING_FLOOR_W)
@@ -1677,6 +1682,7 @@ class DeferrableRuntime:
             single_constant=self.single_constant,
             startup_penalty=self.startup_penalty,
             power_change_cost=self.power_change_cost,
+            later_slot_penalty=self.later_slot_penalty if self.on_demand else 0.0,
             max_startups=self.max_startups,
             minimum_on_time_minutes=self.minimum_on_time_minutes,
             minimum_off_time_minutes=self.minimum_off_time_minutes,
@@ -2413,6 +2419,7 @@ SEEDED_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     (CONF_SINGLE_CONSTANT, "single_constant"),
     (CONF_STARTUP_PENALTY, "startup_penalty"),
     (CONF_POWER_CHANGE_COST, "power_change_cost"),
+    (CONF_LATER_SLOT_PENALTY, "later_slot_penalty"),
     (CONF_MAX_STARTUPS, "max_startups"),
     (CONF_MINIMUM_ON_TIME, "minimum_on_time_minutes"),
     (CONF_MINIMUM_OFF_TIME, "minimum_off_time_minutes"),
@@ -2482,6 +2489,9 @@ def _from_subentry(
     load.single_constant = bool(data.get(CONF_SINGLE_CONSTANT, False))
     load.startup_penalty = float(data.get(CONF_STARTUP_PENALTY, 0) or 0)
     load.power_change_cost = max(0.0, float(data.get(CONF_POWER_CHANGE_COST, 0) or 0))
+    load.later_slot_penalty = max(
+        0.0, float(data.get(CONF_LATER_SLOT_PENALTY, DEFAULT_LATER_SLOT_PENALTY) or 0)
+    )
     load.max_startups = int(data.get(CONF_MAX_STARTUPS, 0) or 0)
     load.minimum_on_time_minutes = float(data.get(CONF_MINIMUM_ON_TIME, 0) or 0)
     load.minimum_off_time_minutes = float(data.get(CONF_MINIMUM_OFF_TIME, 0) or 0)
@@ -2563,6 +2573,7 @@ def _apply_subentry_fields(
     except ValueError:
         # The form rejects these; a hand-edited one is reported at request time.
         load.heat_pump_model = None
+    load.effective_heat_pump_model = None
     load.tank_volume_litres = float(data.get(CONF_TANK_VOLUME, 0))
     load.draw_energy_kwh = float(data.get(CONF_DRAW_ENERGY, 0))
     load.hot_water_periods = (

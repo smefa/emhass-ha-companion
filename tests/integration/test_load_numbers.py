@@ -299,3 +299,78 @@ async def test_a_single_value_clears_a_pending_sequence_start(hass: HomeAssistan
     load.sequence_start_pending = True
     await power.async_set_value("1500")
     assert load.sequence_start_pending is False
+
+
+async def test_room_gets_power_change_cost_and_later_slot_penalty_is_on_demand_only(
+    hass: HomeAssistant,
+) -> None:
+    from custom_components.emhass_companion.const import (
+        RECURRENCE_ON_DEMAND,
+        SUBENTRY_TYPE_THERMAL,
+        THERMAL_MODEL_HEAT_PUMP_ROOM,
+        THERMAL_MODEL_ROOM,
+        THERMAL_MODEL_WATER_TANK,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"url": "http://localhost:5000"},
+        options={CONF_TIME_STEP: 15},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_DEFERRABLE,
+                "title": "EV",
+                "unique_id": "ev",
+                "data": {CONF_NOMINAL_POWER: 7000, "recurrence": RECURRENCE_ON_DEMAND},
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_THERMAL,
+                "title": "Room",
+                "unique_id": "room",
+                "data": {CONF_NOMINAL_POWER: 2000, "thermal_model": THERMAL_MODEL_ROOM},
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_THERMAL,
+                "title": "HP",
+                "unique_id": "hp",
+                "data": {CONF_NOMINAL_POWER: 3000, "thermal_model": THERMAL_MODEL_HEAT_PUMP_ROOM},
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_THERMAL,
+                "title": "Tank",
+                "unique_id": "tank",
+                "data": {CONF_NOMINAL_POWER: 2000, "thermal_model": THERMAL_MODEL_WATER_TANK},
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    loads = DeferrableRegistry(hass, entry)
+    loads.sync()
+    coordinator = EmhassCoordinator(hass, entry, AsyncMock(spec=EmhassClient), loads)
+    coordinator.async_request_settings_refresh = AsyncMock()
+
+    by_title = {
+        load.name: {
+            desc.key: LoadNumber(coordinator, load, desc)
+            for desc in LOAD_NUMBERS
+            if desc.applies_fn is None or desc.applies_fn(load)
+        }
+        for load in loads.all()
+    }
+    assert "later_slot_penalty" in by_title["EV"]
+    assert by_title["EV"]["later_slot_penalty"].available is True
+    by_title["EV"]["later_slot_penalty"].load.recurrence = "daily"
+    assert by_title["EV"]["later_slot_penalty"].available is False
+    by_title["EV"]["later_slot_penalty"].load.recurrence = RECURRENCE_ON_DEMAND
+    await by_title["EV"]["later_slot_penalty"].async_set_native_value(0.005)
+    assert by_title["EV"]["later_slot_penalty"].load.later_slot_penalty == 0.005
+
+    assert "power_change_cost" in by_title["Room"]
+    assert "later_slot_penalty" not in by_title["Room"]
+    room_load = by_title["Room"]["power_change_cost"].load
+    room_load.semi_continuous = True
+    assert not by_title["Room"]["power_change_cost"].available
+    room_load.semi_continuous = False
+    assert by_title["Room"]["power_change_cost"].available
+    assert "power_change_cost" not in by_title["HP"]
+    assert "power_change_cost" not in by_title["Tank"]

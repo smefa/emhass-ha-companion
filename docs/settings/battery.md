@@ -31,6 +31,7 @@ Every field here has a working default, so you can leave this section closed unl
 | **Battery charge efficiency** | `0.95` | DC-side charging efficiency (separate from inverter AC/DC losses on the [Inverter](inverter.md) page). |
 | **Battery discharge efficiency** | `0.95` | DC-side discharging efficiency. The page description calculates the combined round-trip efficiency including inverter losses. |
 | **Battery self-discharge power** | `0 W` | Constant DC standby drain in watts while idle. EMHASS subtracts it from the SOC balance and recharges as needed to stay above minimum SOC. `0` turns it off. Needs EMHASS 0.21.0+. |
+| **Battery active power loss** | `0 W` | Fixed power in watts lost while the battery charges or discharges (DC/DC stage and BMS active draw), paid only in timesteps where the battery moves so EMHASS avoids long low-power battery use. `0` turns it off. Needs EMHASS 0.22.0+. |
 | **Discharge cycle cost** | `0.02` | Wear cost per kWh discharged, in your price currency, so the plan skips tiny unprofitable cycles. A rough estimate is battery price divided by warranted lifetime throughput (often `0.02` to `0.10` per kWh). |
 | **Charge cycle cost** | `0` | Same wear cost per kWh charged. Leave at `0` if you already priced the full round trip into **Discharge cycle cost**, otherwise every stored kWh is charged twice. |
 | **Low charge comfort level** | `10%` | Soft reserve threshold. Below this level the holding cost below applies, nudging the plan to keep a buffer without making it a hard limit. |

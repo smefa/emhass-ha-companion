@@ -37,7 +37,8 @@ These are the starting values. Once created, runtime, timing and model settings 
 | **Overhead power while running** | Fixed standby draw (W) while on that does not count toward energy delivered (for example EV charger electronics). Needs EMHASS 0.21.0+, **Runs at full power only** off, and lowest power above this value. |
 | **Runs at full power only** | On for strict on/off loads (dishwasher, pump); off for variable-power loads (EV charger). |
 | **Cost of starting** | Small penalty per start to discourage frequent on/off cycling. Ideal on spare solar to reduce cloud short-cycling without hard constraints. |
-| **Power change cost** | Penalty per kW jump between consecutive timesteps for variable-power loads, smoothing rapid power swings. Needs EMHASS 0.21.0+ and **Runs at full power only** off. |
+| **Power change cost** | Penalty per kW jump between consecutive timesteps for variable-power loads, smoothing rapid power swings. Needs EMHASS 0.21.0+ (0.22.0+ for measured room thermal loads) and **Runs at full power only** off. |
+| **Later-slot penalty** *(on demand only)* | Penalty in `currency/kWh per hour` after the earliest eligible slot, breaking price ties in favour of running sooner. Needs EMHASS 0.22.0+ under the `profit` or `cost` objective. `0` disables it. |
 | **Must run in one unbroken block** *(non-surplus)* | Forces the run into a single continuous block with no breaks. |
 | **Most starts per plan** *(non-surplus)* | Caps how many times the load may start inside one plan (`0` = no cap). |
 | **Minimum time on / Minimum time off** *(non-surplus)* | Minimum minutes the load must stay on or off after switching, protecting compressors (`0` = no minimum). |
@@ -76,6 +77,7 @@ Choose **Edit deferrable load** on the integration entry to change **Name**, **P
 - **21. No battery for this load**: keeps the battery from feeding this load specifically (see [Battery lockout](../battery_lockout.md)).
 - **22. Minimum hours between runs**: pauses the load for this many hours after its last confirmed run finishes (`0` = off).
 - **23. Overhead power while running** / **24. Power change cost**: same as Advanced settings above.
+- **25. Later-slot penalty**: penalty in `currency/kWh per hour` after the earliest eligible slot (*On demand* only, EMHASS 0.22.0+ under `profit` or `cost`). Anchors at zero in the first eligible slot (respecting time windows and weekly allowed-times masks) and works with dynamic prices and fixed/day-night tariffs.
 
 ### Controls, buttons and sensors
 

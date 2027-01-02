@@ -21,3 +21,7 @@ If EMHASS rejects your token (for example after rotating `emhass_api_token` in t
 An authentication error never replaces your existing plan or appears as a failed optimisation. If EMHASS reports that authentication is not configured on the server side, fix `emhass_api_token` in EMHASS and restart the add-on first.
 
 If you reach EMHASS through a custom domain or reverse proxy on EMHASS 0.20+, add that hostname to the add-on option `emhass_allowed_hosts` so EMHASS does not reject requests with HTTP 403.
+
+## Built-in scheduler warning
+
+On EMHASS 0.22.0+, Companion checks whether EMHASS's own built-in scheduler (`scheduler_enabled`) is turned on (at setup and periodically every 6 hours). If it is enabled, Home Assistant shows a warning repair because EMHASS can run optimisations independently alongside Companion. Disable it in EMHASS's settings (and reload Companion if you change it there directly), or run **Export settings to EMHASS** in Companion, which writes `scheduler_enabled: false`.

@@ -131,6 +131,52 @@ class Tariff:
         return self.buy.apply(hass, spot), self.sell.apply(hass, spot)
 
 
+def _native_buy_params(
+    settings: dict[str, Any],
+) -> tuple[float, float, list[tuple[time, time]], tzinfo] | None:
+    """Parse ``hp_hc_periods`` buy-tariff parameters and timezone from ``settings``."""
+    if settings.get("load_cost_forecast_method") != "hp_hc_periods":
+        return None
+    try:
+        peak = float(settings["load_peak_hours_cost"])
+        offpeak = float(settings["load_offpeak_hours_cost"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    periods = _peak_periods(settings.get("load_peak_hour_periods"))
+    if periods is None:
+        return None
+    zone: tzinfo | None = None
+    if name := settings.get("tariff_schedule_time_zone"):
+        zone = dt_util.get_time_zone(str(name))
+    zone = zone or dt_util.get_default_time_zone()
+    return peak, offpeak, periods, zone
+
+
+def native_buy_tariff_series(
+    settings: dict[str, Any], start: datetime, end: datetime, step: timedelta
+) -> Series | None:
+    """Expand only the buy side of EMHASS's ``hp_hc_periods`` tariff onto the step grid.
+
+    Unlike :func:`native_tariff_series`, this does not inspect or require
+    sell-price settings, so penalty-only expansion never replaces a native sell
+    tariff with a timestamp map.
+    """
+    params = _native_buy_params(settings)
+    if params is None:
+        return None
+    peak, offpeak, periods, zone = params
+    buy: list[Point] = []
+    when = floor_to_step(start, step)
+    while True:
+        local = when.astimezone(zone).time()
+        price = peak if any(_within(local, first, last) for first, last in periods) else offpeak
+        buy.append(Point(when, price))
+        if when >= end:
+            break
+        when += step
+    return Series(buy)
+
+
 def native_tariff_series(
     settings: dict[str, Any], start: datetime, end: datetime, step: timedelta
 ) -> tuple[Series, Series] | None:
@@ -149,15 +195,8 @@ def native_tariff_series(
     read; EMHASS then keeps pricing the run itself. The sell series is empty
     unless the export price is ``constant``.
     """
-    if settings.get("load_cost_forecast_method") != "hp_hc_periods":
-        return None
-    try:
-        peak = float(settings["load_peak_hours_cost"])
-        offpeak = float(settings["load_offpeak_hours_cost"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    periods = _peak_periods(settings.get("load_peak_hour_periods"))
-    if periods is None:
+    buy = native_buy_tariff_series(settings, start, end, step)
+    if buy is None:
         return None
     sell_value: float | None = None
     if settings.get("production_price_forecast_method") == "constant":
@@ -165,24 +204,8 @@ def native_tariff_series(
             sell_value = float(settings["photovoltaic_production_sell_price"])
         except (KeyError, TypeError, ValueError):
             return None
-    zone: tzinfo | None = None
-    if name := settings.get("tariff_schedule_time_zone"):
-        zone = dt_util.get_time_zone(str(name))
-    zone = zone or dt_util.get_default_time_zone()
-
-    buy: list[Point] = []
-    sell: list[Point] = []
-    when = floor_to_step(start, step)
-    while True:
-        local = when.astimezone(zone).time()
-        price = peak if any(_within(local, first, last) for first, last in periods) else offpeak
-        buy.append(Point(when, price))
-        if sell_value is not None:
-            sell.append(Point(when, sell_value))
-        if when >= end:
-            break
-        when += step
-    return Series(buy), Series(sell)
+    sell = Series(Point(point.time, sell_value) for point in buy) if sell_value is not None else Series.empty()
+    return buy, sell
 
 
 def _peak_periods(raw: Any) -> list[tuple[time, time]] | None:

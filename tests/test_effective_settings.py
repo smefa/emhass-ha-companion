@@ -4,8 +4,15 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.emhass_companion.const import ACTION_DAYAHEAD, ACTION_MPC
+from custom_components.emhass_companion.const import (
+    ACTION_DAYAHEAD,
+    ACTION_MPC,
+    LOAD_FORECAST_METHOD_NAIVE,
+    LOAD_FORECAST_METHOD_WEEK_MEAN,
+    MAX_ML_CUTOFF_HOURS,
+)
 from custom_components.emhass_companion.effective_settings import (
+    ML_MODEL_SETTING_NAMES,
     SETTINGS,
     resolve_effective_settings,
 )
@@ -90,11 +97,13 @@ def test_unknown_and_minimum_versions_do_not_receive_newer_settings(version):
         "number_of_batteries",
         "battery_charge_power_derating",
         "battery_self_discharge_power",
+        "battery_active_power_loss",
         "battery_soc_final_reward_factor",
         "inverter_power_curve_dc_ac",
         "shared_thermal_tanks",
         "tariff_schedule_time_zone",
         "cop_solver",
+        "mlforecaster_cutoff_hours",
     ):
         assert name not in runtime
 
@@ -111,6 +120,8 @@ def test_unknown_and_minimum_versions_do_not_receive_newer_settings(version):
         ("0.18.6", "shared_thermal_tanks"),
         ("0.18.6", "cop_solver"),
         ("0.21.0", "battery_self_discharge_power"),
+        ("0.22.0", "battery_active_power_loss"),
+        ("0.22.0", "mlforecaster_cutoff_hours"),
     ],
 )
 def test_capabilities_start_at_the_verified_version(version, name):
@@ -376,3 +387,57 @@ def test_solver_advanced_setting_outranks_a_profile():
         solver_settings={"lp_solver_timeout": 90},
     )
     assert settings.runtime()["lp_solver_timeout"] == 90
+
+
+def test_week_mean_load_forecast_method_is_version_gated():
+    kept = _resolve(
+        backend_version="0.22.0",
+        profile_settings={"load_forecast_method": LOAD_FORECAST_METHOD_WEEK_MEAN},
+    )
+    assert kept.runtime()["load_forecast_method"] == LOAD_FORECAST_METHOD_WEEK_MEAN
+    assert kept.warnings == ()
+
+    for version in (None, "0.21.0"):
+        downgraded = _resolve(
+            backend_version=version,
+            profile_settings={"load_forecast_method": LOAD_FORECAST_METHOD_WEEK_MEAN},
+        )
+        assert downgraded.runtime()["load_forecast_method"] == LOAD_FORECAST_METHOD_NAIVE
+        assert any("week_mean" in warning and "0.22.0" in warning for warning in downgraded.warnings)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(0, 0), (6, 6), (6.0, 6), ("12", 12), (MAX_ML_CUTOFF_HOURS, MAX_ML_CUTOFF_HOURS)])
+def test_ml_cutoff_hours_accepts_valid_values_on_0_22_0(raw, expected):
+    settings = _resolve(
+        backend_version="0.22.0",
+        profile_settings={"mlforecaster_cutoff_hours": raw},
+    )
+    assert settings.runtime()["mlforecaster_cutoff_hours"] == expected
+    assert isinstance(settings.runtime()["mlforecaster_cutoff_hours"], int)
+    assert settings.persistent()["mlforecaster_cutoff_hours"] == expected
+    assert "mlforecaster_cutoff_hours" not in ML_MODEL_SETTING_NAMES
+
+
+@pytest.mark.parametrize("raw", [1.5, -1, True, False, MAX_ML_CUTOFF_HOURS + 1, "abc", float("nan")])
+def test_ml_cutoff_hours_rejects_invalid_values_even_on_older_backends(raw):
+    with pytest.raises(ProfileError, match="mlforecaster_cutoff_hours"):
+        _resolve(backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": raw})
+
+
+def test_ml_cutoff_hours_warns_only_when_positive_on_older_backends():
+    absent = _resolve(backend_version="0.21.0", profile_settings={})
+    assert "mlforecaster_cutoff_hours" not in absent.runtime()
+    assert absent.warnings == ()
+
+    zero = _resolve(backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": 0})
+    assert "mlforecaster_cutoff_hours" not in zero.runtime()
+    assert zero.warnings == ()
+
+    positive = _resolve(
+        backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": 6}
+    )
+    assert "mlforecaster_cutoff_hours" not in positive.runtime()
+    assert any(
+        "mlforecaster_cutoff_hours" in warning and "0.22.0" in warning
+        for warning in positive.warnings
+    )

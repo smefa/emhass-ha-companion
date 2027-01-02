@@ -17,6 +17,7 @@ import math
 from typing import TYPE_CHECKING, Any, Self
 
 from .const import (
+    CONF_BATTERY_ACTIVE_POWER_LOSS,
     CONF_BATTERY_SELF_DISCHARGE_POWER,
     CONF_BATTERY_SOC_DEFICIT_COST,
     CONF_BATTERY_SOC_DEFICIT_THRESHOLD,
@@ -43,6 +44,7 @@ from .const import (
     CONF_PHASE_VOLTAGE_V,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_WEIGHT_BATTERY_DISCHARGE,
+    DEFAULT_BATTERY_ACTIVE_POWER_LOSS,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
     DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
@@ -59,6 +61,7 @@ from .const import (
     DEFAULT_GRID_EXPORT_MAX,
     DEFAULT_GRID_IMPORT_MAX,
     DEFAULT_INVERTER_EFFICIENCY,
+    DEFAULT_LATER_SLOT_PENALTY,
     DEFAULT_PHASE_LIMIT_WINDOW_MIN,
     DEFAULT_PHASE_MARGIN_A,
     DEFAULT_PHASE_VOLTAGE_V,
@@ -437,6 +440,21 @@ def parse_self_discharge_power(raw: Any) -> float:
     return max(0.0, value)
 
 
+def parse_active_power_loss(raw: Any) -> float:
+    """Read the stored battery active power loss in W, rejecting invalid values."""
+    if raw in (None, ""):
+        return DEFAULT_BATTERY_ACTIVE_POWER_LOSS
+    if isinstance(raw, bool):
+        raise ValueError(f"active_power_loss_w must be a finite number >= 0, got {raw!r}")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"active_power_loss_w must be a finite number >= 0, got {raw!r}") from err
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"active_power_loss_w must be a finite number >= 0, got {raw!r}")
+    return value
+
+
 def parse_charge_power_derating(raw: Any) -> tuple[tuple[float, float], ...]:
     """Normalise a charge-taper table to ``((soc, fraction), ...)``.
 
@@ -490,6 +508,9 @@ class BatteryConfig:
     self_discharge_power_w: float = DEFAULT_BATTERY_SELF_DISCHARGE_POWER
     """Constant battery-side DC self-discharge drain in W (EMHASS 0.21.0+).
     Zero disables the drain term."""
+    active_power_loss_w: float = DEFAULT_BATTERY_ACTIVE_POWER_LOSS
+    """Fixed power lost in W while the battery charges or discharges (EMHASS 0.22.0+).
+    Zero disables the active loss term."""
     charge_power_derating: tuple[tuple[float, float], ...] = ()
     """SOC-dependent charge-power ceiling, as ``(soc_threshold, fraction)``
     pairs ascending by SOC. Empty keeps the flat ``charge_power_max_w``.
@@ -602,6 +623,9 @@ class BatteryConfig:
             discharge_power_max_w=float(data.get("discharge_power_max_w", 0) or 0),
             self_discharge_power_w=parse_self_discharge_power(
                 data.get(CONF_BATTERY_SELF_DISCHARGE_POWER, DEFAULT_BATTERY_SELF_DISCHARGE_POWER)
+            ),
+            active_power_loss_w=parse_active_power_loss(
+                data.get(CONF_BATTERY_ACTIVE_POWER_LOSS, DEFAULT_BATTERY_ACTIVE_POWER_LOSS)
             ),
             charge_power_derating=parse_charge_power_derating(data.get(CONF_CHARGE_POWER_DERATING)),
             soc_min=float(data.get("soc_min", DEFAULT_SOC_MIN)),
@@ -819,6 +843,7 @@ class DeferrableLoad:
     single_constant: bool = False
     startup_penalty: float = 0.0
     power_change_cost: float = 0.0
+    later_slot_penalty: float = DEFAULT_LATER_SLOT_PENALTY
     max_startups: int = 0
     minimum_on_time_minutes: float = 0.0
     minimum_off_time_minutes: float = 0.0

@@ -44,6 +44,7 @@ from .const import (
     CONF_AREA,
     CONF_AVAILABILITY_SCHEDULE,
     CONF_BASE_TEMPERATURE,
+    CONF_BATTERY_ACTIVE_POWER_LOSS,
     CONF_BATTERY_CHARGE_ENERGY_ENTITY,
     CONF_BATTERY_DISCHARGE_ENERGY_ENTITY,
     CONF_BATTERY_POWER_ENTITY,
@@ -109,6 +110,7 @@ from .const import (
     CONF_INVERTER_EFFICIENCY_AC_DC,
     CONF_INVERTER_EFFICIENCY_DC_AC,
     CONF_INVERTER_PHASE,
+    CONF_LATER_SLOT_PENALTY,
     CONF_LATEST_END,
     CONF_LOAD,
     CONF_MAIN_FUSE_A,
@@ -180,6 +182,7 @@ from .const import (
     CONF_WINDOW_AREA,
     CONTROL_ENTITY_DOMAINS,
     DEFAULT_AC_COUPLED_INVERTER_EFFICIENCY,
+    DEFAULT_BATTERY_ACTIVE_POWER_LOSS,
     DEFAULT_BATTERY_DYNAMIC_MAX,
     DEFAULT_BATTERY_DYNAMIC_MIN,
     DEFAULT_BATTERY_SELF_DISCHARGE_POWER,
@@ -201,6 +204,7 @@ from .const import (
     DEFAULT_HEATER_COP,
     DEFAULT_HORIZON_HOURS,
     DEFAULT_INVERTER_EFFICIENCY,
+    DEFAULT_LATER_SLOT_PENALTY,
     DEFAULT_MPC_INTERVAL,
     DEFAULT_PHASE_LIMIT_WINDOW_MIN,
     DEFAULT_PHASE_MARGIN_A,
@@ -244,6 +248,7 @@ from .const import (
     PV_ADVANCED_PROFILES,
     PV_PROFILE_ORDER,
     RECURRENCE_DAILY,
+    RECURRENCE_ON_DEMAND,
     RECURRENCE_SURPLUS,
     RECURRENCES,
     SETUP_DOCS_URL,
@@ -2167,6 +2172,7 @@ DEFERRABLE_ADVANCED_KEYS: Final = frozenset(
         CONF_SEMI_CONTINUOUS,
         CONF_STARTUP_PENALTY,
         CONF_POWER_CHANGE_COST,
+        CONF_LATER_SLOT_PENALTY,
         CONF_SINGLE_CONSTANT,
         CONF_MAX_STARTUPS,
         CONF_MINIMUM_ON_TIME,
@@ -2276,6 +2282,15 @@ def deferrable_schema(
                 ),
             }
         )
+        if recurrence == RECURRENCE_ON_DEMAND:
+            schema[
+                vol.Optional(
+                    CONF_LATER_SLOT_PENALTY,
+                    default=defaults.get(CONF_LATER_SLOT_PENALTY, DEFAULT_LATER_SLOT_PENALTY),
+                )
+            ] = selector.NumberSelector(
+                selector.NumberSelectorConfig(min=0, max=10, step="any", mode="box")
+            )
 
     if initial and recurrence == RECURRENCE_SURPLUS:
         # No hours and no window: both are derived from the exported power in
@@ -3165,10 +3180,7 @@ class ThermalLoadSubentryFlow(DeferrableLoadSubentryFlow):
                 except ValueError:
                     errors[CONF_HEATING_CURVE] = "invalid_heating_curve"
                 else:
-                    if curve and (
-                        merged.get(CONF_CONSTANT_COP) is not None
-                        or merged.get(CONF_SOURCE_TEMPERATURE) is not None
-                    ):
+                    if curve and merged.get(CONF_CONSTANT_COP) is not None:
                         errors[CONF_HEATING_CURVE] = "heating_curve_with_fixed_cop"
                     else:
                         try:
@@ -3425,6 +3437,7 @@ FLEET_BATTERY_ADVANCED_KEYS: Final = (
     CONF_CHARGE_EFFICIENCY,
     CONF_DISCHARGE_EFFICIENCY,
     CONF_BATTERY_SELF_DISCHARGE_POWER,
+    CONF_BATTERY_ACTIVE_POWER_LOSS,
     CONF_WEIGHT_BATTERY_DISCHARGE,
     CONF_WEIGHT_BATTERY_CHARGE,
     CONF_BATTERY_SOC_SURPLUS_THRESHOLD,
@@ -3568,6 +3581,7 @@ class InverterSubentryFlow(ConfigSubentryFlow):
             not in (
                 CONF_BATTERY_SOC_FINAL_REWARD_FACTOR,
                 CONF_BATTERY_SELF_DISCHARGE_POWER,
+                CONF_BATTERY_ACTIVE_POWER_LOSS,
             )
         }
 
@@ -4069,6 +4083,7 @@ BATTERY_ADVANCED_KEYS: Final = frozenset(
     {
         CONF_CHARGE_POWER_DERATING,
         CONF_BATTERY_SELF_DISCHARGE_POWER,
+        CONF_BATTERY_ACTIVE_POWER_LOSS,
         CONF_CHARGE_EFFICIENCY,
         CONF_DISCHARGE_EFFICIENCY,
         CONF_WEIGHT_BATTERY_DISCHARGE,
@@ -4137,6 +4152,16 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
             CONF_BATTERY_SELF_DISCHARGE_POWER,
             default=defaults.get(
                 CONF_BATTERY_SELF_DISCHARGE_POWER, DEFAULT_BATTERY_SELF_DISCHARGE_POWER
+            ),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0, max=5000, step=1, unit_of_measurement="W", mode="box"
+            )
+        ),
+        vol.Optional(
+            CONF_BATTERY_ACTIVE_POWER_LOSS,
+            default=defaults.get(
+                CONF_BATTERY_ACTIVE_POWER_LOSS, DEFAULT_BATTERY_ACTIVE_POWER_LOSS
             ),
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
