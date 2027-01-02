@@ -82,6 +82,30 @@ def test_an_unset_period_enable_is_skipped(hass: HomeAssistant) -> None:
         assert sum(step_is_skipped(step) for step in steps) == 1
 
 
+def test_an_unset_ac_charge_enable_is_skipped(hass: HomeAssistant) -> None:
+    profile = _profile()
+    option = profile.document["options"]["ac_charge_select"]
+    assert option["required"] is False
+    assert option["suggest"] == []
+
+    unset = {k: v for k, v in OPTIONS.items() if k != "ac_charge_select"}
+    for options in (
+        {**OPTIONS, "ac_charge_select": ""},
+        {**OPTIONS, "ac_charge_select": None},
+        unset,
+    ):
+        raw = render_action(hass, profile, options, "force_charge", power_w=-1500)
+        assert sum(step_is_skipped(step) for step in raw) == 1
+        active = _by_entity([step for step in raw if not step_is_skipped(step)])
+        assert set(active) == {
+            OPTIONS["period_enable_select"],
+            OPTIONS["charge_rate_number"],
+            OPTIONS["priority_select"],
+        }
+        assert active[OPTIONS["charge_rate_number"]]["data"]["value"] == 50
+        assert active[OPTIONS["priority_select"]]["data"]["option"] == "Battery First"
+
+
 def test_leave_priority_default_is_a_real_false() -> None:
     option = _profile().document["options"]["leave_priority_on_restore"]
     assert option["default"] is False
