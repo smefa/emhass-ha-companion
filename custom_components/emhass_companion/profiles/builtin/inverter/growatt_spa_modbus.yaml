@@ -1,7 +1,7 @@
 name: Growatt SPA 3000-6000TL-BL (Growatt Modbus TCP)
 kind: inverter
 version: 2
-revision: 2
+revision: 3
 
 brand: Growatt
 
@@ -45,7 +45,10 @@ notes: >-
   another's charge. This hold is untested. If you pick the optional Battery
   First period enable, it is switched on for charge and idle and off for
   self-consumption, discharge and restore, because the successful Battery
-  First charging tests had the period enabled. Restore hands
+  First charging tests had the period enabled. AC Charge Enable (register 1092)
+  is optional: SPA3000TL-BL units can charge from the grid in Battery First
+  with period 1 enabled even when 1092 stays Disabled, so leave it blank unless
+  your inverter requires it. Restore hands
   the priority back to Load First; turn on "Leave inverter mode on restore" when
   your own automations coordinate the inverters, and Restore then writes
   nothing. Treat the priority mode, power rates and AC charge enable as persistent
@@ -106,11 +109,8 @@ options:
 
   ac_charge_select:
     name: AC charge enable
-    description: Allows charging the battery from the grid. Set Enabled by forced charging.
-    suggest:
-      - select.spa1_direct_battery_ac_charge_enable
-      - select.growatt_ac_charge_enable
-      - select.ac_charge_enable
+    description: Optional. Allows charging the battery from the grid. Leave blank if Battery First already charges from the grid on your inverter; when set, forced charging sets it to Enabled.
+    required: false
     selector:
       entity:
         domain: select
@@ -240,7 +240,7 @@ actions:
       target: { entity_id: "{{ options.charge_rate_number }}" }
       data: { value: "{{ power }}" }
     - service: select.select_option
-      target: { entity_id: "{{ options.ac_charge_select }}" }
+      target: { entity_id: "{{ options.ac_charge_select | default('', true) }}" }
       data: { option: "{{ options.ac_charge_enabled_option }}" }
     - service: select.select_option
       target: { entity_id: "{{ options.priority_select }}" }
