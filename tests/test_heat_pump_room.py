@@ -594,9 +594,10 @@ def test_source_temperature_with_heating_curve_native_on_0_22_and_legacy_below()
     assert legacy["efficiency"] == pytest.approx(
         _model(supply_temperature=35.0, source_temperature=4.0).fixed_cop()
     )
-    assert legacy["min_temperatures"] == room.without_heating_curve().to_emhass(NOW, STEP, 4)[
-        "min_temperatures"
-    ]
+    assert (
+        legacy["min_temperatures"]
+        == room.without_heating_curve().to_emhass(NOW, STEP, 4)["min_temperatures"]
+    )
 
     # Payload gates native source_temperature on 0.22.0.
     load = _load(_room(model=model))

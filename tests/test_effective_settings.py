@@ -403,10 +403,15 @@ def test_week_mean_load_forecast_method_is_version_gated():
             profile_settings={"load_forecast_method": LOAD_FORECAST_METHOD_WEEK_MEAN},
         )
         assert downgraded.runtime()["load_forecast_method"] == LOAD_FORECAST_METHOD_NAIVE
-        assert any("week_mean" in warning and "0.22.0" in warning for warning in downgraded.warnings)
+        assert any(
+            "week_mean" in warning and "0.22.0" in warning for warning in downgraded.warnings
+        )
 
 
-@pytest.mark.parametrize(("raw", "expected"), [(0, 0), (6, 6), (6.0, 6), ("12", 12), (MAX_ML_CUTOFF_HOURS, MAX_ML_CUTOFF_HOURS)])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(0, 0), (6, 6), (6.0, 6), ("12", 12), (MAX_ML_CUTOFF_HOURS, MAX_ML_CUTOFF_HOURS)],
+)
 def test_ml_cutoff_hours_accepts_valid_values_on_0_22_0(raw, expected):
     settings = _resolve(
         backend_version="0.22.0",
@@ -418,7 +423,9 @@ def test_ml_cutoff_hours_accepts_valid_values_on_0_22_0(raw, expected):
     assert "mlforecaster_cutoff_hours" not in ML_MODEL_SETTING_NAMES
 
 
-@pytest.mark.parametrize("raw", [1.5, -1, True, False, MAX_ML_CUTOFF_HOURS + 1, "abc", float("nan")])
+@pytest.mark.parametrize(
+    "raw", [1.5, -1, True, False, MAX_ML_CUTOFF_HOURS + 1, "abc", float("nan")]
+)
 def test_ml_cutoff_hours_rejects_invalid_values_even_on_older_backends(raw):
     with pytest.raises(ProfileError, match="mlforecaster_cutoff_hours"):
         _resolve(backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": raw})
@@ -433,9 +440,7 @@ def test_ml_cutoff_hours_warns_only_when_positive_on_older_backends():
     assert "mlforecaster_cutoff_hours" not in zero.runtime()
     assert zero.warnings == ()
 
-    positive = _resolve(
-        backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": 6}
-    )
+    positive = _resolve(backend_version="0.21.0", profile_settings={"mlforecaster_cutoff_hours": 6})
     assert "mlforecaster_cutoff_hours" not in positive.runtime()
     assert any(
         "mlforecaster_cutoff_hours" in warning and "0.22.0" in warning

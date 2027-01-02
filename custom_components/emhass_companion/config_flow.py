@@ -4160,9 +4160,7 @@ def _battery_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
         ),
         vol.Optional(
             CONF_BATTERY_ACTIVE_POWER_LOSS,
-            default=defaults.get(
-                CONF_BATTERY_ACTIVE_POWER_LOSS, DEFAULT_BATTERY_ACTIVE_POWER_LOSS
-            ),
+            default=defaults.get(CONF_BATTERY_ACTIVE_POWER_LOSS, DEFAULT_BATTERY_ACTIVE_POWER_LOSS),
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
                 min=0, max=5000, step=1, unit_of_measurement="W", mode="box"

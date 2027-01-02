@@ -204,7 +204,11 @@ def native_tariff_series(
             sell_value = float(settings["photovoltaic_production_sell_price"])
         except (KeyError, TypeError, ValueError):
             return None
-    sell = Series(Point(point.time, sell_value) for point in buy) if sell_value is not None else Series.empty()
+    sell = (
+        Series(Point(point.time, sell_value) for point in buy)
+        if sell_value is not None
+        else Series.empty()
+    )
     return buy, sell
 
 

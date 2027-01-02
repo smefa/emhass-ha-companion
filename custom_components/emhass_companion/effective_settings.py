@@ -264,6 +264,7 @@ def _validate_ml_cutoff_hours(raw: Any) -> int:
         raise ProfileError(error)
     return value
 
+
 ML_MODEL_SETTING_NAMES = ML_SETTING_NAMES - {
     "method_ts_round",
     "open_meteo_cache_max_age",
@@ -507,9 +508,8 @@ def resolve_effective_settings(
         version = Version(backend_version or "0.17.9")
     except InvalidVersion:
         version = Version("0.17.9")
-    if (
-        values.get("load_forecast_method") == LOAD_FORECAST_METHOD_WEEK_MEAN
-        and version < Version(MIN_EMHASS_VERSION_WEEK_MEAN)
+    if values.get("load_forecast_method") == LOAD_FORECAST_METHOD_WEEK_MEAN and version < Version(
+        MIN_EMHASS_VERSION_WEEK_MEAN
     ):
         values["load_forecast_method"] = LOAD_FORECAST_METHOD_NAIVE
         if "load_forecast_method" in overrides:

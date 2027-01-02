@@ -231,7 +231,9 @@ class HeatPumpModel:
             and self.heating_curve
             and any(self.source_temperature >= supply for _, supply in self.heating_curve)
         ):
-            raise ValueError("source_temperature must be below all heating_curve supply temperatures")
+            raise ValueError(
+                "source_temperature must be below all heating_curve supply temperatures"
+            )
         if not 0 < self.carnot_efficiency <= 1:
             raise ValueError("carnot_efficiency must be above 0 and at most 1")
         if not 0 <= self.inertia_hours <= MAX_INERTIA_HOURS:
@@ -308,8 +310,10 @@ class HeatPumpModel:
         source_ok = backend_version is not None and version_at_least(
             backend_version, MIN_EMHASS_VERSION_THERMAL_SOURCE_TEMPERATURE
         )
-        keep_curve = curve_ok and self.constant_cop is None and (
-            self.source_temperature is None or source_ok
+        keep_curve = (
+            curve_ok
+            and self.constant_cop is None
+            and (self.source_temperature is None or source_ok)
         )
         new_curve = self.heating_curve if keep_curve else ()
         if max_thermal == self.max_thermal_power_w and new_curve == self.heating_curve:

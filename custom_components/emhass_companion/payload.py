@@ -2766,9 +2766,7 @@ def _describe(
     )
 
 
-def _first_eligible_slot(
-    row: _LoadSettings, mask: list[float] | None, horizon_steps: int
-) -> int:
+def _first_eligible_slot(row: _LoadSettings, mask: list[float] | None, horizon_steps: int) -> int:
     """First timestep index where ``row`` can actually start under its window and mask."""
     end_slot = row.end_index or horizon_steps
     if mask is None:
@@ -2814,9 +2812,7 @@ def _aligned_bucket_values(
     """Bucket-average ``series`` onto ``[start_index, end_index)`` like EMHASS does."""
     buckets: dict[int, list[float]] = {}
     for point in series:
-        buckets.setdefault((dt_util.as_utc(point.time) - start_utc) // step, []).append(
-            point.value
-        )
+        buckets.setdefault((dt_util.as_utc(point.time) - start_utc) // step, []).append(point.value)
     means = sorted((index, sum(values) / len(values)) for index, values in buckets.items())
     result: list[float] = []
     position = -1
