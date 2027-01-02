@@ -2669,3 +2669,799 @@ async def test_cooldown_suppressed_command_reapplies_latest_plan_on_expiry(
         assert len(calls) > initial_calls
     finally:
         executor.async_stop()
+
+
+async def test_handback_bypasses_self_consume_suppression_and_cooldown(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    """Healthy self_consume -> stale/blind/manual self_consume must not be suppressed."""
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Reconcile TOU",
+            "kind": "inverter",
+            "version": 2,
+            "control": {
+                "archetype": "tou_rewrite",
+                "dispatch": "reconcile",
+                "min_write_interval_s": 300,
+                "tou": {"horizon_hours": 24},
+            },
+            "actions": {
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU Auto {{ tou.windows | length }}"},
+                    }
+                ],
+                "force_charge": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Forced Charge"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Native Self"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(0), last_success=t0)
+
+    first = await executor.async_apply()
+    assert first.battery_applied is True
+    assert calls[-1].data["option"] == "TOU Auto 0"
+
+    # Second identical healthy self_consume tick is suppressed.
+    calls.clear()
+    freezer.move_to(t0 + timedelta(seconds=10))
+    second = await executor.async_apply()
+    assert second.battery_applied is False
+    assert calls == []
+
+    # Stale plan (handback) bypasses suppression and cooldown, runs restore once.
+    coordinator.data = EmhassData(plan=_plan(0), last_success=t0 - timedelta(hours=3))
+    stale = await executor.async_apply()
+    assert stale.handback is True
+    assert stale.battery_applied is True
+    assert [c.data["option"] for c in calls] == ["Native Self"]
+
+    # Repeated stale tick does not spam restore.
+    calls.clear()
+    stale_again = await executor.async_apply()
+    assert stale_again.battery_applied is False
+    assert calls == []
+
+    # Returning to healthy self_consume re-issues even inside cooldown? No, exit waits cooldown.
+    freezer.move_to(t0 + timedelta(seconds=320))
+    coordinator.data = EmhassData(plan=_plan(0), last_success=t0 + timedelta(seconds=320))
+    recovered = await executor.async_apply()
+    assert recovered.battery_applied is True
+    assert [c.data["option"] for c in calls] == ["TOU Auto 0"]
+
+
+async def test_reconcile_skip_if_unchanged_and_single_pass_render(
+    hass: HomeAssistant, calls: list[ServiceCall], monkeypatch
+) -> None:
+    """Reconcile skips unchanged per-target steps and renders only once per apply."""
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Reconcile steps",
+            "kind": "inverter",
+            "version": 2,
+            "control": {
+                "archetype": "tou_rewrite",
+                "dispatch": "reconcile",
+                "tou": {"horizon_hours": 24},
+            },
+            "actions": {
+                "self_consume": [
+                    {
+                        "id": "mode",
+                        "skip_if_unchanged": True,
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    },
+                    {
+                        "id": "cap",
+                        "skip_if_unchanged": True,
+                        "service": "number.set_value",
+                        "target": {"entity_id": POWER_NUMBER},
+                        "data": {"value": "{{ tou.windows | length }}"},
+                    },
+                ]
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+
+    import custom_components.emhass_companion.executor as executor_mod
+
+    render_count = 0
+    real_render_action = executor_mod.render_action
+
+    def _counting_render(*args, **kwargs):
+        nonlocal render_count
+        render_count += 1
+        return real_render_action(*args, **kwargs)
+
+    monkeypatch.setattr(executor_mod, "render_action", _counting_render)
+
+    t0 = dt_util.utcnow()
+    coordinator.data = EmhassData(plan=_plan(0), last_success=t0)
+    await executor.async_apply()
+    assert render_count == 1
+    assert [(c.service, c.data.get("value", c.data.get("option"))) for c in calls] == [
+        ("select_option", "TOU"),
+        ("set_value", 0),
+    ]
+
+    # Next tick: future charge window appears, so only `cap` changes and `mode` is skipped.
+    calls.clear()
+    render_count = 0
+    future_plan = Plan.from_response(
+        {
+            "status": "ok",
+            "generated_at": t0.isoformat(),
+            "emhass_schema_version": "1.0",
+            "plan": [
+                {"timestamp": (t0 - timedelta(minutes=5)).isoformat(), "P_batt": 0},
+                {"timestamp": (t0 + timedelta(minutes=25)).isoformat(), "P_batt": -2000},
+            ],
+        }
+    )
+    coordinator.data = EmhassData(plan=future_plan, last_success=t0)
+    decision = await executor.async_apply()
+    assert render_count == 1
+    assert decision.battery_applied is True
+    assert [(c.service, c.data.get("value")) for c in calls] == [("set_value", 1)]
+
+
+async def test_resilient_restore_runs_all_steps_and_persists_held_across_restart(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """Held ownership survives a fresh Executor and restore finishes later steps after failure."""
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "TOU persistent",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "force_charge": [
+                    {
+                        "override": "start",
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Forced Charge"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    },
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    },
+                ],
+                "restore": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.pv_priority"},
+                        "data": {"option": "Default"},
+                    },
+                    {
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    },
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Native Self"},
+                    },
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=dt_util.utcnow())
+
+    await executor.async_apply()
+    assert executor.has_held_axes is True
+    assert AXIS_BATTERY in executor._override_active
+
+    # Simulate restart with control disabled.
+    restarted = Executor(hass, coordinator)
+    await restarted.async_load()
+    assert restarted.has_held_axes is True
+    assert AXIS_BATTERY in restarted._override_active
+
+    reachable_priority = False
+
+    async def _mode(call: ServiceCall) -> None:
+        calls.append(call)
+        if call.data.get("entity_id") == "select.pv_priority" and not reachable_priority:
+            raise RuntimeError("priority unavailable")
+
+    hass.services.async_register("select", "select_option", _mode)
+    calls.clear()
+    coordinator.control_enabled = False
+    await restarted.async_apply()
+
+    # Override stop and native mode still executed despite priority failing.
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [
+        ("select_option", "select.pv_priority"),
+        ("turn_off", "switch.override"),
+        ("select_option", MODE_SELECT),
+    ]
+    # Still held so the failed step retries until healthy.
+    assert restarted.has_held_axes is True
+
+    calls.clear()
+    reachable_priority = True
+    await restarted.async_apply()
+    assert restarted.has_held_axes is False
+    assert AXIS_BATTERY not in restarted._override_active
+    assert [c.data.get("entity_id") for c in calls] == [
+        "select.pv_priority",
+        "switch.override",
+        MODE_SELECT,
+    ]
+
+
+async def test_override_stop_skipped_when_no_override_active(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Override demo",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "self_consume": [
+                    {
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    },
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    },
+                ],
+                "force_discharge": [
+                    {
+                        "override": "start",
+                        "service": "switch.turn_on",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(0), last_success=dt_util.utcnow())
+
+    await executor.async_apply()
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [("select_option", MODE_SELECT)]
+
+    calls.clear()
+    coordinator.data = EmhassData(plan=_plan(2000), last_success=dt_util.utcnow())
+    await executor.async_apply()
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [("turn_on", "switch.override")]
+
+    calls.clear()
+    coordinator.data = EmhassData(plan=_plan(0), last_success=dt_util.utcnow())
+    await executor.async_apply()
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [
+        ("turn_off", "switch.override"),
+        ("select_option", MODE_SELECT),
+    ]
+
+
+async def test_curtailment_does_not_mark_battery_applied(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    executor, coordinator = await _with_curtailing_profile(hass)
+    coordinator.data = EmhassData(
+        plan=_plan(-3000, p_grid=-500, p_pv_curtailment=500),
+        last_success=dt_util.utcnow(),
+    )
+    first = await executor.async_apply()
+    assert first.battery_applied is True
+    assert first.curtail_applied is True
+
+    # Battery unchanged, curtailment changes: only curtail_applied may be True.
+    coordinator.data = EmhassData(
+        plan=_plan(-3000, p_grid=-1000, p_pv_curtailment=1000),
+        last_success=dt_util.utcnow(),
+    )
+    second = await executor.async_apply()
+    assert second.applied is True
+    assert second.battery_applied is False
+    assert second.curtail_applied is True
+
+
+async def test_single_inverter_phase_cut_bypasses_deadband_and_cooldown(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass, grid=PHASE_GRID)
+    coordinator.profiles[TEST_INVERTER_KEY].document["control"] = {
+        "deadband_w": 500,
+        "min_write_interval_s": 20,
+    }
+    _phases(hass, coordinator, 2600)  # charge room 2550 W
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(-5000), last_success=t0)
+    await executor.async_apply()
+    assert executor.last_decision.power_w == pytest.approx(2550)
+
+    # Small downward cut (50 W < 500 W deadband) 5 s later (< 20 s cooldown) must still apply.
+    calls.clear()
+    freezer.move_to(t0 + timedelta(seconds=5))
+    # House load on L1 rose by 17 W (total charge room drops by 3 * 17 = ~51 W),
+    # while battery is already reporting the 2550 W charge (850 W per phase).
+    _phases(hass, coordinator, 2617 + 850, 2600 + 850, 2600 + 850, battery=2550)
+    await executor.async_apply()
+    assert executor.last_decision.phase_cut_w > 0
+    assert executor.last_decision.power_w < 2550
+    assert executor.last_decision.battery_applied is True
+    assert any(c.service == "set_value" for c in calls)
+
+
+async def test_restore_passes_recovered_override_context_and_keeps_held_when_empty(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """Restore receives recovered last_applied.override_active and keeps _held if empty."""
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Context restore",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "force_charge": [
+                    {
+                        "override": "start",
+                        "service": "switch.turn_on",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "when": "{{ last_applied.override_active }}",
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=dt_util.utcnow())
+    await executor.async_apply()
+
+    restarted = Executor(hass, coordinator)
+    await restarted.async_load()
+    calls.clear()
+    await restarted.async_restore("after restart")
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [
+        ("turn_off", "switch.override")
+    ]
+    assert restarted.has_held_axes is False
+
+    # If both restore and self_consume filter out all steps (without restore_may_be_empty),
+    # ownership must stay held instead of clearing silently.
+    empty_doc = validate_document(
+        {
+            "name": "Empty restore",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "force_charge": [
+                    {
+                        "service": "switch.turn_on",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "when": "{{ false }}",
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "when": "{{ false }}",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY,
+        path="<test>",
+        kind="inverter",
+        name=empty_doc["name"],
+        document=empty_doc,
+    )
+    calls.clear()
+    restarted._held.add(AXIS_BATTERY)
+    await restarted.async_restore("empty check")
+    assert calls == []
+    assert restarted.has_held_axes is True
+
+
+async def test_inband_handback_survives_render_error_and_empty_restore_falls_back(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Handback render error",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "force_charge": [
+                    {
+                        "override": "start",
+                        "service": "switch.turn_on",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "required_target": True,
+                        "service": "select.select_option",
+                        "target": {"entity_id": ""},
+                        "data": {"option": "Default"},
+                    },
+                    {
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    },
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    t0 = dt_util.utcnow()
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=t0)
+    await executor.async_apply()
+    calls.clear()
+
+    # Stale plan triggers in-band handback: required_target fails on step 1,
+    # step 2 still executes, error is reported, and _held stays retained.
+    coordinator.data = EmhassData(plan=_plan(-3000), last_success=t0 - timedelta(hours=3))
+    decision = await executor.async_apply()
+    assert decision.error is not None
+    assert [(c.service, c.data.get("entity_id")) for c in calls] == [
+        ("turn_off", "switch.override")
+    ]
+    assert executor.has_held_axes is True
+
+    # An all-when-filtered restore falls back to self_consume instead of doing nothing.
+    fallback_doc = validate_document(
+        {
+            "name": "Filtered restore",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Safe Self"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "when": "{{ false }}",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.override"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY,
+        path="<test>",
+        kind="inverter",
+        name=fallback_doc["name"],
+        document=fallback_doc,
+    )
+    calls.clear()
+    coordinator.data = EmhassData(plan=_plan(0), last_success=t0 - timedelta(hours=3))
+    fallback_decision = await executor.async_apply()
+    assert fallback_decision.handback is True
+    assert [(c.service, c.data.get("option")) for c in calls] == [("select_option", "Safe Self")]
+
+
+async def test_partial_deadline_skip_keeps_skipped_step_pending(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Partial deadline",
+            "kind": "inverter",
+            "version": 2,
+            "control": {"archetype": "tou_rewrite", "dispatch": "reconcile"},
+            "actions": {
+                "force_discharge": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "TOU"},
+                    },
+                    {
+                        "min_remaining_s": 120,
+                        "clamp_duration_to_slot": "duration",
+                        "service": "number.set_value",
+                        "target": {"entity_id": POWER_NUMBER},
+                        "data": {"value": 1000, "duration": 10},
+                    },
+                ],
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Self"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+
+    def _plan_with_bounds(start: datetime) -> Plan:
+        return Plan.from_response(
+            {
+                "status": "ok",
+                "generated_at": start.isoformat(),
+                "emhass_schema_version": "1.0",
+                "plan": [
+                    {"timestamp": start.isoformat(), "P_batt": 2000},
+                    {"timestamp": (start + timedelta(minutes=15)).isoformat(), "P_batt": 2000},
+                ],
+            }
+        )
+
+    # First apply with only 60 s left: step 1 runs, step 2 is skipped by min_remaining_s.
+    coordinator.data = EmhassData(
+        plan=_plan_with_bounds(t0 - timedelta(minutes=14)), last_success=t0
+    )
+    await executor.async_apply()
+    assert [c.service for c in calls] == ["select_option"]
+
+    # Next slot with full 15 min left: step 2 must NOT be suppressed by reconcile.
+    calls.clear()
+    freezer.move_to(t0 + timedelta(minutes=1))
+    coordinator.data = EmhassData(
+        plan=_plan_with_bounds(t0 + timedelta(minutes=1)), last_success=t0 + timedelta(minutes=1)
+    )
+    await executor.async_apply()
+    assert [c.service for c in calls] == ["select_option", "set_value"]
+
+
+async def test_skip_if_unchanged_does_not_defeat_timed_refresh_or_advance_timestamp(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Expiring reconcile",
+            "kind": "inverter",
+            "version": 2,
+            "control": {
+                "archetype": "command_with_duration",
+                "dispatch": "reconcile",
+                "lifetime": "expires",
+                "duration_min": 10,
+            },
+            "actions": {
+                "force_charge": [
+                    {
+                        "skip_if_unchanged": True,
+                        "service": "number.set_value",
+                        "target": {"entity_id": POWER_NUMBER},
+                        "data": {"value": "{{ power }}"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Self"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+    coordinator.data = EmhassData(plan=_plan(-2000), last_success=t0)
+    await executor.async_apply()
+    assert len(calls) == 1
+    first_at = executor._last_applied[AXIS_BATTERY].at
+
+    # Before half-life (5 min), nothing refreshes and timestamp stays at first_at.
+    calls.clear()
+    freezer.move_to(t0 + timedelta(minutes=2))
+    await executor.async_apply()
+    assert calls == []
+    assert executor._last_applied[AXIS_BATTERY].at == first_at
+
+    # At half-life (5 min), expiring refresh bypasses skip_if_unchanged and re-issues.
+    freezer.move_to(t0 + timedelta(minutes=5))
+    await executor.async_apply()
+    assert [(c.service, c.data.get("value")) for c in calls] == [("set_value", 2000)]
+    assert executor._last_applied[AXIS_BATTERY].at == t0 + timedelta(minutes=5)
+
+
+async def test_curtailment_respects_deadline_and_override_persistence(
+    hass: HomeAssistant, calls: list[ServiceCall], freezer
+) -> None:
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+
+    executor, coordinator = await _build(hass)
+    doc = validate_document(
+        {
+            "name": "Curtail timing",
+            "kind": "inverter",
+            "version": 2,
+            "actions": {
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": MODE_SELECT},
+                        "data": {"option": "Self"},
+                    }
+                ],
+                "curtail": [
+                    {
+                        "override": "start",
+                        "min_remaining_s": 120,
+                        "service": "switch.turn_on",
+                        "target": {"entity_id": "switch.curtail_override"},
+                    }
+                ],
+                "uncurtail": [
+                    {
+                        "override": "stop",
+                        "service": "switch.turn_off",
+                        "target": {"entity_id": "switch.curtail_override"},
+                    }
+                ],
+            },
+        }
+    )
+    coordinator.profiles[TEST_INVERTER_KEY] = Profile(
+        key=TEST_INVERTER_KEY, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+    coordinator.control_enabled = True
+
+    def _curtail_plan(start: datetime, curtail_w: float) -> Plan:
+        return Plan.from_response(
+            {
+                "status": "ok",
+                "generated_at": start.isoformat(),
+                "emhass_schema_version": "1.0",
+                "plan": [
+                    {
+                        "timestamp": start.isoformat(),
+                        "P_batt": 0,
+                        "P_grid": -1000,
+                        "P_PV_curtailment": curtail_w,
+                    },
+                    {
+                        "timestamp": (start + timedelta(minutes=15)).isoformat(),
+                        "P_batt": 0,
+                    },
+                ],
+            }
+        )
+
+    # With only 60 s left, curtail override is skipped and not persisted as active.
+    coordinator.data = EmhassData(
+        plan=_curtail_plan(t0 - timedelta(minutes=14), 500), last_success=t0
+    )
+    first = await executor.async_apply()
+    assert first.curtail_applied is False
+    assert AXIS_CURTAIL not in executor._override_active
+
+    # Uncurtail without active override skips override: stop.
+    calls.clear()
+    coordinator.data = EmhassData(plan=_curtail_plan(t0, 0), last_success=t0)
+    await executor.async_apply()
+    assert not any(c.data.get("entity_id") == "switch.curtail_override" for c in calls)
+
+    # With plenty of time left, curtail runs and persists AXIS_CURTAIL in _override_active.
+    calls.clear()
+    coordinator.data = EmhassData(plan=_curtail_plan(t0, 500), last_success=t0)
+    second = await executor.async_apply()
+    assert second.curtail_applied is True
+    assert AXIS_CURTAIL in executor._override_active
+
+    restarted = Executor(hass, coordinator)
+    await restarted.async_load()
+    assert AXIS_CURTAIL in restarted._override_active

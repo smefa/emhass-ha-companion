@@ -675,3 +675,90 @@ def test_energypriceforecast_builtin_profile_declares_includes_forecast():
     nordpool_raw = load_yaml(str(BUILTIN_ROOT / "price" / "nordpool_custom.yaml"))
     nordpool = _profile(validate_document(nordpool_raw))
     assert nordpool.includes_forecast is False
+
+
+def test_reconcile_tou_vars_and_step_metadata_validate():
+    from custom_components.emhass_companion.profiles.schema import Profile
+
+    doc = validate_document(
+        {
+            "name": "TOU profile",
+            "kind": "inverter",
+            "version": 2,
+            "control": {
+                "archetype": "tou_rewrite",
+                "dispatch": "reconcile",
+                "tou": {
+                    "horizon_hours": 24,
+                    "max_windows": 7,
+                    "dst_policy": "clamp",
+                },
+            },
+            "vars": {"shared": "ok"},
+            "actions": {
+                "self_consume": {
+                    "vars": {"local": "{{ shared }}"},
+                    "steps": [
+                        {
+                            "id": "mode",
+                            "when": "{{ tou.valid }}",
+                            "service": "select.select_option",
+                            "skip_if_unchanged": True,
+                            "continue_on_error": True,
+                            "override": "stop",
+                            "min_remaining_s": 60,
+                            "clamp_duration_to_slot": "duration",
+                            "target": {"entity_id": "select.mode"},
+                            "data": {"option": "{{ local }}"},
+                        }
+                    ],
+                },
+                "restore": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.mode"},
+                        "data": {"option": "Self"},
+                    }
+                ],
+            },
+        }
+    )
+    profile = Profile(
+        key="inverter/tou_demo",
+        path="tou_demo.yaml",
+        kind="inverter",
+        name=doc["name"],
+        document=doc,
+    )
+    assert profile.defines("self_consume")
+    assert profile.action_vars("self_consume") == {"shared": "ok", "local": "{{ shared }}"}
+    assert len(profile.action_steps("self_consume") or []) == 1
+
+
+@pytest.mark.parametrize(
+    ("control_extra", "step_extra"),
+    [
+        ({"dispatch": "bogus"}, {}),
+        ({"tou": {"dst_policy": "explode"}}, {}),
+        ({}, {"override": "pause"}),
+        ({}, {"min_remaining_s": -1}),
+    ],
+)
+def test_invalid_tou_and_step_metadata_are_rejected(control_extra: dict, step_extra: dict):
+    doc = {
+        "name": "Bad TOU",
+        "kind": "inverter",
+        "version": 2,
+        "control": control_extra,
+        "actions": {
+            "self_consume": [
+                {
+                    "service": "select.select_option",
+                    "target": {"entity_id": "select.mode"},
+                    **step_extra,
+                }
+            ]
+        },
+    }
+    with pytest.raises(ProfileError):
+        validate_document(doc)

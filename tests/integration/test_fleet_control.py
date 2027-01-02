@@ -512,3 +512,107 @@ async def test_a_stale_reading_between_serialized_writes_is_covered_by_the_comma
     )
 
     assert result.allowed_w["battery_1"] < 1500
+
+
+async def test_fleet_handback_resolved_to_restore_bypasses_cooldown_and_invalidates_tou(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    from custom_components.emhass_companion.models import Plan
+    from custom_components.emhass_companion.profiles import Profile
+    from custom_components.emhass_companion.profiles.schema import validate_document
+
+    topology = _phase_site(_controlled(_tester_topology()), phases=("l1", "l2"))
+    entry = await _setup(hass, monkeypatch, topology)
+    coordinator = entry.runtime_data.coordinator
+    executor = entry.runtime_data.executor
+    coordinator.control_enabled = True
+    coordinator.fleet_armed_signature = control_signature(topology)
+    coordinator.battery_control_enabled = {"battery_1": True}
+
+    doc = validate_document(
+        {
+            "name": "Fleet TOU reconcile",
+            "kind": "inverter",
+            "version": 2,
+            "control": {
+                "archetype": "tou_rewrite",
+                "dispatch": "reconcile",
+                "min_write_interval_s": 300,
+                "tou": {"horizon_hours": 24},
+            },
+            "actions": {
+                "force_charge": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "{{ options.mode_select }}"},
+                        "data": {"option": "Charge"},
+                    }
+                ],
+                "self_consume": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "{{ options.mode_select }}"},
+                        "data": {"option": "Self {{ tou.valid }}"},
+                    }
+                ],
+                "restore": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "{{ options.mode_select }}"},
+                        "data": {"option": "Restore {{ tou.valid }}"},
+                    }
+                ],
+            },
+        }
+    )
+    profile_key = topology.inverters[0].control_profile
+    coordinator.profiles[profile_key] = Profile(
+        key=profile_key, path="<test>", kind="inverter", name=doc["name"], document=doc
+    )
+
+    calls: list[dict] = []
+
+    async def _svc(call) -> None:
+        calls.append(dict(call.data))
+
+    hass.services.async_register("select", "select_option", _svc)
+
+    now = dt_util.utcnow()
+    plan = Plan.from_response(
+        {
+            "status": "ok",
+            "generated_at": now.isoformat(),
+            "emhass_schema_version": "1.0",
+            "plan": [
+                {
+                    "timestamp": now.isoformat(),
+                    "P_batt": -2000,
+                    "P_batt_0": -2000,
+                    "P_batt_1": 0,
+                }
+            ],
+        }
+    )
+    coordinator.data = EmhassData(plan=plan, last_success=now)
+    # Apply an initial force_charge for battery_0 to populate _last_applied inside cooldown.
+    inverter_id = topology.batteries[0].inverter_id
+    executor._last_applied[f"battery:{inverter_id}"] = SimpleNamespace(
+        action="force_charge", power_w=2000.0, at=now, handback=False, steps=None
+    )
+
+    # Mark battery_0 SOC unavailable -> per-battery handback resolved to `restore` must bypass
+    # the 300 s cooldown and invalidate TOU even though site decision is healthy.
+    hass.states.async_set(topology.batteries[0].soc_entity, "unavailable")
+    decision = Decision(
+        action=MODE_SELF_CONSUME,
+        at=now + timedelta(seconds=5),
+        batteries={
+            "battery_0": BatteryCommand(action="force_charge", power_w=2000.0),
+            "battery_1": BatteryCommand(action=MODE_SELF_CONSUME, power_w=0.0),
+        },
+    )
+    await executor._async_apply_fleet(decision, topology)
+    assert decision.batteries["battery_0"].action == "restore"
+    assert {"entity_id": "select.mode_0", "option": "Restore False"} in calls

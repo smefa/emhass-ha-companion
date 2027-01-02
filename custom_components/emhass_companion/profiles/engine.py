@@ -8,11 +8,13 @@ other specific integration; that knowledge lives in the profile documents.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+import json
 import logging
 import math
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.core import HomeAssistant
@@ -31,11 +33,42 @@ from ..const import (
     SOURCE_TYPE_ATTRIBUTES,
     SOURCE_TYPE_SERVICE,
     SOURCE_TYPE_TEMPLATE,
+    STEP_OVERRIDE_STOP,
 )
 from ..models import Point, Series, SeriesError, parse_utc
 from .schema import Profile, ProfileError
+from .tou import empty_tou_schedule
 
 _LOGGER = logging.getLogger(__name__)
+
+STEP_META_KEYS: Final = frozenset(
+    {
+        "id",
+        "continue_on_error",
+        "skip_if_unchanged",
+        "override",
+        "min_remaining_s",
+        "clamp_duration_to_slot",
+    }
+)
+_TOGGLE_SERVICES: Final = frozenset(
+    {"switch.turn_on", "switch.turn_off", "homeassistant.turn_on", "homeassistant.turn_off"}
+)
+
+
+class StepExecutionError(ProfileError):
+    """One or more steps failed while executing with continue_on_error."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        executed: list[dict[str, Any]],
+        errors: list[str],
+    ) -> None:
+        super().__init__(message)
+        self.executed = executed
+        self.errors = errors
 
 
 @dataclass(slots=True)
@@ -583,6 +616,47 @@ def action_variables(
 ) -> dict[str, Any]:
     """The template scope one inverter action is rendered against."""
     control = profile.control
+    defaults: dict[str, Any] = {
+        "decision": {
+            "action": action,
+            "intent": "plan",
+            "handback": False,
+            "power_w": round(float(power_w)),
+            "reason": "",
+            "phase_cut_w": 0,
+            "phase_guard_active": ceiling_w is not None,
+        },
+        "slot": {
+            "start": None,
+            "end": None,
+            "duration_s": 0,
+            "step_minutes": 0,
+            "remaining_s": 0,
+            "remaining_min_floor": 0,
+            "remaining_min_ceil": 0,
+        },
+        "health": {
+            "plan_usable": False,
+            "plan_stale": False,
+            "plan_degraded": False,
+            "blind_sources": [],
+            "control_enabled": False,
+            "system_mode": "auto",
+            "optim_status": None,
+        },
+        "plan": None,
+        "last_applied": {
+            "action": None,
+            "power_w": 0,
+            "handback": False,
+            "at": None,
+            "age_s": None,
+            "override_active": False,
+            "steps_by_id": {},
+        },
+    }
+    if control.get("tou"):
+        defaults["tou"] = empty_tou_schedule()
     return {
         "action": action,
         # Ready to write: converted to this profile's unit, signed if the
@@ -607,8 +681,29 @@ def action_variables(
         # set_nodischarge_to_grid. A profile can use it to make a discharge
         # follow the house load instead of forcing a fixed power out.
         "no_discharge_to_grid": False,
+        **defaults,
         **extra,
     }
+
+
+def _is_truthy(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in ("", "false", "0", "no", "off", "none")
+    return bool(value)
+
+
+def _coerce_min_remaining_s(raw: Any, action: str) -> float:
+    if isinstance(raw, bool):
+        raise ProfileError(f"Action '{action}' min_remaining_s must be a number, got bool")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise ProfileError(
+            f"Action '{action}' min_remaining_s resolved to {raw!r}, which is not a number"
+        ) from None
+    if not math.isfinite(value) or value < 0:
+        raise ProfileError(f"Action '{action}' min_remaining_s must be >= 0, got {value}")
+    return value
 
 
 def render_action(
@@ -616,6 +711,9 @@ def render_action(
     profile: Profile,
     options: dict[str, Any],
     action: str,
+    *,
+    continue_on_error: bool = False,
+    errors_out: list[str] | None = None,
     **variables: Any,
 ) -> list[dict[str, Any]]:
     """Render one inverter action into concrete service calls.
@@ -624,7 +722,7 @@ def render_action(
     to know exactly what *would* be called without calling it, and the only way
     to be sure of that is for both paths to produce the calls the same way.
     """
-    steps = profile.actions.get(action)
+    steps = profile.action_steps(action)
     if steps is None:
         raise ProfileError(
             f"Profile '{profile.key}' has no '{action}' action; it defines: "
@@ -635,18 +733,52 @@ def render_action(
         options,
         **action_variables(hass, profile, options, action, **variables),
     )
-    rendered_steps = []
-    for step in steps:
-        rendered = render(hass, step, scope)
-        # Required targets must fail before any service runs. This lets a
-        # profile add a mandatory actuator without silently skipping its write
-        # for installations still using options saved by an older profile.
-        if rendered.pop("required_target", False) and _is_blank(rendered.get("target")):
-            raise ProfileError(
-                f"Profile '{profile.key}' requires target {step.get('target')!r} "
-                f"for '{action}'; reconfigure the inverter entity options"
+    for var_name, var_expr in profile.action_vars(action).items():
+        try:
+            scope[var_name] = render(hass, var_expr, scope)
+        except ProfileError as err:
+            if not continue_on_error:
+                raise
+            if errors_out is not None:
+                errors_out.append(f"var '{var_name}': {err}")
+            _LOGGER.error(
+                "Profile '%s' var '%s' failed for '%s': %s", profile.key, var_name, action, err
             )
-        rendered_steps.append(rendered)
+
+    rendered_steps: list[dict[str, Any]] = []
+    for step in steps:
+        try:
+            if "when" in step:
+                when_val = render(hass, step["when"], scope)
+                if not _is_truthy(when_val):
+                    continue
+            step_template = {key: item for key, item in step.items() if key != "when"}
+            rendered = render(hass, step_template, scope)
+            # Required targets must fail before any service runs. This lets a
+            # profile add a mandatory actuator without silently skipping its write
+            # for installations still using options saved by an older profile.
+            if rendered.pop("required_target", False) and _is_blank(rendered.get("target")):
+                raise ProfileError(
+                    f"Profile '{profile.key}' requires target {step.get('target')!r} "
+                    f"for '{action}'; reconfigure the inverter entity options"
+                )
+            if "min_remaining_s" in rendered and rendered["min_remaining_s"] is not None:
+                rendered["min_remaining_s"] = _coerce_min_remaining_s(
+                    rendered["min_remaining_s"], action
+                )
+            rendered_steps.append(rendered)
+        except ProfileError as err:
+            if not continue_on_error:
+                raise
+            if errors_out is not None:
+                errors_out.append(f"{step.get('service', 'step')}: {err}")
+            _LOGGER.error(
+                "Profile '%s' step '%s' failed to render for '%s': %s",
+                profile.key,
+                step.get("service", "step"),
+                action,
+                err,
+            )
     return rendered_steps
 
 
@@ -679,6 +811,30 @@ def step_is_skipped(step: dict[str, Any]) -> bool:
     return aim is not None and _is_blank(aim)
 
 
+def strip_step_metadata(step: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a rendered step without engine-only metadata keys."""
+    return {key: value for key, value in step.items() if key not in STEP_META_KEYS}
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+def normalize_steps(steps: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """Return non-skipped rendered steps stripped of engine metadata for comparison."""
+    return tuple(strip_step_metadata(step) for step in steps if not step_is_skipped(step))
+
+
+def step_state_key(step: dict[str, Any]) -> str:
+    """Stable key identifying the target state slot a step writes to."""
+    service = str(step.get("service") or "")
+    target = step.get("target") or {}
+    data = step.get("data") or {}
+    aim = target or ({"entity_id": data["entity_id"]} if "entity_id" in data else {})
+    group = service.partition(".")[0] if service in _TOGGLE_SERVICES else service
+    return f"{group}:{_canonical_json(aim)}"
+
+
 def without_skipped_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The steps that would actually be sent, dropping unset-target ones."""
     return [step for step in steps if not step_is_skipped(step)]
@@ -694,7 +850,19 @@ def steps_are_noop(steps: list[dict[str, Any]]) -> bool:
     return bool(steps) and all(step_is_skipped(step) for step in steps)
 
 
-async def async_execute_steps(hass: HomeAssistant, steps: list[dict[str, Any]]) -> None:
+async def async_execute_steps(
+    hass: HomeAssistant,
+    steps: list[dict[str, Any]],
+    *,
+    continue_on_error: bool = False,
+    slot_end: datetime | None = None,
+    override_active: bool | None = None,
+    is_restore: bool = False,
+    force_refresh: bool = False,
+    last_step_state: dict[str, dict[str, Any]] | None = None,
+    skipped_deadline_out: list[dict[str, Any]] | None = None,
+    skipped_deadline_indices: set[int] | None = None,
+) -> list[dict[str, Any]]:
     """Execute rendered service calls in order.
 
     A step that aims somewhere, but whose aim renders to nothing, is skipped
@@ -702,23 +870,142 @@ async def async_execute_steps(hass: HomeAssistant, steps: list[dict[str, Any]]) 
     it, so sending one anyway turns an option the profile's own notes invite
     the user to leave unset into an error on every single apply. A step with
     no aim at all is left alone (see ``step_is_skipped``).
+
+    Returns a list of records for steps that actually executed. When
+    ``continue_on_error`` (or per-step ``continue_on_error: true``) is set,
+    failures are collected and raised together as :class:`StepExecutionError`
+    after the remaining steps have been attempted.
     """
-    for step in steps:
-        domain, _, service = str(step["service"]).partition(".")
+    executed: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for idx, step in enumerate(steps):
+        service_name = str(step["service"])
+        domain, _, service = service_name.partition(".")
         if not domain or not service:
-            raise ProfileError(f"Invalid service name: {step['service']!r}")
-        data = step.get("data") or {}
-        target = step.get("target") or {}
+            err_msg = f"Invalid service name: {step['service']!r}"
+            if continue_on_error or step.get("continue_on_error"):
+                _LOGGER.error(err_msg)
+                errors.append(err_msg)
+                continue
+            raise ProfileError(err_msg)
+
+        data = dict(step.get("data") or {})
+        target = dict(step.get("target") or {})
         if step_is_skipped(step):
-            _LOGGER.debug("Skipping %s: nothing to aim it at (unset option?)", step["service"])
+            _LOGGER.debug("Skipping %s: nothing to aim it at (unset option?)", service_name)
             continue
-        await hass.services.async_call(
-            domain,
-            service,
-            data,
-            blocking=True,
-            target=target,
+
+        override = step.get("override")
+        if override == STEP_OVERRIDE_STOP and not is_restore and override_active is False:
+            _LOGGER.debug("Skipping %s: no active override to stop", service_name)
+            continue
+
+        if slot_end is not None and not is_restore:
+            remaining_s = (slot_end - dt_util.utcnow()).total_seconds()
+            min_rem = step.get("min_remaining_s")
+            if min_rem is not None and remaining_s < float(min_rem):
+                _LOGGER.debug(
+                    "Skipping %s: %.1fs remaining is below min_remaining_s %.1fs",
+                    service_name,
+                    remaining_s,
+                    float(min_rem),
+                )
+                if skipped_deadline_out is not None:
+                    skipped_deadline_out.append(step)
+                if skipped_deadline_indices is not None:
+                    skipped_deadline_indices.add(idx)
+                continue
+            if clamp_field := step.get("clamp_duration_to_slot"):
+                max_min = int(remaining_s // 60)
+                if max_min < 1:
+                    _LOGGER.debug(
+                        "Skipping %s: %.1fs remaining in slot (< 1 min)",
+                        service_name,
+                        remaining_s,
+                    )
+                    if skipped_deadline_out is not None:
+                        skipped_deadline_out.append(step)
+                    if skipped_deadline_indices is not None:
+                        skipped_deadline_indices.add(idx)
+                    continue
+                if clamp_field in data:
+                    raw_dur = data[clamp_field]
+                    if isinstance(raw_dur, bool):
+                        err_msg = f"Step {service_name} {clamp_field} must be numeric, got bool"
+                        if continue_on_error or step.get("continue_on_error"):
+                            _LOGGER.error(err_msg)
+                            errors.append(err_msg)
+                            continue
+                        raise ProfileError(err_msg)
+                    try:
+                        dur_val = int(float(raw_dur))
+                    except (TypeError, ValueError):
+                        err_msg = f"Step {service_name} {clamp_field} is not numeric: {raw_dur!r}"
+                        if continue_on_error or step.get("continue_on_error"):
+                            _LOGGER.error(err_msg)
+                            errors.append(err_msg)
+                            continue
+                        raise ProfileError(err_msg) from None
+                    clamped = min(dur_val, max_min)
+                    if clamped < 1:
+                        _LOGGER.debug(
+                            "Skipping %s: clamped %s is %d", service_name, clamp_field, clamped
+                        )
+                        if skipped_deadline_out is not None:
+                            skipped_deadline_out.append(step)
+                        if skipped_deadline_indices is not None:
+                            skipped_deadline_indices.add(idx)
+                        continue
+                    data[clamp_field] = clamped
+
+        state_key = step_state_key(step)
+        fingerprint = {
+            "service": service_name,
+            "target": copy.deepcopy(target),
+            "data": copy.deepcopy(data),
+        }
+        if (
+            not is_restore
+            and not force_refresh
+            and step.get("skip_if_unchanged")
+            and last_step_state is not None
+            and last_step_state.get(state_key) == fingerprint
+        ):
+            _LOGGER.debug("Skipping %s: unchanged step state", service_name)
+            continue
+
+        try:
+            await hass.services.async_call(
+                domain,
+                service,
+                copy.deepcopy(data),
+                blocking=True,
+                target=copy.deepcopy(target),
+            )
+        except Exception as err:
+            if continue_on_error or step.get("continue_on_error"):
+                _LOGGER.error("Step %s failed: %s", service_name, err)
+                errors.append(f"{service_name}: {err}")
+                continue
+            raise
+
+        executed.append(
+            {
+                "service": service_name,
+                "target": fingerprint["target"],
+                "data": fingerprint["data"],
+                "at": dt_util.utcnow().isoformat(),
+                "id": step.get("id"),
+                "override": override,
+            }
         )
+        if last_step_state is not None:
+            last_step_state[state_key] = fingerprint
+
+    if errors:
+        raise StepExecutionError("; ".join(errors), executed=executed, errors=errors)
+    return executed
 
 
 def resolve_sensors(

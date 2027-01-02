@@ -23,6 +23,7 @@ from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -32,7 +33,14 @@ from .const import (
     ACTION_RESTORE,
     ACTION_UNCURTAIL,
     COMMAND_REFRESH_FRACTION,
+    DECISION_INTENT_FALLBACK,
+    DECISION_INTENT_GUARD,
+    DECISION_INTENT_MANUAL,
+    DECISION_INTENT_PLAN,
     DEFAULT_POWER_DEADBAND_W,
+    DISPATCH_COMMAND,
+    DISPATCH_RECONCILE,
+    DOMAIN,
     EVENT_INVERTER_WRITE,
     LIFETIME_PERSISTENT,
     LOAD_MODE_FORCE_ON,
@@ -41,6 +49,8 @@ from .const import (
     MODE_FORCE_DISCHARGE,
     MODE_IDLE,
     MODE_SELF_CONSUME,
+    STEP_OVERRIDE_START,
+    STEP_OVERRIDE_STOP,
 )
 from .coordinator import EmhassCoordinator
 from .deferrable import DeferrableRuntime, resolve_should_run
@@ -60,14 +70,23 @@ from .phase_guard import FleetRequest, clamp_blocker, clamp_charge
 from .profiles import (
     Profile,
     ProfileError,
+    StepExecutionError,
     async_execute_steps,
+    compile_tou_schedule,
+    empty_tou_schedule,
+    normalize_steps,
+    render,
     render_action,
+    resolve_tou_config,
+    step_is_skipped,
     steps_are_noop,
-    without_skipped_steps,
+    strip_step_metadata,
 )
 from .strategy import decide_battery, decide_curtailment, decide_fleet_battery
 
 _LOGGER = logging.getLogger(__name__)
+
+_EXECUTOR_STORE_VERSION: Final = 1
 
 # Keys into Executor._last_applied. Two independent write-suppression tracks,
 # since a curtailment write must never be suppressed by the battery's deadband
@@ -102,6 +121,7 @@ class BatteryCommand:
     """How much of ``planned_w`` the phase guard took away."""
 
     safety_refusal: bool = False
+    handback: bool = False
 
     def as_attributes(self) -> dict[str, Any]:
         return {
@@ -163,6 +183,18 @@ class Decision:
     batteries: dict[str, BatteryCommand] = field(default_factory=dict)
     """Battery id -> command, on a multi-inverter site. Empty on a single-inverter site."""
 
+    intent: str = DECISION_INTENT_PLAN
+    battery_applied: bool = False
+    curtail_applied: bool = False
+
+    @property
+    def handback(self) -> bool:
+        """Whether this decision intentionally hands control back to the inverter."""
+        return self.action == MODE_SELF_CONSUME and self.intent in (
+            DECISION_INTENT_FALLBACK,
+            DECISION_INTENT_MANUAL,
+        )
+
     def as_attributes(self) -> dict[str, Any]:
         attributes = self._single_attributes()
         if self.batteries:
@@ -178,6 +210,9 @@ class Decision:
             "power_w": round(self.power_w),
             "reason": self.reason,
             "applied": self.applied,
+            "battery_applied": self.battery_applied,
+            "curtail_applied": self.curtail_applied,
+            "intent": self.intent,
             "loads": self.loads,
             "steps": self.steps,
             "error": self.error,
@@ -197,6 +232,8 @@ class _Command:
     action: str
     power_w: float
     at: datetime
+    handback: bool = False
+    steps: tuple[dict[str, Any], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +268,10 @@ class _FleetWrite:
     profile: Profile
     target: _Target
     command: BatteryCommand
+    render_steps: list[dict[str, Any]] = field(default_factory=list)
+    slot_end: datetime | None = None
+    handback: bool = False
+    render_errors: list[str] = field(default_factory=list)
 
 
 class Executor:
@@ -282,6 +323,137 @@ class Executor:
         # re-evaluated against the latest plan once the cooldown lapses.
         self._unsub_cooldown: Callable[[], None] | None = None
         self._cooldown_scheduled_at: datetime | None = None
+        # Axes with an active timed override started by Companion.
+        self._override_active: set[str] = set()
+        # Per-axis last actually executed step fingerprints (for skip_if_unchanged).
+        self._last_step_state: dict[str, dict[str, dict[str, Any]]] = {}
+        # Per-axis last actually executed step records keyed by step `id`.
+        self._last_steps_by_id: dict[str, dict[str, dict[str, Any]]] = {}
+        entry = getattr(coordinator, "config_entry", None)
+        entry_id = getattr(entry, "entry_id", None)
+        self._store: Store[dict[str, Any]] | None = (
+            Store(hass, _EXECUTOR_STORE_VERSION, f"{DOMAIN}_{entry_id}_executor")
+            if isinstance(entry_id, str) and entry_id
+            else None
+        )
+        self._saved_state: dict[str, Any] | None = None
+
+    @property
+    def has_held_axes(self) -> bool:
+        """Whether this executor currently owns any hardware axis."""
+        return bool(self._held)
+
+    def _serialized_state(self) -> dict[str, Any]:
+        return {
+            "held": sorted(self._held),
+            "override_active": sorted(self._override_active),
+            "fleet_owned": {
+                axis: {
+                    "profile_key": owned.profile_key,
+                    "battery_name": owned.battery_name,
+                    "target": {
+                        "options": owned.target.options,
+                        "soc": owned.target.soc,
+                        "soc_target": owned.target.soc_target,
+                    },
+                }
+                for axis, owned in sorted(self._fleet_owned.items())
+            },
+        }
+
+    async def async_load(self) -> None:
+        """Restore persisted axis ownership and active override state."""
+        if self._store is None:
+            return
+        try:
+            data = await self._store.async_load()
+        except Exception as err:  # noqa: BLE001 - unreadable state must not break setup
+            _LOGGER.warning("Could not load executor state: %s", err)
+            return
+        if not isinstance(data, Mapping):
+            return
+        held = data.get("held")
+        if isinstance(held, list):
+            self._held = {item for item in held if isinstance(item, str)}
+        overrides = data.get("override_active")
+        if isinstance(overrides, list):
+            self._override_active = {item for item in overrides if isinstance(item, str)}
+        fleet_owned = data.get("fleet_owned")
+        if isinstance(fleet_owned, Mapping):
+            restored: dict[str, _Owned] = {}
+            for axis, raw in fleet_owned.items():
+                if not isinstance(axis, str) or not isinstance(raw, Mapping):
+                    continue
+                profile_key = raw.get("profile_key")
+                battery_name = raw.get("battery_name")
+                target_raw = raw.get("target")
+                if (
+                    not isinstance(profile_key, str)
+                    or not isinstance(battery_name, str)
+                    or not isinstance(target_raw, Mapping)
+                ):
+                    continue
+                options_raw = target_raw.get("options")
+                soc_raw = target_raw.get("soc")
+                soc_target_raw = target_raw.get("soc_target")
+                restored[axis] = _Owned(
+                    profile_key=profile_key,
+                    battery_name=battery_name,
+                    target=_Target(
+                        options=dict(options_raw) if isinstance(options_raw, Mapping) else {},
+                        soc=float(soc_raw) if isinstance(soc_raw, (int, float)) else None,
+                        soc_target=(
+                            float(soc_target_raw)
+                            if isinstance(soc_target_raw, (int, float))
+                            else 0.0
+                        ),
+                    ),
+                )
+            self._fleet_owned = restored
+        self._saved_state = self._serialized_state()
+
+    async def _async_save_state(self) -> None:
+        if self._store is None:
+            return
+        payload = self._serialized_state()
+        if payload == self._saved_state:
+            return
+        try:
+            await self._store.async_save(payload)
+            self._saved_state = payload
+        except Exception as err:  # noqa: BLE001 - storage failure must not block control
+            _LOGGER.warning("Could not persist executor state: %s", err)
+
+    def _update_override_and_step_state(self, axis: str, executed: list[dict[str, Any]]) -> None:
+        for rec in executed:
+            override = rec.get("override")
+            if override == STEP_OVERRIDE_START:
+                self._override_active.add(axis)
+            elif override == STEP_OVERRIDE_STOP:
+                self._override_active.discard(axis)
+            if step_id := rec.get("id"):
+                self._last_steps_by_id.setdefault(axis, {})[str(step_id)] = {
+                    "service": rec["service"],
+                    "target": rec["target"],
+                    "data": rec["data"],
+                    "at": rec["at"],
+                }
+
+    def _display_steps(
+        self, axis: str, steps: list[dict[str, Any]], *, is_restore: bool = False
+    ) -> list[dict[str, Any]]:
+        visible: list[dict[str, Any]] = []
+        for step in steps:
+            if step_is_skipped(step):
+                continue
+            if (
+                step.get("override") == STEP_OVERRIDE_STOP
+                and not is_restore
+                and axis not in self._override_active
+            ):
+                continue
+            visible.append(strip_step_metadata(step))
+        return visible
 
     def _note_would_write(
         self,
@@ -297,6 +469,8 @@ class Executor:
         options: Mapping[str, Any] | None,
         now: datetime,
         safety_cut: bool = False,
+        handback: bool = False,
+        steps: list[dict[str, Any]] | None = None,
     ) -> None:
         """Announce a write the gate held back, if it would have gone out."""
         if self._should_issue(
@@ -306,10 +480,18 @@ class Executor:
             profile=profile,
             now=now,
             safety_cut=safety_cut,
+            handback=handback,
+            steps=steps,
             options=options,
             ledger=self._dry_applied,
         ):
-            self._dry_applied[axis] = _Command(action, power_w, now)
+            self._dry_applied[axis] = _Command(
+                action,
+                power_w,
+                now,
+                handback=handback,
+                steps=normalize_steps(steps) if steps is not None else None,
+            )
             self._fire_write(
                 kind,
                 action,
@@ -375,6 +557,283 @@ class Executor:
         async with self._lock:
             return await self._async_apply()
 
+    def _slot_info(self, now: datetime) -> tuple[dict[str, Any], datetime | None]:
+        data = getattr(self.coordinator, "data", None)
+        plan = data.plan if data is not None else None
+        fallback_td = timedelta(minutes=max(1, int(self.coordinator.config.time_step_minutes)))
+        if plan is None or not plan.rows:
+            return (
+                {
+                    "start": None,
+                    "end": None,
+                    "duration_s": 0,
+                    "step_minutes": round(fallback_td.total_seconds() / 60),
+                    "remaining_s": 0,
+                    "remaining_min_floor": 0,
+                    "remaining_min_ceil": 0,
+                },
+                None,
+            )
+        row = plan.row_at(now)
+        if row is None:
+            step_td = plan.step or fallback_td
+            return (
+                {
+                    "start": None,
+                    "end": None,
+                    "duration_s": 0,
+                    "step_minutes": max(1, round(step_td.total_seconds() / 60)),
+                    "remaining_s": 0,
+                    "remaining_min_floor": 0,
+                    "remaining_min_ceil": 0,
+                },
+                None,
+            )
+        step_td = plan.step or fallback_td
+        slot_start = row.timestamp
+        next_ts = plan.next_timestamp_after(slot_start)
+        slot_end = next_ts if next_ts is not None else slot_start + step_td
+        duration_s = max(0, round((slot_end - slot_start).total_seconds()))
+        remaining_s = max(0, int((slot_end - now).total_seconds()))
+        return (
+            {
+                "start": slot_start.isoformat(),
+                "end": slot_end.isoformat(),
+                "duration_s": duration_s,
+                "step_minutes": max(1, round(step_td.total_seconds() / 60)),
+                "remaining_s": remaining_s,
+                "remaining_min_floor": remaining_s // 60,
+                "remaining_min_ceil": math.ceil(remaining_s / 60) if remaining_s > 0 else 0,
+            },
+            slot_end,
+        )
+
+    def _plan_context(
+        self, now: datetime, *, battery_id: str | None = None
+    ) -> dict[str, Any] | None:
+        data = getattr(self.coordinator, "data", None)
+        plan = data.plan if data is not None else None
+        if plan is None or not plan.rows:
+            return None
+        current_row = plan.row_at(now)
+        if current_row is None:
+            return None
+        start_idx = next(
+            (idx for idx, candidate in enumerate(plan.rows) if candidate is current_row),
+            None,
+        )
+        if start_idx is None:
+            return None
+        step_td = plan.step or timedelta(
+            minutes=max(1, int(self.coordinator.config.time_step_minutes))
+        )
+        rows: list[dict[str, Any]] = []
+        for idx in range(start_idx, len(plan.rows)):
+            row = plan.rows[idx]
+            next_ts = (
+                plan.rows[idx + 1].timestamp
+                if idx + 1 < len(plan.rows)
+                else row.timestamp + step_td
+            )
+            if battery_id is not None and row.fleet is not None:
+                p_batt = row.fleet.battery_power_w.get(battery_id)
+                soc = row.fleet.battery_soc.get(battery_id)
+            else:
+                p_batt = row.p_batt
+                soc = row.soc
+            rows.append(
+                {
+                    "timestamp": row.timestamp.isoformat(),
+                    "end": next_ts.isoformat(),
+                    "p_batt": p_batt,
+                    "p_grid": row.p_grid,
+                    "p_pv": row.p_pv,
+                    "p_load": row.p_load,
+                    "p_hybrid_inverter": row.p_hybrid_inverter,
+                    "p_pv_curtailment": row.p_pv_curtailment,
+                    "soc": soc,
+                }
+            )
+        return {
+            "generated_at": plan.generated_at.isoformat(),
+            "step_minutes": max(1, round(step_td.total_seconds() / 60)),
+            "optim_status": plan.optim_status,
+            "current": rows[0] if rows else None,
+            "rows": rows,
+        }
+
+    def _health_context(self) -> dict[str, Any]:
+        data = getattr(self.coordinator, "data", None)
+        plan = data.plan if data is not None else None
+        blind = list(self.coordinator.blind_sources or ())
+        return {
+            "plan_usable": self._plan_usable(),
+            "plan_stale": bool(self.coordinator.plan_is_stale),
+            "plan_degraded": bool(self.coordinator.plan_is_degraded),
+            "blind_sources": blind,
+            "control_enabled": self.control_enabled,
+            "system_mode": self.system_mode,
+            "optim_status": plan.optim_status if plan is not None else None,
+        }
+
+    def _last_applied_context(self, axis: str, now: datetime) -> dict[str, Any]:
+        last = self._last_applied.get(axis)
+        return {
+            "action": last.action if last is not None else None,
+            "power_w": round(last.power_w) if last is not None else 0,
+            "handback": getattr(last, "handback", False) if last is not None else False,
+            "at": last.at.isoformat() if last is not None else None,
+            "age_s": round((now - last.at).total_seconds(), 1) if last is not None else None,
+            "override_active": axis in self._override_active,
+            "steps_by_id": dict(self._last_steps_by_id.get(axis, {})),
+        }
+
+    def _restore_context(
+        self,
+        profile: Profile,
+        options: Mapping[str, Any],
+        axis: str,
+        action: str,
+        reason: str,
+        now: datetime,
+        *,
+        battery_id: str | None = None,
+    ) -> dict[str, Any]:
+        slot, _ = self._slot_info(now)
+        context: dict[str, Any] = {
+            "decision": {
+                "action": action,
+                "intent": DECISION_INTENT_FALLBACK,
+                "handback": True,
+                "power_w": 0,
+                "reason": reason,
+                "phase_cut_w": 0,
+                "phase_guard_active": False,
+            },
+            "slot": slot,
+            "health": self._health_context(),
+            "plan": self._plan_context(now, battery_id=battery_id),
+            "last_applied": self._last_applied_context(axis, now),
+        }
+        if profile.control.get("tou"):
+            context["tou"] = empty_tou_schedule()
+        return context
+
+    def _is_expiring_refresh(
+        self,
+        *,
+        axis: str,
+        action: str,
+        profile: Profile | None,
+        now: datetime,
+        options: Mapping[str, Any] | None = None,
+    ) -> bool:
+        if profile is None or action not in _EXPIRING_ACTIONS:
+            return False
+        control = profile.control_for(options)
+        if control.get("lifetime", LIFETIME_PERSISTENT) == LIFETIME_PERSISTENT:
+            return False
+        last = self._last_applied.get(axis)
+        if last is None or last.action != action:
+            return False
+        lifetime_s = float(control["duration_min"]) * 60
+        return (now - last.at).total_seconds() >= lifetime_s * COMMAND_REFRESH_FRACTION
+
+    def _record_last_applied(
+        self,
+        axis: str,
+        action: str,
+        power_w: float,
+        now: datetime,
+        *,
+        handback: bool,
+        steps: list[dict[str, Any]],
+        executed: list[dict[str, Any]],
+    ) -> None:
+        prev = self._last_applied.get(axis)
+        applied_at = now if executed or prev is None else prev.at
+        self._last_applied[axis] = _Command(
+            action,
+            power_w,
+            applied_at,
+            handback=handback,
+            steps=normalize_steps(steps),
+        )
+
+    def _action_context(
+        self,
+        profile: Profile,
+        options: Mapping[str, Any],
+        axis: str,
+        decision: Decision,
+        now: datetime,
+        *,
+        action: str,
+        power_w: float,
+        ceiling_w: float | None,
+        battery_id: str | None = None,
+        battery_command: BatteryCommand | None = None,
+        handback: bool | None = None,
+    ) -> tuple[dict[str, Any], datetime | None]:
+        slot, slot_end = self._slot_info(now)
+        phase_cut_w = (
+            battery_command.phase_cut_w if battery_command is not None else decision.phase_cut_w
+        )
+        intent = decision.intent
+        if battery_command is not None and battery_command.phase_cut_w > 0:
+            intent = DECISION_INTENT_GUARD
+        effective_handback = decision.handback if handback is None else handback
+        reason = battery_command.reason if battery_command is not None else decision.reason
+        extra: dict[str, Any] = {
+            "decision": {
+                "action": action,
+                "intent": intent,
+                "handback": effective_handback,
+                "power_w": round(float(power_w)),
+                "reason": reason,
+                "phase_cut_w": round(float(phase_cut_w)),
+                "phase_guard_active": phase_cut_w > 0,
+            },
+            "slot": slot,
+            "health": self._health_context(),
+            "plan": self._plan_context(now, battery_id=battery_id),
+            "last_applied": self._last_applied_context(axis, now),
+        }
+        if profile.control.get("tou"):
+            tou_cfg = resolve_tou_config(self.hass, profile, options, render)
+            if tou_cfg is not None:
+                data = getattr(self.coordinator, "data", None)
+                plan = data.plan if data is not None else None
+                current_override_mode: str | None = None
+                current_override_w: float | None = None
+                current_only = False
+                if intent == DECISION_INTENT_MANUAL and action == MODE_IDLE:
+                    current_override_mode = "idle"
+                    current_override_w = 0.0
+                    current_only = True
+                elif intent == DECISION_INTENT_GUARD or ceiling_w is not None:
+                    current_override_mode = {
+                        MODE_FORCE_CHARGE: "charge",
+                        MODE_FORCE_DISCHARGE: "discharge",
+                        MODE_IDLE: "idle",
+                    }.get(action)
+                    current_override_w = abs(float(power_w))
+                extra["tou"] = compile_tou_schedule(
+                    plan,
+                    now,
+                    tou_cfg,
+                    tz=dt_util.get_default_time_zone(),
+                    fallback_step_minutes=self.coordinator.config.time_step_minutes,
+                    round_to=float(profile.control_for(options)["round_to"]),
+                    ceiling_w=ceiling_w,
+                    battery_id=battery_id,
+                    current_override_mode=current_override_mode,
+                    current_override_w=current_override_w,
+                    current_only=current_only,
+                    valid_plan=self._plan_usable() and not effective_handback,
+                )
+        return extra, slot_end
+
     async def _async_apply(self) -> Decision:
         decision = self._decide()
         decision.at = dt_util.utcnow()
@@ -385,12 +844,15 @@ class Executor:
         profile = self._inverter_profile()
         resolved_action = decision.action
         battery_steps: list[dict[str, Any]] = []
+        battery_render_errors: list[str] = []
+        slot_end: datetime | None = None
         curtail_action = ACTION_UNCURTAIL
         curtail_steps: list[dict[str, Any]] = []
 
         if profile is None:
             decision.curtail = None
         else:
+            options = self.coordinator.config.inverter.options
             # A phase-guard cap is a ceiling on what is written, not just on
             # what was decided: the profile's boost and rounding come after
             # the clamp, and must not take the command back over it.
@@ -398,41 +860,73 @@ class Executor:
             write_w = (
                 math.floor(decision.power_w) if ceiling_w is not None else round(decision.power_w)
             )
-            resolved_action = self._resolve_action(profile, decision.action, write_w, ceiling_w)
-            if resolved_action != decision.action:
-                decision.rules.append(
-                    f"{decision.action}→{resolved_action}: profile has no usable "
-                    f"'{decision.action}' action"
-                )
+            extra_vars: dict[str, Any] = {}
             try:
-                battery_steps = render_action(
-                    self.hass,
+                extra_vars, slot_end = self._action_context(
                     profile,
-                    self.coordinator.config.inverter.options,
-                    resolved_action,
+                    options,
+                    AXIS_BATTERY,
+                    decision,
+                    decision.at,
+                    action=decision.action,
                     power_w=write_w,
                     ceiling_w=ceiling_w,
-                    soc=self.coordinator.soc_percent,
-                    soc_target=self.coordinator.config.battery.soc_target * 100,
-                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                    handback=decision.handback,
                 )
             except ProfileError as err:
                 decision.error = str(err)
-                _LOGGER.error("Cannot resolve inverter action: %s", err)
+                _LOGGER.error("Cannot build inverter action context: %s", err)
+                extra_vars = {}
+
+            if decision.error is None:
+                resolved_action, battery_steps, battery_render_errors = (
+                    self._resolve_and_render_action(
+                        profile,
+                        decision.action,
+                        write_w,
+                        ceiling_w,
+                        handback=decision.handback,
+                        extra_vars=extra_vars,
+                    )
+                )
+                if resolved_action != decision.action:
+                    decision.rules.append(
+                        f"{decision.action}→{resolved_action}: "
+                        + (
+                            "handing control back"
+                            if decision.handback and resolved_action == ACTION_RESTORE
+                            else f"profile has no usable '{decision.action}' action"
+                        )
+                    )
+                if battery_render_errors:
+                    msg = "; ".join(battery_render_errors)
+                    decision.error = msg
+                    _LOGGER.error("Cannot resolve inverter action: %s", msg)
 
             if profile.defines(ACTION_CURTAIL) and profile.defines(ACTION_UNCURTAIL):
                 curtail_action = ACTION_CURTAIL if decision.curtail else ACTION_UNCURTAIL
                 try:
+                    curtail_extra, _ = self._action_context(
+                        profile,
+                        options,
+                        AXIS_CURTAIL,
+                        decision,
+                        decision.at,
+                        action=curtail_action,
+                        power_w=0,
+                        ceiling_w=None,
+                    )
                     curtail_steps = render_action(
                         self.hass,
                         profile,
-                        self.coordinator.config.inverter.options,
+                        options,
                         curtail_action,
                         power_w=0,
                         curtail_w=round(decision.curtail_w),
                         soc=self.coordinator.soc_percent,
                         soc_target=self.coordinator.config.battery.soc_target * 100,
                         no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                        **curtail_extra,
                     )
                 except ProfileError as err:
                     decision.error = f"{decision.error}; {err}" if decision.error else str(err)
@@ -444,7 +938,7 @@ class Executor:
                 decision.curtail = None
 
         if steps_are_noop(battery_steps):
-            # _resolve_action found nothing to fall back to either: say so,
+            # _resolve_and_render_action found nothing to fall back to either: say so,
             # and send nothing, so nothing is recorded as applied.
             msg = (
                 f"'{resolved_action}' has no target configured, so no command was sent; "
@@ -454,7 +948,12 @@ class Executor:
             _LOGGER.warning("Cannot apply inverter action: %s", msg)
             battery_steps = []
 
-        decision.steps = without_skipped_steps([*battery_steps, *curtail_steps])
+        decision.steps = [
+            *self._display_steps(
+                AXIS_BATTERY, battery_steps, is_restore=(resolved_action == ACTION_RESTORE)
+            ),
+            *self._display_steps(AXIS_CURTAIL, curtail_steps),
+        ]
 
         if not self.control_enabled:
             # Turning the gate off mid-session is a handover, not just a stop:
@@ -482,7 +981,13 @@ class Executor:
 
         self._dry_applied.clear()
         await self._async_execute(
-            decision, resolved_action, battery_steps, curtail_action, curtail_steps
+            decision,
+            resolved_action,
+            battery_steps,
+            curtail_action,
+            curtail_steps,
+            slot_end=slot_end,
+            battery_render_errors=battery_render_errors,
         )
         self._record(decision)
         return decision
@@ -498,9 +1003,16 @@ class Executor:
     ) -> None:
         options = self.coordinator.config.inverter.options
         now = decision.at or dt_util.utcnow()
-        for axis, action, power_w, steps in (
-            (AXIS_BATTERY, battery_action, decision.power_w, battery_steps),
-            (AXIS_CURTAIL, curtail_action, decision.curtail_w, curtail_steps),
+        for axis, action, power_w, steps, safety_cut, handback in (
+            (
+                AXIS_BATTERY,
+                battery_action,
+                decision.power_w,
+                battery_steps,
+                decision.phase_cut_w > 0,
+                decision.handback,
+            ),
+            (AXIS_CURTAIL, curtail_action, decision.curtail_w, curtail_steps, False, False),
         ):
             if steps:
                 self._note_would_write(
@@ -512,6 +1024,9 @@ class Executor:
                     profile=profile,
                     options=options,
                     now=now,
+                    safety_cut=safety_cut,
+                    handback=handback,
+                    steps=steps,
                 )
 
     async def async_restore(self, reason: str) -> None:
@@ -565,19 +1080,39 @@ class Executor:
             self._held.discard(AXIS_CURTAIL)
             return
 
+        now = dt_util.utcnow()
+        restore_ctx = self._restore_context(
+            profile,
+            self.coordinator.config.inverter.options,
+            AXIS_CURTAIL,
+            ACTION_UNCURTAIL,
+            reason,
+            now,
+        )
+        render_errors: list[str] = []
         try:
             steps = render_action(
                 self.hass,
                 profile,
                 self.coordinator.config.inverter.options,
                 ACTION_UNCURTAIL,
+                continue_on_error=True,
+                errors_out=render_errors,
                 power_w=0,
                 curtail_w=0,
                 soc=self.coordinator.soc_percent,
                 soc_target=self.coordinator.config.battery.soc_target * 100,
                 no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                **restore_ctx,
             )
-            if steps_are_noop(steps):
+            if not steps and not render_errors:
+                msg = f"restore rendered no steps for '{ACTION_UNCURTAIL}'"
+                _LOGGER.error("Could not restore curtailment (%s): %s", reason, msg)
+                self._last_step_state.pop(AXIS_CURTAIL, None)
+                self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=False, error=msg)
+                await self._async_save_state()
+                return
+            if steps and steps_are_noop(steps) and not render_errors:
                 # Unset target: nothing was undone, and asking again every
                 # cycle would not change that.
                 _LOGGER.warning(
@@ -586,18 +1121,48 @@ class Executor:
                     ACTION_UNCURTAIL,
                 )
                 self._held.discard(AXIS_CURTAIL)
+                self._override_active.discard(AXIS_CURTAIL)
+                self._last_step_state.pop(AXIS_CURTAIL, None)
+                self._last_steps_by_id.pop(AXIS_CURTAIL, None)
+                await self._async_save_state()
                 return
-            await async_execute_steps(self.hass, steps)
+            if steps:
+                executed = await async_execute_steps(
+                    self.hass, steps, continue_on_error=True, is_restore=True
+                )
+                self._update_override_and_step_state(AXIS_CURTAIL, executed)
+        except StepExecutionError as err:
+            self._update_override_and_step_state(AXIS_CURTAIL, err.executed)
+            all_errors = [*render_errors, *err.errors]
+            msg = "; ".join(all_errors)
+            _LOGGER.error("Could not restore curtailment (%s): %s", reason, msg)
+            self._last_step_state.pop(AXIS_CURTAIL, None)
+            self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=False, error=msg)
+            await self._async_save_state()
+            return
         except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
             _LOGGER.error("Could not restore curtailment (%s): %s", reason, err)
+            self._last_step_state.pop(AXIS_CURTAIL, None)
             self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=False, error=str(err))
+            await self._async_save_state()
+            return
+        if render_errors:
+            msg = "; ".join(render_errors)
+            _LOGGER.error("Could not restore curtailment (%s): %s", reason, msg)
+            self._last_step_state.pop(AXIS_CURTAIL, None)
+            self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=False, error=msg)
+            await self._async_save_state()
             return
         self._fire_write("restore", ACTION_UNCURTAIL, 0.0, ok=True)
 
         # pop, not del: a write that raised partway is held without ever
         # having been recorded as applied.
         self._last_applied.pop(AXIS_CURTAIL, None)
+        self._last_step_state.pop(AXIS_CURTAIL, None)
+        self._last_steps_by_id.pop(AXIS_CURTAIL, None)
+        self._override_active.discard(AXIS_CURTAIL)
         self._held.discard(AXIS_CURTAIL)
+        await self._async_save_state()
         _LOGGER.info("Restored curtailment: %s", reason)
 
     async def _async_restore_battery(self, profile: Profile, reason: str) -> None:
@@ -607,43 +1172,182 @@ class Executor:
             # handover retried until it goes through, one that would repeat
             # every cycle a curtailment restore keeps failing.
             return
-        action = self._resolve_restore_action(profile)
+        now = dt_util.utcnow()
+        options = self.coordinator.config.inverter.options
+        action, steps, render_errors = self._render_restore_action(
+            profile,
+            options,
+            AXIS_BATTERY,
+            reason,
+            now,
+            soc=self.coordinator.soc_percent,
+            soc_target=self.coordinator.config.battery.soc_target * 100,
+        )
         if not profile.defines(action):
             _LOGGER.debug("Profile %s defines no way to restore control", profile.key)
             self._held.discard(AXIS_BATTERY)
+            self._override_active.discard(AXIS_BATTERY)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._last_steps_by_id.pop(AXIS_BATTERY, None)
+            await self._async_save_state()
+            return
+
+        if not steps and not render_errors:
+            if profile.control.get("restore_may_be_empty"):
+                _LOGGER.debug(
+                    "Restore for '%s' (%s) rendered no steps (restore_may_be_empty)",
+                    action,
+                    reason,
+                )
+                self._fire_write("restore", action, 0.0, ok=True)
+                self._last_applied.pop(AXIS_BATTERY, None)
+                self._last_step_state.pop(AXIS_BATTERY, None)
+                self._last_steps_by_id.pop(AXIS_BATTERY, None)
+                self._override_active.discard(AXIS_BATTERY)
+                self._note_guard_command(action, 0.0, dt_util.utcnow())
+                self._held.discard(AXIS_BATTERY)
+                self._prepared = False
+                await self._async_save_state()
+                return
+            msg = f"restore rendered no steps for '{action}'"
+            _LOGGER.error("Could not restore inverter control (%s): %s", reason, msg)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._fire_write("restore", action, 0.0, ok=False, error=msg)
+            await self._async_save_state()
+            return
+
+        if steps and steps_are_noop(steps) and not render_errors:
+            (_LOGGER.debug if profile.control.get("restore_may_be_empty") else _LOGGER.warning)(
+                "Cannot restore inverter control (%s): no target configured for '%s'",
+                reason,
+                action,
+            )
+            self._held.discard(AXIS_BATTERY)
+            self._override_active.discard(AXIS_BATTERY)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._last_steps_by_id.pop(AXIS_BATTERY, None)
+            await self._async_save_state()
             return
 
         try:
-            steps = render_action(
-                self.hass,
-                profile,
-                self.coordinator.config.inverter.options,
-                action,
-                power_w=0,
-                soc=self.coordinator.soc_percent,
-                soc_target=self.coordinator.config.battery.soc_target * 100,
-                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
-            )
-            if steps_are_noop(steps):
-                (_LOGGER.debug if profile.control.get("restore_may_be_empty") else _LOGGER.warning)(
-                    "Cannot restore inverter control (%s): no target configured for '%s'",
-                    reason,
-                    action,
+            if steps:
+                executed = await async_execute_steps(
+                    self.hass, steps, continue_on_error=True, is_restore=True
                 )
-                self._held.discard(AXIS_BATTERY)
-                return
-            await async_execute_steps(self.hass, steps)
+                self._update_override_and_step_state(AXIS_BATTERY, executed)
+        except StepExecutionError as err:
+            self._update_override_and_step_state(AXIS_BATTERY, err.executed)
+            all_errors = [*render_errors, *err.errors]
+            msg = "; ".join(all_errors)
+            _LOGGER.error("Could not restore inverter control (%s): %s", reason, msg)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._fire_write("restore", action, 0.0, ok=False, error=msg)
+            await self._async_save_state()
+            return
         except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
             _LOGGER.error("Could not restore inverter control (%s): %s", reason, err)
+            self._last_step_state.pop(AXIS_BATTERY, None)
             self._fire_write("restore", action, 0.0, ok=False, error=str(err))
+            await self._async_save_state()
+            return
+        if render_errors:
+            msg = "; ".join(render_errors)
+            _LOGGER.error("Could not restore inverter control (%s): %s", reason, msg)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._fire_write("restore", action, 0.0, ok=False, error=msg)
+            await self._async_save_state()
             return
         self._fire_write("restore", action, 0.0, ok=True)
 
         self._last_applied.pop(AXIS_BATTERY, None)
+        self._last_step_state.pop(AXIS_BATTERY, None)
+        self._last_steps_by_id.pop(AXIS_BATTERY, None)
+        self._override_active.discard(AXIS_BATTERY)
         self._note_guard_command(action, 0.0, dt_util.utcnow())
         self._held.discard(AXIS_BATTERY)
         self._prepared = False
+        await self._async_save_state()
         _LOGGER.info("Restored inverter control: %s", reason)
+
+    def _render_restore_action(
+        self,
+        profile: Profile,
+        options: Mapping[str, Any],
+        axis: str,
+        reason: str,
+        now: datetime,
+        *,
+        soc: float | None,
+        soc_target: float,
+        battery_id: str | None = None,
+    ) -> tuple[str, list[dict[str, Any]], list[str]]:
+        if not profile.defines(ACTION_RESTORE):
+            action = MODE_SELF_CONSUME
+            if not profile.defines(action):
+                return action, [], []
+            errors: list[str] = []
+            ctx = self._restore_context(
+                profile, options, axis, action, reason, now, battery_id=battery_id
+            )
+            steps = render_action(
+                self.hass,
+                profile,
+                dict(options),
+                action,
+                continue_on_error=True,
+                errors_out=errors,
+                power_w=0,
+                soc=soc,
+                soc_target=soc_target,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                **ctx,
+            )
+            return action, steps, errors
+
+        restore_errors: list[str] = []
+        restore_ctx = self._restore_context(
+            profile, options, axis, ACTION_RESTORE, reason, now, battery_id=battery_id
+        )
+        restore_steps = render_action(
+            self.hass,
+            profile,
+            dict(options),
+            ACTION_RESTORE,
+            continue_on_error=True,
+            errors_out=restore_errors,
+            power_w=0,
+            soc=soc,
+            soc_target=soc_target,
+            no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+            **restore_ctx,
+        )
+        if restore_steps and not steps_are_noop(restore_steps):
+            return ACTION_RESTORE, restore_steps, restore_errors
+        if profile.control.get("restore_may_be_empty") and not restore_errors:
+            return ACTION_RESTORE, restore_steps, []
+        if profile.defines(MODE_SELF_CONSUME):
+            fallback_errors: list[str] = []
+            fallback_ctx = self._restore_context(
+                profile, options, axis, MODE_SELF_CONSUME, reason, now, battery_id=battery_id
+            )
+            fallback_steps = render_action(
+                self.hass,
+                profile,
+                dict(options),
+                MODE_SELF_CONSUME,
+                continue_on_error=True,
+                errors_out=fallback_errors,
+                power_w=0,
+                soc=soc,
+                soc_target=soc_target,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                **fallback_ctx,
+            )
+            if fallback_steps and not steps_are_noop(fallback_steps):
+                return MODE_SELF_CONSUME, fallback_steps, [*restore_errors, *fallback_errors]
+            if not restore_errors and fallback_errors:
+                return MODE_SELF_CONSUME, fallback_steps, fallback_errors
+        return ACTION_RESTORE, restore_steps, restore_errors
 
     # -- decision -------------------------------------------------------------
 
@@ -667,6 +1371,7 @@ class Executor:
                 loads=self._decide_loads(use_plan=False),
                 curtail=False,
                 rules=["manual override active; uncurtailing"],
+                intent=DECISION_INTENT_MANUAL,
             )
 
         if blind := self.coordinator.blind_sources:
@@ -690,6 +1395,7 @@ class Executor:
                 loads=self._decide_loads(use_plan=self._plan_usable()),
                 curtail=False,
                 rules=[f"{entity_id} is unavailable; not commanding blind" for entity_id in blind],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         if self.coordinator.plan_is_degraded:
@@ -702,6 +1408,7 @@ class Executor:
                 loads=self._decide_loads(use_plan=False),
                 curtail=False,
                 rules=["fallback solve is not acted on; uncurtailing"],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         if not self._plan_usable():
@@ -713,6 +1420,7 @@ class Executor:
                 loads=self._decide_loads(use_plan=False),
                 curtail=False,
                 rules=["no current plan; uncurtailing"],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         row = self.coordinator.data.plan.row_at(dt_util.utcnow())
@@ -723,6 +1431,7 @@ class Executor:
                 loads=self._decide_loads(use_plan=True),
                 curtail=False,
                 rules=["plan has no battery power for this moment; uncurtailing"],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         fleet_site = self._fleet_topology()
@@ -735,6 +1444,7 @@ class Executor:
                 rules=[
                     "multi-inverter site but the plan has no per-battery columns; not dispatched"
                 ],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         if row.fleet is not None and row.fleet.opposing_flow:
@@ -749,6 +1459,7 @@ class Executor:
                     "plan has batteries moving in opposite directions "
                     f"({row.fleet.opposing_flow_w:.0f} W); not dispatched, uncurtailing"
                 ],
+                intent=DECISION_INTENT_FALLBACK,
             )
 
         if fleet_site is not None and row.fleet is not None:
@@ -774,6 +1485,7 @@ class Executor:
             rules=[*battery_rules, *curtail_rules],
             planned_charge_w=planned_charge_w,
             phase_cut_w=phase_cut_w,
+            intent=DECISION_INTENT_GUARD if phase_cut_w > 0 else DECISION_INTENT_PLAN,
         )
 
     def _phase_clamp(self, planned_w: float) -> tuple[str, float, float, list[str]]:
@@ -1058,53 +1770,172 @@ class Executor:
         battery_steps: list[dict[str, Any]],
         curtail_action: str,
         curtail_steps: list[dict[str, Any]],
+        *,
+        slot_end: datetime | None = None,
+        battery_render_errors: list[str] | None = None,
     ) -> None:
-        await self._async_apply_battery(decision, resolved_action, battery_steps)
-        await self._async_apply_curtailment(decision, curtail_action, curtail_steps)
+        await self._async_apply_battery(
+            decision,
+            resolved_action,
+            battery_steps,
+            slot_end=slot_end,
+            render_errors=battery_render_errors,
+        )
+        await self._async_apply_curtailment(
+            decision, curtail_action, curtail_steps, slot_end=slot_end
+        )
         await self._async_apply_loads(decision)
 
     async def _async_apply_battery(
-        self, decision: Decision, resolved_action: str, steps: list[dict[str, Any]]
+        self,
+        decision: Decision,
+        resolved_action: str,
+        steps: list[dict[str, Any]],
+        *,
+        slot_end: datetime | None = None,
+        render_errors: list[str] | None = None,
     ) -> None:
         if not steps:
             return
 
         profile = self._inverter_profile()
+        options = self.coordinator.config.inverter.options
         now = dt_util.utcnow()
+        safety_cut = decision.phase_cut_w > 0
+        handback = decision.handback
+        is_restore = resolved_action == ACTION_RESTORE
+        errors_from_render = list(render_errors or ())
+        if errors_from_render and not (is_restore or handback):
+            return
+        force_refresh = self._is_expiring_refresh(
+            axis=AXIS_BATTERY,
+            action=resolved_action,
+            profile=profile,
+            now=now,
+            options=options,
+        )
         if not self._should_issue(
             axis=AXIS_BATTERY,
             action=resolved_action,
             power_w=decision.power_w,
             profile=profile,
             now=now,
-            options=self.coordinator.config.inverter.options,
+            safety_cut=safety_cut,
+            handback=handback,
+            steps=steps,
+            options=options,
         ):
             return
 
+        was_override_active = AXIS_BATTERY in self._override_active
+        starts_override = any(
+            not step_is_skipped(step) and step.get("override") == STEP_OVERRIDE_START
+            for step in steps
+        )
         # Before the first step, not after the last: see `_held`.
         self._held.add(AXIS_BATTERY)
-        try:
-            if profile is not None:
-                await self._async_prepare(profile, decision)
-            await async_execute_steps(self.hass, steps)
-        except Exception as err:  # noqa: BLE001 - surfaced, and must not stop loads/curtail
-            decision.error = str(err)
-            _LOGGER.error("Failed to apply inverter action %s: %s", resolved_action, err)
-            self._fire_write("battery", resolved_action, decision.power_w, ok=False, error=str(err))
-            return
-        self._fire_write("battery", resolved_action, decision.power_w, ok=True)
+        if starts_override:
+            self._override_active.add(AXIS_BATTERY)
+        await self._async_save_state()
 
-        self._last_applied[AXIS_BATTERY] = _Command(resolved_action, decision.power_w, now)
+        skipped_deadline_indices: set[int] = set()
+        executed: list[dict[str, Any]] = []
+        step_state = self._last_step_state.setdefault(AXIS_BATTERY, {})
+        try:
+            if profile is not None and not is_restore and not handback:
+                await self._async_prepare(profile, decision)
+            executed = await async_execute_steps(
+                self.hass,
+                steps,
+                continue_on_error=(is_restore or (handback and bool(errors_from_render))),
+                slot_end=slot_end,
+                override_active=was_override_active,
+                is_restore=is_restore,
+                force_refresh=force_refresh,
+                last_step_state=step_state,
+                skipped_deadline_indices=skipped_deadline_indices,
+            )
+        except StepExecutionError as err:
+            self._update_override_and_step_state(AXIS_BATTERY, err.executed)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            await self._async_save_state()
+            msg = "; ".join([*errors_from_render, *err.errors])
+            decision.error = msg
+            _LOGGER.error("Failed to apply inverter action %s: %s", resolved_action, msg)
+            self._fire_write("battery", resolved_action, decision.power_w, ok=False, error=msg)
+            return
+        except Exception as err:  # noqa: BLE001 - surfaced, and must not stop loads/curtail
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            await self._async_save_state()
+            msg = "; ".join([*errors_from_render, str(err)]) if errors_from_render else str(err)
+            decision.error = msg
+            _LOGGER.error("Failed to apply inverter action %s: %s", resolved_action, msg)
+            self._fire_write("battery", resolved_action, decision.power_w, ok=False, error=msg)
+            return
+
+        if (
+            starts_override
+            and not was_override_active
+            and not any(rec.get("override") == STEP_OVERRIDE_START for rec in executed)
+        ):
+            self._override_active.discard(AXIS_BATTERY)
+        self._update_override_and_step_state(AXIS_BATTERY, executed)
+
+        if errors_from_render:
+            msg = "; ".join(errors_from_render)
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            await self._async_save_state()
+            decision.error = msg
+            _LOGGER.error("Partially applied inverter action %s: %s", resolved_action, msg)
+            self._fire_write("battery", resolved_action, decision.power_w, ok=False, error=msg)
+            return
+
+        if not executed and skipped_deadline_indices:
+            await self._async_save_state()
+            _LOGGER.debug(
+                "Skipped %s: insufficient time left in slot for deadline-bounded steps",
+                resolved_action,
+            )
+            return
+
+        completed_steps = [
+            step for idx, step in enumerate(steps) if idx not in skipped_deadline_indices
+        ]
+        if is_restore and not skipped_deadline_indices:
+            self._held.discard(AXIS_BATTERY)
+            self._override_active.discard(AXIS_BATTERY)
+            self._prepared = False
+            self._last_step_state.pop(AXIS_BATTERY, None)
+            self._last_steps_by_id.pop(AXIS_BATTERY, None)
+        await self._async_save_state()
+
+        self._record_last_applied(
+            AXIS_BATTERY,
+            resolved_action,
+            decision.power_w,
+            now,
+            handback=handback,
+            steps=completed_steps,
+            executed=executed,
+        )
         # Timed from when the write landed: the settle window is about the
         # battery sensor catching up with it, not with the decision.
         self._note_guard_command(resolved_action, decision.power_w, dt_util.utcnow())
-        decision.applied = True
-        _LOGGER.info(
-            "Applied %s at %.0f W (%s)", resolved_action, decision.power_w, decision.reason
-        )
+        if executed:
+            self._fire_write("battery", resolved_action, decision.power_w, ok=True)
+            decision.battery_applied = True
+            decision.applied = True
+            _LOGGER.info(
+                "Applied %s at %.0f W (%s)", resolved_action, decision.power_w, decision.reason
+            )
 
     async def _async_apply_curtailment(
-        self, decision: Decision, curtail_action: str, steps: list[dict[str, Any]]
+        self,
+        decision: Decision,
+        curtail_action: str,
+        steps: list[dict[str, Any]],
+        *,
+        slot_end: datetime | None = None,
     ) -> None:
         if not steps or decision.curtail is None:
             return
@@ -1122,25 +1953,84 @@ class Executor:
             power_w=decision.curtail_w,
             profile=profile,
             now=now,
+            steps=steps,
             options=self.coordinator.config.inverter.options,
         ):
             return
 
+        was_override_active = AXIS_CURTAIL in self._override_active
+        starts_override = any(
+            not step_is_skipped(step) and step.get("override") == STEP_OVERRIDE_START
+            for step in steps
+        )
         self._held.add(AXIS_CURTAIL)
+        if starts_override:
+            self._override_active.add(AXIS_CURTAIL)
+        await self._async_save_state()
+        skipped_deadline_indices: set[int] = set()
         try:
-            await async_execute_steps(self.hass, steps)
+            executed = await async_execute_steps(
+                self.hass,
+                steps,
+                slot_end=slot_end,
+                override_active=was_override_active,
+                last_step_state=self._last_step_state.setdefault(AXIS_CURTAIL, {}),
+                skipped_deadline_indices=skipped_deadline_indices,
+            )
+        except StepExecutionError as err:
+            self._update_override_and_step_state(AXIS_CURTAIL, err.executed)
+            self._last_step_state.pop(AXIS_CURTAIL, None)
+            await self._async_save_state()
+            msg = str(err)
+            decision.error = f"{decision.error}; {msg}" if decision.error else msg
+            _LOGGER.error("Failed to apply curtailment action %s: %s", curtail_action, msg)
+            self._fire_write(
+                "curtailment", curtail_action, decision.curtail_w or 0.0, ok=False, error=msg
+            )
+            return
         except Exception as err:  # noqa: BLE001 - one bad axis must not stop the other
+            self._last_step_state.pop(AXIS_CURTAIL, None)
+            await self._async_save_state()
             decision.error = f"{decision.error}; {err}" if decision.error else str(err)
             _LOGGER.error("Failed to apply curtailment action %s: %s", curtail_action, err)
             self._fire_write(
                 "curtailment", curtail_action, decision.curtail_w or 0.0, ok=False, error=str(err)
             )
             return
-        self._fire_write("curtailment", curtail_action, decision.curtail_w or 0.0, ok=True)
 
-        self._last_applied[AXIS_CURTAIL] = _Command(curtail_action, decision.curtail_w, now)
-        decision.applied = True
-        _LOGGER.info("Applied %s (%s)", curtail_action, decision.reason)
+        if (
+            starts_override
+            and not was_override_active
+            and not any(rec.get("override") == STEP_OVERRIDE_START for rec in executed)
+        ):
+            self._override_active.discard(AXIS_CURTAIL)
+        self._update_override_and_step_state(AXIS_CURTAIL, executed)
+        await self._async_save_state()
+
+        if not executed and skipped_deadline_indices:
+            _LOGGER.debug(
+                "Skipped %s: insufficient time left in slot for deadline-bounded steps",
+                curtail_action,
+            )
+            return
+
+        completed_steps = [
+            step for idx, step in enumerate(steps) if idx not in skipped_deadline_indices
+        ]
+        self._record_last_applied(
+            AXIS_CURTAIL,
+            curtail_action,
+            decision.curtail_w,
+            now,
+            handback=False,
+            steps=completed_steps,
+            executed=executed,
+        )
+        if executed:
+            self._fire_write("curtailment", curtail_action, decision.curtail_w or 0.0, ok=True)
+            decision.curtail_applied = True
+            decision.applied = True
+            _LOGGER.info("Applied %s (%s)", curtail_action, decision.reason)
 
     async def _async_prepare(self, profile: Profile, decision: Decision) -> None:
         """Open the inverter's remote-control gate, once per session.
@@ -1209,6 +2099,8 @@ class Executor:
         profile: Profile | None,
         now: datetime,
         safety_cut: bool = False,
+        handback: bool = False,
+        steps: list[dict[str, Any]] | None = None,
         options: Mapping[str, Any] | None = None,
         ledger: dict[str, _Command] | None = None,
     ) -> bool:
@@ -1219,7 +2111,8 @@ class Executor:
         * the action changed -- always sent, however small the power difference,
           because charging and discharging (or curtailing and not) are not
           interchangeable;
-        * the power moved further than the deadband;
+        * the power moved further than the deadband (or, on ``dispatch: reconcile``,
+          the normalized step list changed);
         * the last command is running out of time. An inverter whose forced mode
           carries its own duration reverts on its own, so an unchanged active
           forced battery command (``force_charge``, ``force_discharge``, ``idle``)
@@ -1228,8 +2121,12 @@ class Executor:
           through the evening. ``self_consume`` (handing control back) and
           curtailment are persistent states and are never refreshed on a timer.
 
+        A transition between healthy planning and explicit safety/manual handback
+        is never suppressed, even when both share ``self_consume`` at 0 W.
+
         The one reason not to is a profile's own minimum write interval, for a
-        bus that does not tolerate being hammered.
+        bus that does not tolerate being hammered. Safety cuts and entering
+        handback bypass the interval.
 
         Keyed by ``axis`` because the battery and curtailment writes are
         independent commands to the same inverter -- a curtailment change must
@@ -1243,25 +2140,47 @@ class Executor:
 
         age = (now - last.at).total_seconds()
         min_interval = float(control.get("min_write_interval_s", 0))
-        in_cooldown = not safety_cut and age < min_interval
+        last_handback = bool(getattr(last, "handback", False))
+        last_steps = getattr(last, "steps", None)
+        entering_handback = handback and not last_handback
+        in_cooldown = not (safety_cut or entering_handback) and age < min_interval
+        handback_changed = last_handback != handback
+        dispatch = control.get("dispatch", DISPATCH_COMMAND)
 
-        changed = last.action != action
-        if not changed:
-            deadband = float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
-            if abs(power_w - last.power_w) >= deadband:
+        if dispatch == DISPATCH_RECONCILE and steps is not None:
+            desired = normalize_steps(steps)
+            changed = handback_changed or (
+                desired != last_steps if last_steps is not None else last.action != action
+            )
+            if not changed and safety_cut and power_w < last.power_w:
                 changed = True
-            elif safety_cut and power_w < last.power_w:
-                # A phase-guard cut is never within the deadband: leaving the old
-                # setpoint running keeps a phase over its limit.
-                changed = True
-            elif (
-                action in _EXPIRING_ACTIONS
+            if (
+                not changed
+                and action in _EXPIRING_ACTIONS
                 and control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT
             ):
                 lifetime_s = float(control["duration_min"]) * 60
                 if age >= lifetime_s * COMMAND_REFRESH_FRACTION:
                     _LOGGER.debug("Re-issuing %s %s before it expires", axis, action)
                     changed = True
+        else:
+            changed = handback_changed or last.action != action
+            if not changed:
+                deadband = float(control.get("deadband_w", DEFAULT_POWER_DEADBAND_W))
+                if abs(power_w - last.power_w) >= deadband:
+                    changed = True
+                elif safety_cut and power_w < last.power_w:
+                    # A phase-guard cut is never within the deadband: leaving the old
+                    # setpoint running keeps a phase over its limit.
+                    changed = True
+                elif (
+                    action in _EXPIRING_ACTIONS
+                    and control.get("lifetime", LIFETIME_PERSISTENT) != LIFETIME_PERSISTENT
+                ):
+                    lifetime_s = float(control["duration_min"]) * 60
+                    if age >= lifetime_s * COMMAND_REFRESH_FRACTION:
+                        _LOGGER.debug("Re-issuing %s %s before it expires", axis, action)
+                        changed = True
 
         if not changed:
             _LOGGER.debug("Skipping %s %s: unchanged within the deadband", axis, action)
@@ -1536,38 +2455,79 @@ class Executor:
             write_w = (
                 math.floor(command.power_w) if ceiling_w is not None else round(command.power_w)
             )
-            resolved = self._resolve_action(
-                profile, command.action, write_w, ceiling_w, target=target
+            axis = FLEET_AXIS_PREFIX + inverter.id
+            handback = command.handback or (
+                command.action == MODE_SELF_CONSUME
+                and decision.intent in (DECISION_INTENT_FALLBACK, DECISION_INTENT_MANUAL)
             )
-            if resolved != command.action:
-                decision.rules.append(
-                    f"{label}: {command.action}→{resolved}: profile has no usable "
-                    f"'{command.action}' action"
-                )
-                command.action = resolved
+            command.handback = handback
+            extra_vars: dict[str, Any] = {}
+            slot_end: datetime | None = None
             try:
-                steps = render_action(
-                    self.hass,
+                extra_vars, slot_end = self._action_context(
                     profile,
                     target.options,
-                    command.action,
+                    axis,
+                    decision,
+                    decision.at or dt_util.utcnow(),
+                    action=command.action,
                     power_w=write_w,
                     ceiling_w=ceiling_w,
-                    soc=target.soc,
-                    soc_target=target.soc_target,
-                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                    battery_id=battery.id,
+                    battery_command=command,
+                    handback=handback,
                 )
             except ProfileError as err:
                 command.error = str(err)
-                _LOGGER.error("Cannot resolve %s action for %s: %s", command.action, label, err)
+                _LOGGER.error("Cannot build action context for %s: %s", label, err)
                 continue
+
+            resolved, steps, render_errors = self._resolve_and_render_action(
+                profile,
+                command.action,
+                write_w,
+                ceiling_w,
+                target=target,
+                handback=handback,
+                extra_vars=extra_vars,
+            )
+            if resolved != command.action:
+                decision.rules.append(
+                    f"{label}: {command.action}→{resolved}: "
+                    + (
+                        "handing control back"
+                        if handback and resolved == ACTION_RESTORE
+                        else f"profile has no usable '{command.action}' action"
+                    )
+                )
+                command.action = resolved
+            if render_errors:
+                msg = "; ".join(render_errors)
+                command.error = msg
+                _LOGGER.error("Cannot resolve %s action for %s: %s", command.action, label, msg)
+                if (resolved != ACTION_RESTORE and not handback) or not steps:
+                    continue
             if steps_are_noop(steps):
                 command.error = (
                     f"'{command.action}' has no target configured, so no command was sent"
                 )
                 continue
-            command.steps = without_skipped_steps(steps)
-            work.append(_FleetWrite(battery, inverter, profile, target, command))
+            command.steps = self._display_steps(
+                axis, steps, is_restore=(command.action == ACTION_RESTORE)
+            )
+            work.append(
+                _FleetWrite(
+                    battery,
+                    inverter,
+                    profile,
+                    target,
+                    command,
+                    steps,
+                    slot_end,
+                    handback=handback,
+                    render_errors=render_errors,
+                )
+            )
 
         errors = [
             f"{battery.name or battery.id}: {decision.batteries[battery.id].error}"
@@ -1603,6 +2563,7 @@ class Executor:
                 load.observe_command(False, decision.at or dt_util.utcnow())
             now = dt_util.utcnow()
             for item in work:
+                handback = item.handback or item.command.handback or item.command.safety_refusal
                 self._note_would_write(
                     kind="battery",
                     inverter=item.inverter,
@@ -1614,6 +2575,8 @@ class Executor:
                     options=item.target.options,
                     now=now,
                     safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
+                    handback=handback,
+                    steps=item.render_steps,
                 )
             self._record(decision)
             _LOGGER.debug("Would apply fleet commands: %s", decision.reason)
@@ -1633,6 +2596,7 @@ class Executor:
                 label = battery.name or battery.id
                 decision.rules.append(f"{label}: {stale}; handed back to self-consumption")
                 command.action, command.power_w = MODE_SELF_CONSUME, 0.0
+                command.handback = True
                 command.reason = f"{stale}; handed back to self-consumption"
 
     def _fleet_phase_requests(self, decision: Decision, topology: Topology) -> list[FleetRequest]:
@@ -1695,6 +2659,7 @@ class Executor:
                     last.power_w if last is not None and last.action != MODE_SELF_CONSUME else 0.0,
                 )
                 command.safety_refusal = True
+                command.handback = True
                 command.action, command.power_w = MODE_SELF_CONSUME, 0.0
                 command.reason = f"phase guard: {reason}; handed back to self-consumption"
             elif (allowed := result.allowed_w.get(battery.id)) is not None:
@@ -1748,6 +2713,12 @@ class Executor:
                 profile=item.profile,
                 now=now,
                 safety_cut=item.command.phase_cut_w > 0 or item.command.safety_refusal,
+                handback=(
+                    bool(getattr(item, "handback", False))
+                    or item.command.handback
+                    or item.command.safety_refusal
+                ),
+                steps=getattr(item, "render_steps", None),
                 options=item.target.options,
             )
         ]
@@ -1756,14 +2727,47 @@ class Executor:
         for item in issued:
             axis = FLEET_AXIS_PREFIX + item.inverter.id
             command = item.command
+            is_restore = command.action == ACTION_RESTORE
+            handback = (
+                bool(getattr(item, "handback", False)) or command.handback or command.safety_refusal
+            )
+            item_render_errors = list(getattr(item, "render_errors", ()) or ())
+            if item_render_errors and not (is_restore or handback):
+                continue
+            render_steps = getattr(item, "render_steps", None)
+            if render_steps is None:
+                render_steps = command.steps
+            was_override_active = axis in self._override_active
+            starts_override = any(
+                not step_is_skipped(step) and step.get("override") == STEP_OVERRIDE_START
+                for step in render_steps
+            )
+            force_refresh = self._is_expiring_refresh(
+                axis=axis,
+                action=command.action,
+                profile=item.profile,
+                now=now,
+                options=item.target.options,
+            )
 
             # Before the first step, not after the last: see `_held`.
             self._held.add(axis)
             self._fleet_owned[axis] = _Owned(
                 item.profile.key, item.target, item.battery.name or item.battery.id
             )
+            if starts_override:
+                self._override_active.add(axis)
+            await self._async_save_state()
+
+            skipped_deadline_indices: set[int] = set()
+            executed: list[dict[str, Any]] = []
             try:
-                if axis not in self._fleet_prepared and item.profile.defines(ACTION_PREPARE):
+                if (
+                    axis not in self._fleet_prepared
+                    and not is_restore
+                    and not handback
+                    and item.profile.defines(ACTION_PREPARE)
+                ):
                     prepare = render_action(
                         self.hass,
                         item.profile,
@@ -1776,23 +2780,46 @@ class Executor:
                     )
                     await async_execute_steps(self.hass, prepare)
                     self._fleet_prepared.add(axis)
-                await async_execute_steps(self.hass, command.steps)
+                executed = await async_execute_steps(
+                    self.hass,
+                    render_steps,
+                    continue_on_error=(is_restore or (handback and bool(item_render_errors))),
+                    slot_end=getattr(item, "slot_end", None),
+                    override_active=was_override_active,
+                    is_restore=is_restore,
+                    force_refresh=force_refresh,
+                    last_step_state=self._last_step_state.setdefault(axis, {}),
+                    skipped_deadline_indices=skipped_deadline_indices,
+                )
             except Exception as err:  # noqa: BLE001 - surfaced, then everything is handed back
+                if isinstance(err, StepExecutionError):
+                    self._update_override_and_step_state(axis, err.executed)
+                    err_msg = "; ".join([*item_render_errors, *err.errors])
+                else:
+                    err_msg = (
+                        "; ".join([*item_render_errors, str(err)])
+                        if item_render_errors
+                        else str(err)
+                    )
+                self._last_step_state.pop(axis, None)
+                await self._async_save_state()
                 label = item.battery.name or item.battery.id
-                command.error = str(err)
+                command.error = err_msg
                 self._fire_write(
                     "battery",
                     command.action,
                     command.power_w,
                     ok=False,
-                    error=str(err),
+                    error=err_msg,
                     inverter=item.inverter,
                     battery_ids=[item.battery.id],
                 )
                 decision.error = (
-                    f"{decision.error}; {label}: {err}" if decision.error else (f"{label}: {err}")
+                    f"{decision.error}; {label}: {err_msg}"
+                    if decision.error
+                    else (f"{label}: {err_msg}")
                 )
-                _LOGGER.error("Failed to apply %s for %s: %s", command.action, label, err)
+                _LOGGER.error("Failed to apply %s for %s: %s", command.action, label, err_msg)
                 decision.rules.append(
                     f"write to {label} failed; dispatch stopped and held inverters handed back"
                 )
@@ -1800,19 +2827,62 @@ class Executor:
                     del self._last_applied[held]
                 await self._async_restore_fleet("a fleet write failed")
                 decision.applied = False
+                decision.battery_applied = False
                 for other in decision.batteries.values():
                     other.applied = False
                 return
 
-            self._fire_write(
-                "battery",
+            if (
+                starts_override
+                and not was_override_active
+                and not any(rec.get("override") == STEP_OVERRIDE_START for rec in executed)
+            ):
+                self._override_active.discard(axis)
+            self._update_override_and_step_state(axis, executed)
+
+            if item_render_errors:
+                err_msg = "; ".join(item_render_errors)
+                self._last_step_state.pop(axis, None)
+                await self._async_save_state()
+                label = item.battery.name or item.battery.id
+                command.error = err_msg
+                self._fire_write(
+                    "battery",
+                    command.action,
+                    command.power_w,
+                    ok=False,
+                    error=err_msg,
+                    inverter=item.inverter,
+                    battery_ids=[item.battery.id],
+                )
+                decision.error = (
+                    f"{decision.error}; {label}: {err_msg}"
+                    if decision.error
+                    else f"{label}: {err_msg}"
+                )
+                _LOGGER.error("Partially applied %s for %s: %s", command.action, label, err_msg)
+                continue
+
+            if not executed and skipped_deadline_indices:
+                await self._async_save_state()
+                continue
+
+            completed_steps = [
+                step for idx, step in enumerate(render_steps) if idx not in skipped_deadline_indices
+            ]
+            if is_restore and not skipped_deadline_indices:
+                self._forget_fleet_axis(axis)
+            await self._async_save_state()
+
+            self._record_last_applied(
+                axis,
                 command.action,
                 command.power_w,
-                ok=True,
-                inverter=item.inverter,
-                battery_ids=[item.battery.id],
+                now,
+                handback=handback,
+                steps=completed_steps,
+                executed=executed,
             )
-            self._last_applied[axis] = _Command(command.action, command.power_w, now)
             if (guard := self.coordinator.phase_guard) is not None:
                 signed_w = {
                     MODE_FORCE_CHARGE: command.power_w,
@@ -1820,15 +2890,25 @@ class Executor:
                     MODE_FORCE_DISCHARGE: -command.power_w,
                 }.get(command.action)
                 guard.note_command(signed_w, dt_util.utcnow(), key=item.battery.id)
-            command.applied = True
-            decision.applied = True
-            _LOGGER.info(
-                "Applied %s at %.0f W to %s (%s)",
-                command.action,
-                command.power_w,
-                item.battery.name or item.battery.id,
-                command.reason,
-            )
+            if executed:
+                self._fire_write(
+                    "battery",
+                    command.action,
+                    command.power_w,
+                    ok=True,
+                    inverter=item.inverter,
+                    battery_ids=[item.battery.id],
+                )
+                command.applied = True
+                decision.battery_applied = True
+                decision.applied = True
+                _LOGGER.info(
+                    "Applied %s at %.0f W to %s (%s)",
+                    command.action,
+                    command.power_w,
+                    item.battery.name or item.battery.id,
+                    command.reason,
+                )
 
     async def _async_restore_fleet(self, reason: str, axes: set[str] | None = None) -> None:
         """Hand the named inverters (default: every one held) back to their own control.
@@ -1845,48 +2925,90 @@ class Executor:
             if owned is None or profile is None:
                 _LOGGER.warning("Cannot restore %s (%s): its profile is gone", axis, reason)
                 self._forget_fleet_axis(axis)
+                await self._async_save_state()
                 continue
-            action = self._resolve_restore_action(profile, owned.target)
+            now = dt_util.utcnow()
+            action, steps, render_errors = self._render_restore_action(
+                profile,
+                owned.target.options,
+                axis,
+                reason,
+                now,
+                soc=owned.target.soc,
+                soc_target=owned.target.soc_target,
+            )
             if not profile.defines(action):
                 self._forget_fleet_axis(axis)
+                await self._async_save_state()
+                continue
+            if not steps and not render_errors:
+                if profile.control.get("restore_may_be_empty"):
+                    self._fire_write("restore", action, 0.0, ok=True, inverter_id=axis_inverter)
+                    self._forget_fleet_axis(axis)
+                    await self._async_save_state()
+                    continue
+                msg = f"restore rendered no steps for '{action}'"
+                _LOGGER.error("Could not restore %s (%s): %s", owned.battery_name, reason, msg)
+                self._last_step_state.pop(axis, None)
+                self._fire_write(
+                    "restore", action, 0.0, ok=False, error=msg, inverter_id=axis_inverter
+                )
+                await self._async_save_state()
+                continue
+            if steps and steps_are_noop(steps) and not render_errors:
+                (_LOGGER.debug if profile.control.get("restore_may_be_empty") else _LOGGER.warning)(
+                    "Cannot restore %s (%s): no target configured for '%s'",
+                    owned.battery_name,
+                    reason,
+                    action,
+                )
+                self._forget_fleet_axis(axis)
+                await self._async_save_state()
                 continue
             try:
-                steps = render_action(
-                    self.hass,
-                    profile,
-                    owned.target.options,
-                    action,
-                    power_w=0,
-                    soc=owned.target.soc,
-                    soc_target=owned.target.soc_target,
-                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
-                )
-                if steps_are_noop(steps):
-                    (
-                        _LOGGER.debug
-                        if profile.control.get("restore_may_be_empty")
-                        else _LOGGER.warning
-                    )(
-                        "Cannot restore %s (%s): no target configured for '%s'",
-                        owned.battery_name,
-                        reason,
-                        action,
+                if steps:
+                    executed = await async_execute_steps(
+                        self.hass, steps, continue_on_error=True, is_restore=True
                     )
-                    self._forget_fleet_axis(axis)
-                    continue
-                await async_execute_steps(self.hass, steps)
+                    self._update_override_and_step_state(axis, executed)
+            except StepExecutionError as err:
+                self._update_override_and_step_state(axis, err.executed)
+                all_errors = [*render_errors, *err.errors]
+                msg = "; ".join(all_errors)
+                _LOGGER.error("Could not restore %s (%s): %s", owned.battery_name, reason, msg)
+                self._last_step_state.pop(axis, None)
+                self._fire_write(
+                    "restore", action, 0.0, ok=False, error=msg, inverter_id=axis_inverter
+                )
+                await self._async_save_state()
+                continue
             except Exception as err:  # noqa: BLE001 - never let a shutdown path raise
                 _LOGGER.error("Could not restore %s (%s): %s", owned.battery_name, reason, err)
+                self._last_step_state.pop(axis, None)
                 self._fire_write(
                     "restore", action, 0.0, ok=False, error=str(err), inverter_id=axis_inverter
                 )
+                await self._async_save_state()
+                continue
+            if render_errors:
+                msg = "; ".join(render_errors)
+                _LOGGER.error("Could not restore %s (%s): %s", owned.battery_name, reason, msg)
+                self._last_step_state.pop(axis, None)
+                self._fire_write(
+                    "restore", action, 0.0, ok=False, error=msg, inverter_id=axis_inverter
+                )
+                await self._async_save_state()
                 continue
             self._fire_write("restore", action, 0.0, ok=True, inverter_id=axis_inverter)
             self._forget_fleet_axis(axis)
+            await self._async_save_state()
             _LOGGER.info("Restored %s: %s", owned.battery_name, reason)
 
     def _forget_fleet_axis(self, axis: str) -> None:
         self._last_applied.pop(axis, None)
+        self._last_step_state.pop(axis, None)
+        self._last_steps_by_id.pop(axis, None)
+        self._override_active.discard(axis)
         self._held.discard(axis)
         self._fleet_owned.pop(axis, None)
         self._fleet_prepared.discard(axis)
@@ -1934,6 +3056,133 @@ class Executor:
             # Not our call: the real render reports it, as an error.
             return False
         return steps_are_noop(steps)
+
+    def _resolve_and_render_action(
+        self,
+        profile: Profile,
+        action: str,
+        power_w: float = 0,
+        ceiling_w: float | None = None,
+        target: _Target | None = None,
+        *,
+        handback: bool = False,
+        extra_vars: dict[str, Any] | None = None,
+    ) -> tuple[str, list[dict[str, Any]], list[str]]:
+        """Resolve fallback action and render it once, avoiding duplicate Jinja passes."""
+        target = target or self._primary_target()
+        extras = extra_vars or {}
+        control = profile.control_for(target.options)
+        candidates: list[str] = []
+        if (
+            handback
+            and control.get("dispatch", DISPATCH_COMMAND) == DISPATCH_RECONCILE
+            and profile.defines(ACTION_RESTORE)
+            and not control.get("restore_may_be_empty")
+        ):
+            candidates.append(ACTION_RESTORE)
+        candidates.append(action)
+
+        first_candidate = candidates[0]
+        collected_errors: list[str] = []
+        for candidate in candidates:
+            if not profile.defines(candidate):
+                continue
+            if candidate == ACTION_RESTORE:
+                candidate_errors: list[str] = []
+                steps = render_action(
+                    self.hass,
+                    profile,
+                    target.options,
+                    candidate,
+                    continue_on_error=True,
+                    errors_out=candidate_errors,
+                    power_w=power_w,
+                    ceiling_w=ceiling_w,
+                    soc=target.soc,
+                    soc_target=target.soc_target,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                    **extras,
+                )
+                if steps and not steps_are_noop(steps):
+                    return candidate, steps, candidate_errors
+                collected_errors.extend(candidate_errors)
+                continue
+            try:
+                steps = render_action(
+                    self.hass,
+                    profile,
+                    target.options,
+                    candidate,
+                    continue_on_error=(handback and candidate == MODE_SELF_CONSUME),
+                    errors_out=collected_errors
+                    if (handback and candidate == MODE_SELF_CONSUME)
+                    else None,
+                    power_w=power_w,
+                    ceiling_w=ceiling_w,
+                    soc=target.soc,
+                    soc_target=target.soc_target,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                    **extras,
+                )
+            except ProfileError as err:
+                return candidate, [], [*collected_errors, str(err)]
+            if steps and not steps_are_noop(steps):
+                return candidate, steps, collected_errors
+            if not steps and not collected_errors and candidate != ACTION_RESTORE:
+                return candidate, steps, []
+            # An action whose every target was blank falls back to self_consume below.
+            if candidate == MODE_SELF_CONSUME:
+                return candidate, steps, collected_errors
+
+        # Only restore, idle, or an unset-target action may fall back to self_consume.
+        if (
+            action != MODE_SELF_CONSUME
+            and (
+                first_candidate == ACTION_RESTORE or action == MODE_IDLE or profile.defines(action)
+            )
+            and profile.defines(MODE_SELF_CONSUME)
+        ):
+            fallback_errors: list[str] = []
+            try:
+                fallback_steps = render_action(
+                    self.hass,
+                    profile,
+                    target.options,
+                    MODE_SELF_CONSUME,
+                    continue_on_error=handback,
+                    errors_out=fallback_errors if handback else None,
+                    power_w=power_w,
+                    ceiling_w=ceiling_w,
+                    soc=target.soc,
+                    soc_target=target.soc_target,
+                    no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                    **extras,
+                )
+            except ProfileError as err:
+                return MODE_SELF_CONSUME, [], [*collected_errors, str(err)]
+            if fallback_steps and not steps_are_noop(fallback_steps):
+                return MODE_SELF_CONSUME, fallback_steps, [*collected_errors, *fallback_errors]
+            return action, fallback_steps, [*collected_errors, *fallback_errors]
+
+        if first_candidate == ACTION_RESTORE and collected_errors:
+            return ACTION_RESTORE, [], collected_errors
+
+        try:
+            steps = render_action(
+                self.hass,
+                profile,
+                target.options,
+                action,
+                power_w=power_w,
+                ceiling_w=ceiling_w,
+                soc=target.soc,
+                soc_target=target.soc_target,
+                no_discharge_to_grid=self.coordinator.config.battery.no_discharge_to_grid,
+                **extras,
+            )
+        except ProfileError as err:
+            return action, [], [*collected_errors, str(err)]
+        return action, steps, collected_errors
 
     def _resolve_restore_action(self, profile: Profile, target: _Target | None = None) -> str:
         if profile.defines(ACTION_RESTORE) and (

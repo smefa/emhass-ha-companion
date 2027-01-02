@@ -269,12 +269,35 @@ Action templates receive these variables:
 - `{{ no_discharge_to_grid }}`: true when *Block battery export to grid* is on in battery settings, so a discharge action can cap discharge at the house load instead of forcing it out.
 - `{{ action }}`: the action name being rendered.
 - `{{ options.<key> }}`: values from the setup form.
+- `{{ decision }}`: `{action, intent, power_w, reason, phase_cut_w, phase_guard_active}`. `intent` is one of `plan`, `guard`, `manual`, or `fallback`.
+- `{{ slot }}`: real current-slot boundaries and remaining time (`start`, `end`, `duration_s`, `step_minutes`, `remaining_s`, `remaining_min_floor`, `remaining_min_ceil`).
+- `{{ health }}`: entry health (`plan_usable`, `plan_stale`, `plan_degraded`, `blind_sources`, `control_enabled`, `system_mode`, `optim_status`).
+- `{{ plan }}`: entry-bound current and future plan rows (per-battery in fleet mode), or `None`.
+- `{{ last_applied }}`: `{action, power_w, handback, at, age_s, override_active, steps_by_id}` reflecting what actually executed on this axis.
+- `{{ tou }}`: compiled local-time TOU schedule when `control.tou` is configured (`valid`, `step_minutes`, `dst_clamped`, `truncated`, `windows`, `current_window`, `next_window`, `has_charge_window`, `has_discharge_window`, `has_grid_charge_window`, `current_charge_w`, `current_discharge_w`).
 
 Any action can call `script.turn_on` instead, which covers inverters needing multi-step or conditional sequences without a plugin loader.
 
 Curtailment actions must be paired: defining `curtail` without `uncurtail` (or vice versa) fails validation when the profile loads.
 
 Action steps may set `required_target: true` when a missing actuator must block an action. The engine checks its rendered `target` before executing any steps and reports a profile error if it is blank. Other steps retain the optional blank-target skip behavior. The Deye and Huawei profiles use this to require reconfiguration when a mandatory target is missing.
+
+### Schedule-based and TOU profiles
+
+For TOU and schedule-based inverters, the engine provides opt-in primitives so profiles stay concise and avoid self-referential Companion entity pickers:
+
+- `control.dispatch: reconcile` (default: `command`) compares normalized rendered steps against the last executed steps on that axis instead of only `(action, power_w)`. Transitions between healthy `self_consume` and safety/manual handback (`intent: fallback` or `manual`) are never suppressed, and bypass `min_write_interval_s` when entering handback. On `reconcile` profiles defining `restore`, handback routes through `restore` once instead of repeating on every fallback tick.
+- `control.tou` compiles the plan into contiguous local-time windows using actual row boundaries (handling 15, 30, and 60 minute cadences), optional midnight splits (`24:00` or `23:59`), `max_windows` truncation, phase-guard floor-rounded current-slot caps, and DST handling (`clamp`, `drop_ambiguous`, or `reject`) without blacking out the whole horizon a day early.
+- Shared `vars:` can be declared at the top level of an inverter profile or inside an action block (`{vars: {...}, steps: [...]}`). Variables are evaluated sequentially once per action before step rendering.
+- Step metadata keys:
+  - `when`: boolean or template evaluated before rendering targets/data; false omits the step.
+  - `id`: optional name stored in `last_applied.steps_by_id` after the step actually executes.
+  - `continue_on_error`: collect failures and continue running later steps (always active during `restore`).
+  - `skip_if_unchanged`: skip a step during normal dispatch when the last executed call for that target matches (ignored during `restore`).
+  - `override: start | stop`: tracks timed override ownership across restarts. `stop` is skipped outside `restore` when no override is active.
+  - `min_remaining_s` and `clamp_duration_to_slot`: checked at dispatch time (after earlier blocking writes) so timed commands are floor-clamped to the slot end or skipped if too little time remains.
+- Held axes and active overrides are persisted in Home Assistant storage per config entry so an orphaned schedule is restored on startup if control is disabled.
+- The executor reports `battery_applied` and `curtail_applied` separately on the decision attributes alongside `applied` and `intent`.
 
 > **Writing an inverter profile?** Start from
 > **[inverter_profile_template.yaml](inverter_profile_template.yaml)**: one

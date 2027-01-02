@@ -230,6 +230,37 @@ control:
   curtail_mode: export_limit
   curtail_unit: w
 
+  # ~~~ dispatch ~~~ how the executor decides whether to write (default: command).
+  #
+  #   command    Deduplicates on (action, power_w) with deadband_w and lifetime.
+  #   reconcile  Compares normalized rendered steps (after `when:` filtering and
+  #              metadata stripping) against the last executed steps on that axis.
+  #              Use this for TOU/schedule-based inverters so healthy
+  #              self_consume ticks still apply schedule changes without
+  #              redundant writes when nothing changed.
+  dispatch: command
+
+  # ~~~ tou ~~~ optional vendor-neutral TOU window compiler.
+  # When set, action templates receive `tou` with contiguous local-time windows
+  # derived from the plan's real slot boundaries, DST policy, and phase-guard
+  # ceiling. Profiles only format `tou.windows` into their vendor syntax.
+  # tou:
+  #   horizon_hours: 24
+  #   charge_threshold_w: 100
+  #   discharge_threshold_w: 100
+  #   grid_charge_threshold_w: 100
+  #   max_windows: 7
+  #   split_at_midnight: true
+  #   midnight_end: "24:00"
+  #   include_idle: false
+  #   merge_adjacent: true
+  #   dst_policy: clamp  # clamp | drop_ambiguous | reject
+
+# Optional shared variables evaluated sequentially once per action, before steps.
+# Individual actions may also use `{vars: {...}, steps: [...]}` instead of a list.
+# vars:
+#   tou_periods: "{{ tou.windows | map(attribute='start') | list }}"
+
 # --- Questions asked during setup --------------------------------------------
 #
 # Each becomes a form field, using any Home Assistant selector.
@@ -588,8 +619,25 @@ actions:
 #       target: {entity_id: "{{ options.export_limit_switch }}"}
 #
 #
-# =============================================================================
-#  GOTCHAS SEEN ON REAL HARDWARE
+# Action templates also receive entry-bound context:
+#   decision      {action, intent, power_w, reason, phase_cut_w, phase_guard_active}
+#   slot          {start, end, duration_s, step_minutes, remaining_s,
+#                  remaining_min_floor, remaining_min_ceil}
+#   health        {plan_usable, plan_stale, plan_degraded, blind_sources,
+#                  control_enabled, system_mode, optim_status}
+#   plan          current and future rows (per-battery on fleet sites), or None
+#   last_applied  {action, power_w, handback, at, age_s, override_active, steps_by_id}
+#   tou           compiled TOU schedule dict (when control.tou is configured)
+#
+# Optional step keys:
+#   id                      label for tracking in last_applied.steps_by_id
+#   when                    boolean/template; false omits the step before target checks
+#   continue_on_error       collect failure and still run later steps
+#   skip_if_unchanged       skip when the last executed call for that target matches
+#   override                start | stop (tracks timed override ownership)
+#   min_remaining_s         skip at dispatch if fewer seconds remain in the slot
+#   clamp_duration_to_slot  data key to floor-clamp to remaining whole slot minutes
+#
 # =============================================================================
 #
 #  * Mode option strings must match the select's own options exactly, including

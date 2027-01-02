@@ -26,12 +26,14 @@ from homeassistant.util.yaml import load_yaml
 from ..const import PROFILE_KINDS, USER_PROFILE_DIR
 from .engine import (
     ResolvedSeries,
+    StepExecutionError,
     action_variables,
     async_execute_steps,
     async_resolve_series,
     async_resolve_series_with_meta,
     convert_curtail_power,
     convert_power,
+    normalize_steps,
     recorder_keep_days,
     render,
     render_action,
@@ -40,24 +42,37 @@ from .engine import (
     resolve_sensors,
     resolve_settings,
     step_is_skipped,
+    step_state_key,
     steps_are_noop,
+    strip_step_metadata,
     without_skipped_steps,
 )
 from .schema import Profile, ProfileError, ProfileLoadResult, validate_document
+from .tou import (
+    TouCompileConfig,
+    compile_tou_schedule,
+    empty_tou_schedule,
+    resolve_tou_config,
+)
 
 __all__ = [
     "Profile",
     "ProfileError",
     "ProfileLoadResult",
     "ResolvedSeries",
+    "StepExecutionError",
+    "TouCompileConfig",
     "action_variables",
     "async_execute_steps",
     "async_load_profiles",
     "async_resolve_series",
     "async_resolve_series_with_meta",
     "available_profiles",
+    "compile_tou_schedule",
     "convert_curtail_power",
     "convert_power",
+    "empty_tou_schedule",
+    "normalize_steps",
     "recorder_keep_days",
     "render",
     "render_action",
@@ -65,8 +80,11 @@ __all__ = [
     "resolve_network",
     "resolve_sensors",
     "resolve_settings",
+    "resolve_tou_config",
     "step_is_skipped",
+    "step_state_key",
     "steps_are_noop",
+    "strip_step_metadata",
     "without_skipped_steps",
 ]
 

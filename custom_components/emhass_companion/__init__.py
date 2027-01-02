@@ -286,6 +286,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
 
     scheduler = Scheduler(hass, coordinator)
     executor = Executor(hass, coordinator)
+    await executor.async_load()
     if coordinator.config.grid.phase_guard_enabled:
         # One set of phase readings feeds both the plan's import limit and the
         # executor's charge clamp. Started further down, with the other
@@ -373,6 +374,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmhassConfigEntry) -> bo
     # Entities are created before the first optimisation so that a failed or
     # slow first run leaves a diagnosable integration rather than none at all.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if executor.has_held_axes and not executor.control_enabled:
+        entry.async_create_background_task(
+            hass,
+            executor.async_restore("recovered held control after restart"),
+            "emhass_restore_on_startup",
+            eager_start=False,
+        )
     # After the platforms, not before: only now is every sensor this house
     # actually has registered and findable by unique id. See naming.py.
     await async_apply_standard_names(hass, entry)

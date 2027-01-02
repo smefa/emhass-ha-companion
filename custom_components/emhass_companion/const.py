@@ -1262,6 +1262,24 @@ LIFETIME_EXPIRES: Final = "expires"
 LIFETIME_WATCHDOG: Final = "watchdog"
 CONTROL_LIFETIMES: Final = (LIFETIME_PERSISTENT, LIFETIME_EXPIRES, LIFETIME_WATCHDOG)
 
+DECISION_INTENT_PLAN: Final = "plan"
+DECISION_INTENT_MANUAL: Final = "manual"
+DECISION_INTENT_FALLBACK: Final = "fallback"
+DECISION_INTENT_GUARD: Final = "guard"
+
+DISPATCH_COMMAND: Final = "command"
+DISPATCH_RECONCILE: Final = "reconcile"
+CONTROL_DISPATCH_MODES: Final = (DISPATCH_COMMAND, DISPATCH_RECONCILE)
+
+STEP_OVERRIDE_START: Final = "start"
+STEP_OVERRIDE_STOP: Final = "stop"
+STEP_OVERRIDES: Final = (STEP_OVERRIDE_START, STEP_OVERRIDE_STOP)
+
+TOU_DST_CLAMP: Final = "clamp"
+TOU_DST_DROP_AMBIGUOUS: Final = "drop_ambiguous"
+TOU_DST_REJECT: Final = "reject"
+TOU_DST_POLICIES: Final = (TOU_DST_CLAMP, TOU_DST_DROP_AMBIGUOUS, TOU_DST_REJECT)
+
 # Re-issue an expiring command once this fraction of its life has passed. Half
 # gives a full command's worth of margin against a slow bus or a missed cycle.
 COMMAND_REFRESH_FRACTION: Final = 0.5
@@ -1288,6 +1306,7 @@ DEFAULT_CONTROL: Final = {
     "restore_may_be_empty": False,
     "curtail_mode": CURTAIL_MODE_EXPORT_LIMIT,
     "curtail_unit": POWER_UNIT_W,
+    "dispatch": DISPATCH_COMMAND,
 }
 
 # Deliberately only three. Anything a declarative source cannot express belongs in

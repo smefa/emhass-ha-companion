@@ -1255,3 +1255,172 @@ def test_deye_requires_tou_mapping_before_rendering(
         options["time_of_use_select"] = mapping
     with pytest.raises(ProfileError, match="time_of_use_select"):
         render_action(hass, profile, options, action, power_w=4000)
+
+
+def test_action_vars_evaluate_sequentially_and_override_profile_vars(hass: HomeAssistant) -> None:
+    doc = validate_document(
+        {
+            "name": "Vars demo",
+            "kind": "inverter",
+            "version": 2,
+            "vars": {"base": 10, "doubled": "{{ base * 2 }}"},
+            "actions": {
+                "self_consume": {
+                    "vars": {"base": 15, "label": "{{ base }}-{{ doubled }}"},
+                    "steps": [
+                        {
+                            "service": "text.set_value",
+                            "target": {"entity_id": "text.out"},
+                            "data": {"value": "{{ label }}"},
+                        }
+                    ],
+                }
+            },
+        }
+    )
+    profile = Profile(
+        key="inverter/vars", path="<test>", kind="inverter", name="Vars", document=doc
+    )
+    steps = render_action(hass, profile, {}, "self_consume")
+    assert steps[0]["data"]["value"] == "15-30"
+
+
+def test_when_filters_steps_before_required_target(hass: HomeAssistant) -> None:
+    doc = validate_document(
+        {
+            "name": "When demo",
+            "kind": "inverter",
+            "version": 2,
+            "actions": {
+                "self_consume": [
+                    {
+                        "when": "{{ false }}",
+                        "required_target": True,
+                        "service": "select.select_option",
+                        "target": {"entity_id": ""},
+                    },
+                    {
+                        "when": "yes",
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.mode"},
+                        "data": {"option": "Self"},
+                    },
+                ]
+            },
+        }
+    )
+    profile = Profile(
+        key="inverter/when", path="<test>", kind="inverter", name="When", document=doc
+    )
+    steps = render_action(hass, profile, {}, "self_consume")
+    assert [step["target"]["entity_id"] for step in steps] == ["select.mode"]
+
+
+async def test_continue_on_error_collects_render_and_execution_errors(
+    hass: HomeAssistant,
+) -> None:
+    from custom_components.emhass_companion.profiles import StepExecutionError, async_execute_steps
+
+    doc = validate_document(
+        {
+            "name": "Resilient demo",
+            "kind": "inverter",
+            "version": 2,
+            "actions": {
+                "restore": [
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.broken"},
+                        "data": {"option": "{{ missing_var.attr }}"},
+                    },
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.first"},
+                        "data": {"option": "Off"},
+                    },
+                    {
+                        "service": "select.select_option",
+                        "target": {"entity_id": "select.second"},
+                        "data": {"option": "Native"},
+                    },
+                ]
+            },
+        }
+    )
+    profile = Profile(key="inverter/res", path="<test>", kind="inverter", name="Res", document=doc)
+    render_errors: list[str] = []
+    steps = render_action(
+        hass, profile, {}, "restore", continue_on_error=True, errors_out=render_errors
+    )
+    assert len(render_errors) == 1
+    assert [s["target"]["entity_id"] for s in steps] == ["select.first", "select.second"]
+
+    ran: list[str] = []
+
+    async def _svc(call) -> None:
+        entity_id = call.data["entity_id"]
+        ran.append(entity_id)
+        if entity_id == "select.first":
+            raise RuntimeError("offline")
+
+    hass.services.async_register("select", "select_option", _svc)
+    with pytest.raises(StepExecutionError) as exc_info:
+        await async_execute_steps(hass, steps, continue_on_error=True)
+
+    assert ran == ["select.first", "select.second"]
+    assert len(exc_info.value.errors) == 1
+    assert [item["target"]["entity_id"] for item in exc_info.value.executed] == ["select.second"]
+
+
+async def test_deadline_clamp_and_min_remaining_rechecked_at_dispatch(
+    hass: HomeAssistant, freezer
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.emhass_companion.profiles import async_execute_steps
+
+    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+    slot_end = t0 + timedelta(seconds=175)  # 2 min 55 s left -> floor is 2 min
+
+    recorded: list[tuple[str, dict]] = []
+
+    async def _blocking(call) -> None:
+        recorded.append((call.service, dict(call.data)))
+        if call.service == "prep":
+            freezer.move_to(t0 + timedelta(seconds=130))  # only 45 s left now
+
+    hass.services.async_register("demo", "prep", _blocking)
+    hass.services.async_register("demo", "export", _blocking)
+
+    await async_execute_steps(
+        hass,
+        [
+            {"service": "demo.prep", "data": {}},
+            {
+                "service": "demo.export",
+                "clamp_duration_to_slot": "duration",
+                "min_remaining_s": 60,
+                "data": {"duration": 15},
+            },
+        ],
+        slot_end=slot_end,
+    )
+    assert [name for name, _ in recorded] == ["prep"]
+
+    # When plenty of time remains, duration is floor-clamped (2 min 55 s -> 2, not 3).
+    recorded.clear()
+    freezer.move_to(t0)
+    await async_execute_steps(
+        hass,
+        [
+            {
+                "service": "demo.export",
+                "clamp_duration_to_slot": "duration",
+                "min_remaining_s": 60,
+                "data": {"duration": 15},
+            }
+        ],
+        slot_end=slot_end,
+    )
+    assert recorded == [("export", {"duration": 2})]

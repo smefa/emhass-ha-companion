@@ -1131,3 +1131,11 @@ def test_every_inverter_profile_option_has_a_label():
             basic, advanced = step["data"], step["sections"]["advanced"]["data"]
             for key, is_advanced in options.items():
                 assert key in (advanced if is_advanced else basic), (name, flow, key)
+        sub_step = document["config_subentries"]["primary_inverter"]["step"]["inverter_options"]
+        sub_basic, sub_advanced = sub_step["data"], sub_step["sections"]["advanced"]["data"]
+        for key, is_advanced in options.items():
+            assert key in (sub_advanced if is_advanced else sub_basic), (
+                name,
+                "config_subentries.primary_inverter",
+                key,
+            )

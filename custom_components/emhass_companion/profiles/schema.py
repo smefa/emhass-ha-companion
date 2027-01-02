@@ -27,6 +27,7 @@ from ..const import (
     ACTION_CURTAIL,
     ACTION_UNCURTAIL,
     CONTROL_ARCHETYPES,
+    CONTROL_DISPATCH_MODES,
     CONTROL_LIFETIMES,
     CURTAIL_MODES,
     DEFAULT_CONTROL,
@@ -42,6 +43,9 @@ from ..const import (
     SOURCE_TYPE_SERVICE,
     SOURCE_TYPE_TEMPLATE,
     SOURCE_TYPES,
+    STEP_OVERRIDES,
+    TOU_DST_CLAMP,
+    TOU_DST_POLICIES,
     UNIT_CELSIUS,
     UNIT_CURRENCY_PER_KWH,
     UNIT_WATTS,
@@ -119,12 +123,53 @@ def _check_advanced_has_default(option: dict[str, Any]) -> dict[str, Any]:
 
 OPTION_SCHEMA = vol.All(OPTION_SCHEMA, _check_advanced_has_default)
 
+
+def _template_str(value: Any) -> str:
+    if isinstance(value, str) and ("{{" in value or "{%" in value):
+        return value
+    raise vol.Invalid("expected a template string")
+
+
+def _number_or_template(*, min_value: float, max_value: float | None = None) -> Any:
+    validator = (
+        vol.All(vol.Coerce(float), vol.Range(min=min_value, max=max_value))
+        if max_value is not None
+        else vol.All(vol.Coerce(float), vol.Range(min=min_value))
+    )
+    return vol.Any(validator, _template_str)
+
+
+def _optional_int_or_template(*, min_value: int) -> Any:
+    return vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=min_value)), _template_str)
+
+
+TOU_SCHEMA = vol.Schema(
+    {
+        vol.Optional("horizon_hours", default=24.0): _number_or_template(
+            min_value=1, max_value=168
+        ),
+        vol.Optional("charge_threshold_w", default=100.0): _number_or_template(min_value=0),
+        vol.Optional("discharge_threshold_w", default=100.0): _number_or_template(min_value=0),
+        vol.Optional("grid_charge_threshold_w", default=100.0): _number_or_template(min_value=0),
+        vol.Optional("max_windows"): _optional_int_or_template(min_value=1),
+        vol.Optional("split_at_midnight", default=True): cv.boolean,
+        vol.Optional("midnight_end", default="24:00"): vol.In(("24:00", "23:59")),
+        vol.Optional("include_idle", default=False): cv.boolean,
+        vol.Optional("merge_adjacent", default=True): cv.boolean,
+        vol.Optional("dst_policy", default=TOU_DST_CLAMP): vol.In(TOU_DST_POLICIES),
+    }
+)
+
 # The semantics of the command, as opposed to its content. `actions:` says what
 # to write; this says what the number means and how long the write survives --
 # which is what the executor needs in order to decide *when* to write.
 CONTROL_SCHEMA = vol.Schema(
     {
         vol.Optional("archetype", default=DEFAULT_CONTROL["archetype"]): vol.In(CONTROL_ARCHETYPES),
+        vol.Optional("dispatch", default=DEFAULT_CONTROL["dispatch"]): vol.In(
+            CONTROL_DISPATCH_MODES
+        ),
+        vol.Optional("tou"): _empty_block(TOU_SCHEMA),
         vol.Optional("power_unit", default=DEFAULT_CONTROL["power_unit"]): vol.In(POWER_UNITS),
         # Rated power, required to express a setpoint as a percentage of it.
         # A template, so it can read the inverter's own reported rating.
@@ -218,11 +263,32 @@ SOURCE_SCHEMA = vol.Schema(
 ACTION_STEP_SCHEMA = vol.Schema(
     {
         vol.Required("service"): cv.string,
+        vol.Optional("id"): cv.string,
+        vol.Optional("when"): vol.Any(bool, cv.string),
         vol.Optional("required_target"): cv.boolean,
+        vol.Optional("continue_on_error"): cv.boolean,
+        vol.Optional("skip_if_unchanged"): cv.boolean,
+        vol.Optional("override"): vol.In(STEP_OVERRIDES),
+        vol.Optional("min_remaining_s"): _number_or_template(min_value=0),
+        vol.Optional("clamp_duration_to_slot"): cv.string,
         vol.Optional("target"): dict,
         vol.Optional("data"): dict,
     }
 )
+
+ACTION_BLOCK_SCHEMA = vol.Schema(
+    {
+        vol.Optional("vars", default={}): _empty_block(vol.Schema({cv.string: object})),
+        vol.Required("steps"): vol.All(cv.ensure_list, [ACTION_STEP_SCHEMA]),
+    }
+)
+
+
+def _action_defined(actions: Mapping[str, Any], name: str) -> bool:
+    entry = actions.get(name)
+    if isinstance(entry, Mapping):
+        return bool(entry.get("steps"))
+    return bool(entry)
 
 
 def _validate_source(source: dict[str, Any]) -> dict[str, Any]:
@@ -279,7 +345,7 @@ def _validate_inverter(document: dict[str, Any]) -> dict[str, Any]:
     # inverter and being left in forced mode indefinitely.
     actions = document["actions"]
     if control["restore_required"] and not (
-        actions.get("restore") or actions.get(MODE_SELF_CONSUME)
+        _action_defined(actions, "restore") or _action_defined(actions, MODE_SELF_CONSUME)
     ):
         raise vol.Invalid(
             "restore_required is set, so this profile must define either a "
@@ -295,7 +361,10 @@ def _validate_inverter(document: dict[str, Any]) -> dict[str, Any]:
         (ACTION_CURTAIL, ACTION_UNCURTAIL),
         (ACTION_ALLOW_GRID_CHARGE, ACTION_BLOCK_GRID_CHARGE),
     ):
-        has_on, has_off = bool(actions.get(on_action)), bool(actions.get(off_action))
+        has_on, has_off = (
+            _action_defined(actions, on_action),
+            _action_defined(actions, off_action),
+        )
         if has_on != has_off:
             defined, missing = (on_action, off_action) if has_on else (off_action, on_action)
             raise vol.Invalid(
@@ -413,10 +482,15 @@ PROFILE_SCHEMA = vol.All(
             vol.Optional("emhass", default={}): _empty_block(dict),
             # inverter profiles
             vol.Optional("control", default={}): _empty_block(CONTROL_SCHEMA),
+            vol.Optional("vars", default={}): _empty_block(vol.Schema({cv.string: object})),
             vol.Optional("sensors", default={}): _empty_block(vol.Schema({cv.string: cv.string})),
             vol.Optional("limits", default={}): _empty_block(dict),
             vol.Optional("actions", default={}): vol.Schema(
-                {cv.string: vol.All(cv.ensure_list, [ACTION_STEP_SCHEMA])}
+                {
+                    cv.string: vol.Any(
+                        ACTION_BLOCK_SCHEMA, vol.All(cv.ensure_list, [ACTION_STEP_SCHEMA])
+                    )
+                }
             ),
             # network profiles -- see _validate_network for why these stay loose
             vol.Optional("calendar", default={}): _empty_block(dict),
@@ -542,7 +616,26 @@ class Profile:
         commanded to charge at a given power, which the executor reports rather
         than papers over.
         """
-        return bool(self.document.get("actions", {}).get(action))
+        return bool(self.action_steps(action))
+
+    @property
+    def vars(self) -> dict[str, Any]:
+        return self.document.get("vars", {})
+
+    def action_steps(self, action: str) -> list[dict[str, Any]] | None:
+        entry = self.document.get("actions", {}).get(action)
+        if entry is None:
+            return None
+        if isinstance(entry, Mapping):
+            return entry.get("steps", [])
+        return entry
+
+    def action_vars(self, action: str) -> dict[str, Any]:
+        merged = dict(self.vars)
+        entry = self.document.get("actions", {}).get(action)
+        if isinstance(entry, Mapping):
+            merged.update(entry.get("vars") or {})
+        return merged
 
     @property
     def sensors(self) -> dict[str, str]:
@@ -553,7 +646,7 @@ class Profile:
         return self.document.get("limits", {})
 
     @property
-    def actions(self) -> dict[str, list[dict[str, Any]]]:
+    def actions(self) -> dict[str, list[dict[str, Any]] | dict[str, Any]]:
         return self.document.get("actions", {})
 
     @property
