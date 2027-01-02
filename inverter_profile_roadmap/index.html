@@ -1,0 +1,3813 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A Home Assistant integration that makes EMHASS usable without writing YAML.">
+      
+      
+      
+        <link rel="canonical" href="https://smefa.github.io/emhass-ha-companion/inverter_profile_roadmap/">
+      
+      
+        <link rel="prev" href="../template_additions/">
+      
+      
+        <link rel="next" href="../lab_cards/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/icon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Inverter profile roadmap - EMHASS Companion</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#inverter-profile-roadmap" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="EMHASS Companion" class="md-header__button md-logo" aria-label="EMHASS Companion" data-md-component="logo">
+      
+  <img src="../assets/logo.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            EMHASS Companion
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Inverter profile roadmap
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/smefa/emhass-ha-companion" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    smefa/emhass-ha-companion
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="EMHASS Companion" class="md-nav__button md-logo" aria-label="EMHASS Companion" data-md-component="logo">
+      
+  <img src="../assets/logo.png" alt="logo">
+
+    </a>
+    EMHASS Companion
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/smefa/emhass-ha-companion" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    smefa/emhass-ha-companion
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../install/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Install
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First-time setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install/dashboard_cards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dashboard cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install/handing_over_control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handing over control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../settings/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Settings
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/connection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connection & API token
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/house_consumption/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    House consumption
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/solar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/battery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Battery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/inverter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inverter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/grid_schedule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grid and schedule
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/prices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Buy and sell prices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/inverter_profile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inverter profile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/outdoor_temperature/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Outdoor temperature
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/network_tariff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network tariff
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/cost_and_savings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cost and savings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/entity_names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    EMHASS entity names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/advanced/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/deferrable_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deferrable loads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/thermal_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Thermal loads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/load_groups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load groups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/multiple_inverters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Several batteries or inverters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/hub_controls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hub controls & actions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../technical/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Technical
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Technical
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings_ownership/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings ownership
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../data_sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data sources & profiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entities/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Entities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithms & models
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Algorithms & models
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../end_soc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    End SOC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../grid_limits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamic grid limits & phase guard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../network_tariffs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network tariffs internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../savings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cost and savings methodology
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deferrable_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deferrable loads internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../on_demand_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    On-demand loads internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../surplus_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Surplus loads internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../thermal_loads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Thermal loads internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../battery_lockout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Battery lockout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../multiple_inverters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Several batteries & inverters internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extending & profiles
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Extending & profiles
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Writing a profile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../template_additions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Template additions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inverter profile roadmap
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inverter profile roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#untested-profiles-are-marked-as-such" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Untested profiles are marked as such
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-goal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The goal
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-research-changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the research changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the research changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-brand-is-the-wrong-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Brand is the wrong key
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-there-are-five-control-archetypes-not-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. There are five control archetypes, not one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-command-lifetime-is-a-property-of-the-inverter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Command lifetime is a property of the inverter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-not-everything-is-watts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Not everything is watts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-forced-control-usually-has-a-prerequisite-and-grid-charging-a-separate-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Forced control usually has a prerequisite, and grid charging a separate one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-auto-detection-is-not-worth-building-the-user-knows-what-they-own" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Auto-detection is not worth building: the user knows what they own
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#selection-one-question-then-a-confirmation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selection: one question, then a confirmation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#schema-version-2-inverter-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema: version: 2 inverter profiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unit-conversion-belongs-in-the-engine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unit conversion belongs in the engine
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lifetime-replaces-the-global-deadband" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifetime replaces the global deadband
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restore-is-a-first-class-action-and-runs-on-shutdown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restore is a first-class action, and runs on shutdown
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#preconditions-and-the-grid-charge-gate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preconditions and the grid-charge gate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honest-degradation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Honest degradation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remaining-loose-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remaining loose ends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#catalogue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Catalogue
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verification-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verification status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fronius-gen24" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fronius GEN24">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fronius-gen24-native-profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24 native profile
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fronius-gen24-scripts-recipe" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24 scripts recipe
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fronius GEN24 scripts recipe">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-registers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The registers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-1-the-read-back-sensors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 1: the read-back sensors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-2-write-and-verify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 2: write-and-verify
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-3-the-four-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 3: the four actions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Step 3: the four actions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-900-seconds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why 900 seconds
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-4-wire-it-into-the-companion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 4: wire it into the Companion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#before-you-trust-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you trust it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-this-does-not-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What this does not do
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provenance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lab_cards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Additional dashboard cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#untested-profiles-are-marked-as-such" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Untested profiles are marked as such
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-goal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The goal
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-research-changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the research changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the research changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-brand-is-the-wrong-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Brand is the wrong key
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-there-are-five-control-archetypes-not-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. There are five control archetypes, not one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-command-lifetime-is-a-property-of-the-inverter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Command lifetime is a property of the inverter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-not-everything-is-watts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Not everything is watts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-forced-control-usually-has-a-prerequisite-and-grid-charging-a-separate-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Forced control usually has a prerequisite, and grid charging a separate one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-auto-detection-is-not-worth-building-the-user-knows-what-they-own" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Auto-detection is not worth building: the user knows what they own
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#selection-one-question-then-a-confirmation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selection: one question, then a confirmation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#schema-version-2-inverter-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema: version: 2 inverter profiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unit-conversion-belongs-in-the-engine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unit conversion belongs in the engine
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lifetime-replaces-the-global-deadband" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifetime replaces the global deadband
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restore-is-a-first-class-action-and-runs-on-shutdown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restore is a first-class action, and runs on shutdown
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#preconditions-and-the-grid-charge-gate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preconditions and the grid-charge gate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honest-degradation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Honest degradation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remaining-loose-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remaining loose ends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#catalogue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Catalogue
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verification-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verification status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fronius-gen24" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fronius GEN24">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fronius-gen24-native-profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24 native profile
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fronius-gen24-scripts-recipe" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fronius GEN24 scripts recipe
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fronius GEN24 scripts recipe">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-registers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The registers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-1-the-read-back-sensors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 1: the read-back sensors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-2-write-and-verify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 2: write-and-verify
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-3-the-four-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 3: the four actions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Step 3: the four actions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-900-seconds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why 900 seconds
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#step-4-wire-it-into-the-companion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Step 4: wire it into the Companion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#before-you-trust-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you trust it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-this-does-not-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What this does not do
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provenance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/smefa/emhass-ha-companion/edit/main/docs/inverter_profile_roadmap.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="inverter-profile-roadmap">Inverter profile roadmap<a class="headerlink" href="#inverter-profile-roadmap" title="Permanent link">&para;</a></h1>
+<p><em>For contributors, and for anyone checking whether their inverter is on the
+way. To configure battery control with what ships today, see
+<a href="../settings/inverter_profile/">Inverter profile</a>.</em></p>
+<p><strong>Status:</strong> the framework is built. The profile catalogue is meant to grow by
+contribution, one inverter at a time, using
+<strong><a href="../inverter_profile_template.yaml">inverter_profile_template.yaml</a></strong>, a single
+self-contained file to copy. The goal was to make contributing an inverter
+cheap, not to ship every inverter up front.</p>
+<p>Built (schema <code>version: 2</code>, all tested):</p>
+<ul>
+<li><code>control:</code> block: archetype, power unit, sign, lifetime, deadband, write floor (<code>min_write_interval_s</code>), <code>restore_required</code>, <code>restore_may_be_empty</code></li>
+<li>engine-side unit conversion (<code>w</code> / <code>kw</code> / <code>percent_of_rated</code> / <code>percent_hundredths</code>)
+  plus <code>charge_boost</code>, <code>invert_sign</code>, <code>round_to</code>, and per-profile advanced write-frequency options (<code>round_to</code>, <code>deadband_w</code>, <code>min_write_interval_s</code>)</li>
+<li>cooldown re-evaluation timer so commands held back by <code>min_write_interval_s</code> are re-checked against the latest plan once the cooldown expires</li>
+<li>lifetime-driven re-issue, replacing the single global deadband</li>
+<li><code>prepare</code> once per session, <code>restore</code> on stale plan, control switch off, unload / reload, and <code>EVENT_HOMEASSISTANT_STOP</code></li>
+<li><code>suggest:</code> entity pre-fill in the setup form</li>
+<li><code>required_target: true</code> on action steps so missing mandatory actuators fail before any step executes</li>
+<li>action-based capability fallback: missing <code>idle</code> or unset optional targets fall back to <code>self_consume</code> and record the reason on <strong>Battery action</strong>, and the curtailment grid option is only shown when <code>curtail</code>/<code>uncurtail</code> are defined</li>
+<li><code>p_pv_curtailment</code> on <code>PlanRow</code>; <code>curtail</code> / <code>uncurtail</code> and schema support for paired <code>allow_grid_charge</code> / <code>block_grid_charge</code> action names</li>
+<li><code>no_discharge_to_grid</code> passed to actions when <em>Block battery export to grid</em> is enabled</li>
+<li><code>emhass_companion_inverter_write</code> event (including <code>dry_run: true</code> when control is off)</li>
+<li>multi-inverter support (see <a href="../multiple_inverters/">Several batteries and inverters</a>)</li>
+</ul>
+<p>Shipped built-in inverter profiles (12 hardware profiles plus Scripts; 3 confirmed with <code>untested: false</code> and 9 marked <code>untested: true</code>):</p>
+<ul>
+<li><strong>Deye SUN-5K-25K-SG01HP3-EU</strong> <em>(tested OK, user report)</em>: <code>davidrapan/ha-solarman</code> (<code>deye_p3</code>), dynamic TOU-toggle strategy.</li>
+<li><strong>Ferroamp EnergyHub</strong> <em>(untested)</em>: <code>jonasbkarlsson/ferroamp_operation_settings</code>, cloud via the Ferroamp Portal, 30 s write floor.</li>
+<li><strong>Fronius GEN24</strong> <em>(experimental, untested, revision 3)</em>: core Home Assistant Fronius integration. No write read-back, supports <code>no_discharge_to_grid</code> capped discharge, optional <code>grid_charge_switch</code>, and user-tunable write cadence; see <a href="#fronius-gen24">Fronius GEN24</a>.</li>
+<li><strong>Growatt MOD / MID TL3-XH</strong> <em>(untested)</em>: <code>solax_modbus</code>, the first <code>tou_rewrite</code> profile and the first using <code>percent_of_rated</code>.</li>
+<li><strong>Growatt SPA 3000-6000TL-BL</strong> <em>(untested)</em>: <code>0xAHA/Growatt_ModbusTCP</code> (SPA profile), <code>percent_of_rated</code> charge and discharge rates plus priority mode. Entity names come from a real SPA3000TL-BL install; Battery First charging is confirmed by the integration developer, while Grid First and 0 % Battery First idle hold remain untested. Supports <code>no_discharge_to_grid</code>, <code>restore_may_be_empty</code>, and user-tunable write cadence.</li>
+<li><strong>Huawei SUN2000 M1 / MB0 + LUNA2000</strong> <em>(tested OK, user report)</em>: <code>wlcrs/huawei_solar</code>, <code>command_with_duration</code>, the first profile using <code>lifetime: expires</code> (including opt-in timed 0 W hold).</li>
+<li><strong>Sigenergy SigenStor</strong> <em>(untested)</em>: <code>TypQxQ/Sigenergy-Local-Modbus</code>, the first profile to use <code>prepare</code>, and the first in kilowatts.</li>
+<li><strong>SolaX X3-Hybrid G4 / X3-Ultra</strong> <em>(untested)</em>: <code>solax_modbus</code>, the first <code>signed_power</code> profile and the first using <code>invert_sign</code>.</li>
+<li><strong>Solis S6-EH3P Gen6 HV Hybrid</strong> <em>(untested)</em>: <code>solax_modbus</code> (<code>plugin_solis_fb00</code>), separate charge and discharge power registers.</li>
+<li><strong>Sungrow iSolarCloud (Cloud API)</strong> <em>(untested)</em>: <code>KRoperUK/sungrow-hass</code>, cloud API route with a single combined mode select and a 300 s write floor.</li>
+<li><strong>Sungrow SH-RT</strong> <em>(validated)</em>: mkaiser's Modbus package or TCzerny's <code>ha-modbus-manager</code>. Validated against real hardware.</li>
+<li><strong>Sungrow SH-T 15-25 kW</strong> <em>(untested)</em>: same packages and registers as SH-RT; a separate entry because of the 5000 W default power ceiling, the T-series export-limit scaling history, and the SBH pack's different Modbus path.</li>
+<li><strong>Scripts (works with any inverter)</strong>: the fallback for anything without a dedicated profile yet, <code>version: 1</code>, given the pre-<code>control</code> defaults. Pinned to the bottom of the picker however many brands sit above it.</li>
+</ul>
+<h3 id="untested-profiles-are-marked-as-such">Untested profiles are marked as such<a class="headerlink" href="#untested-profiles-are-marked-as-such" title="Permanent link">&para;</a></h3>
+<p>The catalogue below used to say that shipping an unvalidated profile was worse
+than shipping none, because the script escape hatch at least fails visibly.
+That was the right instinct and the wrong conclusion: it left owners of the
+most common inverters in Europe with nothing, in order to avoid a risk that a
+label fixes.</p>
+<p>So a profile now carries <code>untested: true</code> until somebody with the hardware
+confirms it. That adds an <strong>UNTESTED</strong> suffix to the picker label and a warning
+above the setup form, saying what it means and asking for a report back. The
+alternative (a profile that looks exactly as trustworthy as a validated one) is
+what actually makes the first person to try it an unwitting tester of writes to
+their own battery.</p>
+<p>Two things make this a fair trade rather than a gamble. Control is off until
+the user turns it on, and turning it back off hands the inverter back
+immediately. And every profile below was written from the integration's own
+source and the inverter's register map, with the parts that could not be
+confirmed from source written into that profile's notes rather than guessed
+(sign conventions, scaling and gating prerequisites especially).</p>
+<p>The older <em>mode select plus a power number</em> profile was removed once Sungrow
+(the inverter it existed to approximate) got a real, correctly-shaped profile
+of its own. It could not express Sungrow's actual control model (one select to
+arm forced mode, a second to choose direction) in the first place; see finding
+1 below. There is no longer a middle tier between "a profile for your exact
+hardware" and "write a script": a generic single-select profile turned out to
+be a worse fit for real hardware than either end of that spectrum.</p>
+<h2 id="the-goal">The goal<a class="headerlink" href="#the-goal" title="Permanent link">&para;</a></h2>
+<p>All inverters should eventually be listed by name. Until a given one is, the
+script profile is the answer, never "approximate it with a generic profile that
+doesn't quite match your hardware's actual shape."</p>
+<p>The user should choose <strong>their inverter</strong>, and everything else should follow.</p>
+<hr />
+<h2 id="what-the-research-changed">What the research changed<a class="headerlink" href="#what-the-research-changed" title="Permanent link">&para;</a></h2>
+<p>Five brand surveys (Huawei, Sungrow, SolarEdge, Fronius, GoodWe, Deye/Sunsynk,
+Growatt, SolaX, Fox ESS, Sigenergy, Ferroamp, Tesla, sonnen, Victron) plus a
+survey of <em>how those brands are exposed in Home Assistant</em> produced six findings
+that shaped the <code>version: 2</code> design (the original <code>version: 1</code> engine could not
+express them).</p>
+<h3 id="1-brand-is-the-wrong-key">1. Brand is the wrong key<a class="headerlink" href="#1-brand-is-the-wrong-key" title="Permanent link">&para;</a></h3>
+<p>Growatt alone spans three incompatible control schemes by inverter family: TOU
+slots (SPH GEN3), TOU periods gated on a grid-charge enable (MOD GEN4), and a
+signed ±100 % setpoint with a watchdog (WIT only). Deye, Sunsynk and Sol-Ark are
+the same silicon under three badges. <code>wills106/homeassistant-solax-modbus</code> is
+<em>one</em> Marketplace repo covering SolaX, Growatt, Sofar, Solis, Alpha ESS, Sunsynk/Deye
+and more, with <strong>per-plugin entity naming</strong>, so one adapter for that repo is
+impossible.</p>
+<blockquote>
+<p>A profile is keyed on <strong>(how it is installed, model family)</strong>, and <em>carries</em> a
+brand label for display. Brand is a grouping in the picker, never an identity.</p>
+</blockquote>
+<h3 id="2-there-are-five-control-archetypes-not-one">2. There are five control archetypes, not one<a class="headerlink" href="#2-there-are-five-control-archetypes-not-one" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Archetype</th>
+<th>Command shape</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>signed_power</code></td>
+<td>one signed number, magnitude <em>and</em> direction</td>
+<td>SolaX GEN4/5/6 (<code>remotecontrol_active_power</code>, ±30000 W), Sigenergy (<code>active_power_fixed_adjustment</code>, ±100 <strong>kW</strong>)</td>
+</tr>
+<tr>
+<td><code>mode_and_magnitude</code></td>
+<td>direction from a select, magnitude from a number</td>
+<td>Sungrow, SolarEdge, GoodWe, Fox ESS</td>
+</tr>
+<tr>
+<td><code>command_with_duration</code></td>
+<td>a service call carrying power <strong>and</strong> a lifetime</td>
+<td>Huawei (<code>forcible_charge</code>), Growatt WIT</td>
+</tr>
+<tr>
+<td><code>grid_setpoint</code></td>
+<td>the write is a <em>grid</em> target, not a battery one</td>
+<td>Victron ESS <code>AcPowerSetPoint</code></td>
+</tr>
+<tr>
+<td><code>tou_rewrite</code></td>
+<td>rewrite a time-of-use slot, no session concept</td>
+<td>Deye/Sunsynk (Prog1-6), Growatt SPH/MOD</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-command-lifetime-is-a-property-of-the-inverter">3. Command lifetime is a property of the inverter<a class="headerlink" href="#3-command-lifetime-is-a-property-of-the-inverter" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Huawei</strong> forced charge <strong>auto-reverts</strong> after its <code>duration</code>, so it had to
+  be re-issued before expiry. The original <code>executor.py</code> <code>_unchanged()</code> check
+  would have suppressed that re-issue and let the battery fall back mid-plan.</li>
+<li><strong>Sungrow, GoodWe, Deye, Sigenergy</strong> registers <strong>persist forever</strong>. Here the
+  deadband is correct, but nothing must ever leave them stuck in forced mode.</li>
+<li><strong>SolaX and Fox ESS</strong> have a <em>watchdog reload</em>: a countdown that must be
+  refreshed or the inverter reverts on its own.</li>
+<li><strong>Victron</strong> reverts to internal ESS control unless the setpoint is re-sent.</li>
+</ul>
+<p>One global <code>DEFAULT_POWER_DEADBAND_W</code> could not serve all four.</p>
+<h3 id="4-not-everything-is-watts">4. Not everything is watts<a class="headerlink" href="#4-not-everything-is-watts" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>GoodWe</strong> <code>eco_mode_power</code> is <strong>% of rated inverter power</strong>.</li>
+<li><strong>Fronius</strong> SunSpec <code>InWRte</code>/<code>OutWRte</code> are <strong>% in hundredths</strong> (0-10000).</li>
+<li><strong>Growatt</strong> (most families) is % of rated.</li>
+<li><strong>Sigenergy</strong> is <strong>kW</strong>; <strong>Fox ESS</strong> is kW.</li>
+<li><strong>Victron</strong> needs a negative value encoded as unsigned 16-bit two's complement.</li>
+</ul>
+<p>Every profile author hand-rolling <code>{{ (power_w / rated * 10000) | round }}</code> is
+how a 100x error reaches somebody's inverter.</p>
+<h3 id="5-forced-control-usually-has-a-prerequisite-and-grid-charging-a-separate-one">5. Forced control usually has a prerequisite, and grid charging a <em>separate</em> one<a class="headerlink" href="#5-forced-control-usually-has-a-prerequisite-and-grid-charging-a-separate-one" title="Permanent link">&para;</a></h3>
+<p>Nearly every brand gates control behind a mode that must be set first:
+SolarEdge <code>storage_control_mode = Remote Control</code>, Victron ESS <em>External
+control</em>, Sigenergy <code>remote_ems_enable</code>, SolaX <code>remotecontrol_power_control</code>.</p>
+<p>Independently, <strong>grid charging is usually a separate permission</strong>: Growatt
+<code>allow_grid_charge</code>, Deye <code>grid_charge_enabled</code>, SolarEdge <code>ac_charge_policy</code>,
+Huawei <code>storage_power_of_charge_from_grid</code>, SolaX <code>remotecontrol_import_limit</code>.
+EMHASS knows nothing about it. If it is off, EMHASS plans a cheap-hours grid
+charge, the inverter quietly refuses, and without gating the executor does not
+notice.</p>
+<h3 id="6-auto-detection-is-not-worth-building-the-user-knows-what-they-own">6. Auto-detection is not worth building: the user knows what they own<a class="headerlink" href="#6-auto-detection-is-not-worth-building-the-user-knows-what-they-own" title="Permanent link">&para;</a></h3>
+<p><code>detect: {integration: ...}</code> cannot be made to work reliably for inverters:</p>
+<ul>
+<li><strong>GoodWe core and <code>mletenay/home-assistant-goodwe-inverter</code> share the domain
+  <code>goodwe</code></strong> (core was merged <em>from</em> that repo). The domain cannot distinguish
+  them.</li>
+<li><strong>The Sungrow mkaiser package has no domain at all</strong>: it is a core <code>modbus:</code>
+  YAML package, and it is the most popular Sungrow route.</li>
+<li><strong>ESPHome and MQTT setups</strong> (Solar Assistant is very common) have no
+  brand-specific domain either.</li>
+</ul>
+<p>Rather than build entity-shape fingerprinting to work around this, <strong>inverter
+profiles do not auto-detect at all.</strong> The list is a plain list; the user picks
+their own hardware, which they know and we can only guess at. Source profiles
+(price, PV, load) keep <code>detect:</code>: there the question is "is Solcast installed",
+which the domain genuinely answers.</p>
+<blockquote>
+<p><strong>Detection moves down a level: we do not guess the <em>model</em>, but once told the
+model we pre-fill the <em>entities</em>.</strong> That is the <code>suggest:</code> mechanism in
+<code>options:</code>, and it is safe precisely because the user has already told us what
+the hardware is.</p>
+</blockquote>
+<p>What survives from this finding is a <strong>labelling</strong> requirement, not a detection
+one. Several core integrations expose good battery sensors and <strong>cannot write a
+setpoint at all</strong>: <code>solaredge</code> (cloud), <code>fronius</code>, <code>growatt_server</code>, <code>powerwall</code>,
+<code>enphase_envoy</code>, <code>solax</code>, <code>victron_ble</code>. A user picking "SolarEdge" and finding
+control impossible is the worst outcome available, so each profile name states
+the route it needs (for example <em>"SolarEdge Home Hybrid (needs solaredge-modbus-multi)"</em>),
+and the profile notes explain when the required integration differs from the
+obvious core integration of the same name.</p>
+<hr />
+<h2 id="the-design">The design<a class="headerlink" href="#the-design" title="Permanent link">&para;</a></h2>
+<h3 id="selection-one-question-then-a-confirmation">Selection: one question, then a confirmation<a class="headerlink" href="#selection-one-question-then-a-confirmation" title="Permanent link">&para;</a></h3>
+<p><strong>Step 1: "Which inverter do you have?"</strong></p>
+<p>Currently, the picker is an alphabetical list of profiles with <code>None (read-only)</code>
+at the top and <code>Scripts (works with any inverter)</code> pinned at the bottom. Each
+profile's <code>name:</code> carries the integration route so users can distinguish local
+Modbus from read-only cloud integrations. <code>brand</code>, <code>models</code>, and <code>requires</code> are
+accepted schema metadata for docs and review, not yet rendered separately in the
+picker.</p>
+<div class="highlight"><pre><span></span><code>Deye SUN-5K-25K-SG01HP3-EU       (needs davidrapan/ha-solarman)                     - TESTED OK (user report)
+Ferroamp EnergyHub               (needs ferroamp_operation_settings, cloud)         - UNTESTED
+Fox ESS H1 / H3                  (needs nathanmarlor/foxess_modbus)                 [not yet shipped]
+Fronius GEN24                    (needs core Fronius integration, no read-back)     - EXPERIMENTAL, UNTESTED
+GoodWe ET / EH                   (needs the goodwe integration)                     [not yet shipped]
+Growatt MOD / MID TL3-XH         (needs solax_modbus, not growatt_server)           - UNTESTED
+Growatt SPA 3000-6000TL-BL       (needs 0xAHA/Growatt_ModbusTCP)                    - UNTESTED
+Huawei SUN2000 M1 / MB0          (needs wlcrs/huawei_solar)                         - TESTED OK (user report)
+Sigenergy SigenStor              (needs Sigenergy-Local-Modbus)                     - UNTESTED
+SolaX X3-Hybrid G4 / X3-Ultra    (needs solax_modbus, not core solax)               - UNTESTED
+SolarEdge Home Hybrid            (needs solaredge-modbus-multi, not core solaredge) [not yet shipped]
+Solis S6-EH3P Gen6 HV Hybrid     (needs solax_modbus, plugin_solis_fb00)            - UNTESTED
+Sungrow iSolarCloud              (needs KRoperUK/sungrow-hass, cloud API)           - UNTESTED
+Sungrow SH-RT                    (needs mkaiser Modbus or ha-modbus-manager)        [shipped, validated]
+Sungrow SH-T 15-25 kW            (needs mkaiser Modbus or ha-modbus-manager)        - UNTESTED
+-----
+My inverter isn't listed
+  Custom: call my scripts
+</code></pre></div>
+<p>The parenthetical is part of the profile name and always shown: it is the only
+defence against someone picking their brand when the integration they have
+installed is the read-only cloud one. The goal is every row above eventually
+shipped; until then, the script profile is the honest answer, not a generic
+approximation.</p>
+<p><strong>Step 2: "Confirm the entities."</strong></p>
+<p>The profile declares <code>options:</code>; the flow pre-fills each from the option's
+<code>suggest:</code> patterns matched against entities that actually exist. Normally the
+user reads a filled-in form and presses Next. A wrong suggestion is a visibly
+wrong entity id in a form field, not a silently wrong control model. Any option
+whose <code>suggest:</code> finds nothing is simply left blank for the user to fill.</p>
+<p><strong>Step 3 (planned): "Use this model's defaults?"</strong></p>
+<p>The schema accepts <code>limits:</code> (capacity, max charge/discharge, rated AC power)
+and <code>sensors:</code>, intended to pre-fill Battery and hybrid-inverter settings
+(<a href="https://github.com/smefa/emhass-ha-companion/blob/main/custom_components/emhass_companion/models.py"><code>models.py</code></a>
+<code>BatteryConfig</code>, <code>HybridInverterConfig</code>). This step is not wired into the config
+flow yet.</p>
+<h3 id="schema-version-2-inverter-profiles">Schema: <code>version: 2</code> inverter profiles<a class="headerlink" href="#schema-version-2-inverter-profiles" title="Permanent link">&para;</a></h3>
+<p>The engine gains <strong>no brand knowledge</strong>. It gains a vocabulary for describing
+<em>command semantics</em>, so the executor can decide <strong>when</strong> to write. <strong>What</strong> to
+write stays in <code>actions:</code>, exactly as before.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Sungrow SH-RT hybrid (Modbus package)</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">inverter</span>
+<span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+
+<span class="nt">brand</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Sungrow</span><span class="w">                    </span><span class="c1"># schema metadata (docs/review)</span>
+<span class="nt">models</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">SH5.0RT</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">SH6.0RT</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">SH8.0RT</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">SH10RT</span><span class="p p-Indicator">]</span>
+<span class="nt">requires</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Sungrow-SHx Modbus package</span>
+<span class="nt">docs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant</span>
+
+<span class="c1"># No `detect:` block. Inverter profiles are always offered; the user picks.</span>
+
+<span class="nt">control</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">archetype</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mode_and_magnitude</span>
+<span class="w">  </span><span class="nt">power_unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">w</span><span class="w">                   </span><span class="c1"># w | kw | percent_of_rated | percent_hundredths</span>
+<span class="w">  </span><span class="nt">lifetime</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">persistent</span><span class="w">            </span><span class="c1"># persistent | expires | watchdog</span>
+<span class="w">  </span><span class="nt">deadband_w</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">100</span>
+<span class="w">  </span><span class="nt">min_write_interval_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w">         </span><span class="c1"># never hammer a Modbus bus</span>
+<span class="w">  </span><span class="nt">restore_required</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">          </span><span class="c1"># persistent registers MUST be handed back</span>
+
+<span class="c1"># Defined `actions:` are the capability list (there is no `capabilities:` key).</span>
+
+<span class="nt">options</span><span class="p">:</span><span class="w">                          </span><span class="c1"># what step 2 asks about</span>
+<span class="w">  </span><span class="nt">mode_select</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">EMS mode</span>
+<span class="w">    </span><span class="nt">suggest</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">select.ems_mode</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">domain</span><span class="p">:</span><span class="w"> </span><span class="nv">select</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">direction_select</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Forced charge/discharge</span>
+<span class="w">    </span><span class="nt">suggest</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">select.battery_forced_charge_discharge</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">domain</span><span class="p">:</span><span class="w"> </span><span class="nv">select</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">power_number</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">suggest</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">number.battery_forced_charge_discharge_power</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">domain</span><span class="p">:</span><span class="w"> </span><span class="nv">number</span><span class="p p-Indicator">}}</span>
+
+<span class="nt">sensors</span><span class="p">:</span><span class="w">                          </span><span class="c1"># accepted by schema, pre-fill not yet wired</span>
+<span class="w">  </span><span class="nt">battery_soc</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.battery_level</span>
+<span class="w">  </span><span class="nt">battery_power</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.battery_power</span>
+<span class="w">  </span><span class="nt">grid_power</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.total_active_power</span>
+<span class="w">  </span><span class="nt">pv_power</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.total_dc_power</span>
+<span class="w">  </span><span class="nt">load_power</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.load_power</span>
+
+<span class="nt">limits</span><span class="p">:</span><span class="w">                           </span><span class="c1"># accepted by schema, pre-fill not yet wired</span>
+<span class="w">  </span><span class="nt">battery_capacity_wh</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">states('sensor.battery_capacity_high_precision')</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">float</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">1000</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">  </span><span class="nt">charge_power_max_w</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">states('number.battery_max_charge_power')</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">float</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">  </span><span class="nt">discharge_power_max_w</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">states('number.battery_max_discharge_power')</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">float</span><span class="nv"> </span><span class="s">}}"</span>
+
+<span class="nt">actions</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">prepare</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">                     </span><span class="c1"># nothing needed before forcing on Sungrow</span>
+<span class="w">  </span><span class="nt">force_charge</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">number.set_value</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.power_number</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">power</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span><span class="w">       </span><span class="c1"># already unit-converted by the engine</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">select.select_option</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.mode_select</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">option</span><span class="p">:</span><span class="w"> </span><span class="nv">Forced mode</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">select.select_option</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.direction_select</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">option</span><span class="p">:</span><span class="w"> </span><span class="nv">Forced charge</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">force_discharge</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">...</span>
+<span class="w">  </span><span class="nt">idle</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">...</span>
+<span class="w">  </span><span class="nt">self_consume</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">...</span>
+<span class="w">  </span><span class="nt">restore</span><span class="p">:</span><span class="w"> </span><span class="nv">*self_consume</span><span class="w">           </span><span class="c1"># what to write when handing control back</span>
+<span class="w">  </span><span class="nt">curtail</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">switch.turn_on</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.export_limit_switch</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">number.set_value</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.export_limit_number</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">curtail_w</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">uncurtail</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">switch.turn_off</span>
+<span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">options.export_limit_switch</span><span class="nv"> </span><span class="s">}}"</span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p>Two deliberate constraints carried over from
+<a href="../profiles/">profiles.md</a>: a profile is <strong>data, never code</strong>, and anything the
+vocabulary cannot express falls back to a <code>script</code> action rather than a new
+keyword.</p>
+<h3 id="unit-conversion-belongs-in-the-engine">Unit conversion belongs in the engine<a class="headerlink" href="#unit-conversion-belongs-in-the-engine" title="Permanent link">&para;</a></h3>
+<p><code>control.power_unit</code> plus a <code>rated_power_w</code> option means the engine hands each
+action a ready-to-write <code>{{ power }}</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>power_unit</code></th>
+<th>Engine renders</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>w</code></td>
+<td><code>1500</code></td>
+</tr>
+<tr>
+<td><code>kw</code></td>
+<td><code>1.5</code></td>
+</tr>
+<tr>
+<td><code>percent_of_rated</code></td>
+<td><code>15</code> (of a 10 kW unit)</td>
+</tr>
+<tr>
+<td><code>percent_hundredths</code></td>
+<td><code>1500</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>{{ power_w }}</code> stays available as the raw signed watts for anything unusual.</p>
+<h3 id="lifetime-replaces-the-global-deadband">Lifetime replaces the global deadband<a class="headerlink" href="#lifetime-replaces-the-global-deadband" title="Permanent link">&para;</a></h3>
+<p>The executor re-issues when <strong>any</strong> holds:</p>
+<ol>
+<li>the action changed (never suppressed), or</li>
+<li><code>|Δpower| &gt; control.deadband_w</code>, or</li>
+<li><code>lifetime != persistent</code> <strong>and</strong> the command is closer than half its lifetime
+   to expiring.</li>
+</ol>
+<p>For <code>lifetime: expires</code>, actions additionally receive <code>{{ duration_min }}</code>, sized
+to cover the slot plus refresh margin, which is what makes Huawei's
+<code>forcible_charge</code> work reliably instead of stopping partway through a plan.</p>
+<h3 id="restore-is-a-first-class-action-and-runs-on-shutdown">Restore is a first-class action, and runs on shutdown<a class="headerlink" href="#restore-is-a-first-class-action-and-runs-on-shutdown" title="Permanent link">&para;</a></h3>
+<p><code>restore_required: true</code> brands (Sungrow, GoodWe, Deye, Sigenergy, and every
+other persistent-register system) must never be left in forced mode. The
+<code>restore</code> action runs on all four triggers (all implemented):</p>
+<ul>
+<li>plan going stale,</li>
+<li><strong>Control enabled</strong> (for example <code>switch.emhass_companion_control_enabled</code>) being turned <strong>off</strong>,</li>
+<li>config entry unload / reload,</li>
+<li><code>EVENT_HOMEASSISTANT_STOP</code>.</li>
+</ul>
+<p>Profiles that coordinate externally can opt into <code>restore_may_be_empty: true</code>
+when leaving the inverter mode untouched on restore is intentional (used by
+Growatt SPA).</p>
+<h3 id="preconditions-and-the-grid-charge-gate">Preconditions and the grid-charge gate<a class="headerlink" href="#preconditions-and-the-grid-charge-gate" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>actions.prepare</code> runs before the first forced command of a session: SolarEdge
+  into <code>Remote Control</code>, Victron into <em>External control</em>, Sigenergy
+  <code>remote_ems_enable</code>, SolaX <code>remotecontrol_power_control</code>.</li>
+<li>The schema reserves paired <code>allow_grid_charge</code> / <code>block_grid_charge</code> action
+  names for a future central gate. When built, the executor would assert the
+  gate whenever the plan schedules grid charging, and raise a <strong>repair issue</strong>
+  if the profile cannot.</li>
+<li>Until then, six built-in profiles manage grid-charge permission inline:
+  Deye, Growatt TL3-XH, Huawei, and native Fronius turn the permission on in
+  <code>force_charge</code> and off in other modes and <code>restore</code>; Solis S6-EH3P switches
+  its storage mode select to allow grid charging on <code>force_charge</code> (and restores
+  the default mode otherwise); Growatt SPA turns its AC-charge select on for
+  <code>force_charge</code> only. The central gate should unify these once built.</li>
+</ul>
+<h3 id="honest-degradation">Honest degradation<a class="headerlink" href="#honest-degradation" title="Permanent link">&para;</a></h3>
+<p>The actions a profile defines are its capability list. Today the executor falls
+back to <code>self_consume</code> when <code>idle</code> is omitted or an optional target is unset,
+and records the reason on <strong>Battery action</strong> (for example
+<code>sensor.emhass_companion_battery_action</code>). The curtailment option on the grid
+step is only shown when the profile defines both <code>curtail</code> and <code>uncurtail</code>.</p>
+<p>Still planned: setup-time warnings when a profile omits <code>force_charge</code> or
+<code>force_discharge</code> (for example Tesla Powerwall, which has no watt setpoint).</p>
+<hr />
+<h2 id="remaining-loose-ends">Remaining loose ends<a class="headerlink" href="#remaining-loose-ends" title="Permanent link">&para;</a></h2>
+<p>Closed since the original design: <code>p_pv_curtailment</code> on <code>PlanRow</code> and
+curtailment actions, <code>duration_min</code> / <code>curtail_w</code> / <code>no_discharge_to_grid</code> in
+action templates, <code>required_target: true</code>, user-tunable write cadence options
+with cooldown re-evaluation, action-based fallback to <code>self_consume</code>, and
+<code>restore</code> on control-switch-off, unload, and <code>EVENT_HOMEASSISTANT_STOP</code>.</p>
+<p>Still open:</p>
+<table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sensors:</code> and <code>limits:</code> are in the schema but have <strong>no non-test callers</strong> (<code>resolve_sensors</code> / <code>resolve_limits</code> are unused)</td>
+<td><code>profiles/engine.py</code></td>
+</tr>
+<tr>
+<td><code>brand</code>, <code>models</code>, and <code>requires</code> are validated metadata but not yet rendered separately in the inverter picker</td>
+<td><code>config_flow.py</code></td>
+</tr>
+<tr>
+<td><code>p_grid</code> exists on <code>PlanRow</code> but is never passed to an action, so a <code>grid_setpoint</code> profile is not yet possible</td>
+<td><code>executor.py</code></td>
+</tr>
+<tr>
+<td>Slot length is not passed to action templates (which currently receive <code>power</code>, <code>power_w</code>, <code>magnitude_w</code>, <code>duration_min</code>, <code>curtail_w</code>, <code>no_discharge_to_grid</code>, <code>soc</code>, <code>soc_target</code>, <code>action</code>, <code>options</code>)</td>
+<td><code>profiles/engine.py</code>, <code>executor.py</code></td>
+</tr>
+<tr>
+<td><code>test_profile</code> on an inverter profile falls through to <code>produces_series == False</code> and returns a misleading "contributes EMHASS settings" note</td>
+<td><code>services.py</code></td>
+</tr>
+<tr>
+<td>Central <code>allow_grid_charge</code> / <code>block_grid_charge</code> gate and repair issue are not wired up yet (six profiles handle grid charging inline)</td>
+<td><code>executor.py</code></td>
+</tr>
+<tr>
+<td>Setup-time warning when a profile omits <code>force_charge</code> or <code>force_discharge</code></td>
+<td><code>config_flow.py</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="build-order">Build order<a class="headerlink" href="#build-order" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Schema <code>version: 2</code></strong> (done): <code>brand</code>, <code>models</code>, <code>requires</code>, <code>control</code>, <code>options</code> with <code>suggest:</code>, <code>restore</code>, paired <code>allow_grid_charge</code> / <code>block_grid_charge</code>. <code>version: 1</code> profiles keep loading.</li>
+<li><strong>Engine</strong> (mostly done): unit conversion, <code>suggest:</code> prefill, <code>required_target: true</code>, <code>duration_min</code> / <code>curtail_w</code> / <code>no_discharge_to_grid</code> in the action scope. (<code>p_grid</code> and slot length still open.)</li>
+<li><strong>Executor</strong> (mostly done): lifetime-driven refresh, cooldown re-evaluation timer, <code>prepare</code>, <code>restore</code> on all four triggers, action-based fallback to <code>self_consume</code>, multi-inverter support. (Central grid-charge gate assertion still open.)</li>
+<li><strong>Config flow</strong> (done for selection + prefill): alphabetical picker and <code>suggest:</code> entity prefill are built; separate <code>brand</code>/<code>requires</code> rendering, optional <code>limits:</code> prefill step, and missing <code>force_charge</code>/<code>force_discharge</code> warning still open.</li>
+<li><strong>Plan plumbing</strong> (done): <code>p_pv_curtailment</code> on <code>PlanRow</code>, <code>curtail</code> / <code>uncurtail</code> actions.</li>
+<li><strong>Profile catalogue</strong> (in progress): 12 hardware profiles shipped (3 confirmed, 9 untested); Fox ESS, SolarEdge, and GoodWe remain from Phase 1.</li>
+<li><strong>Contribution pipeline</strong> (open): <code>test_profile</code> dry-run for inverter actions; a <code>dump_inverter_entities</code> diagnostic service to produce a fixture from a contributor's install.</li>
+</ol>
+<h2 id="catalogue">Catalogue<a class="headerlink" href="#catalogue" title="Permanent link">&para;</a></h2>
+<p>Scope is <strong>current-generation DC-coupled hybrids from the major brands</strong> (plus
+notable AC-coupled systems like Growatt SPA when contributed). Rebadges
+(Sol-Ark, Ginlong), legacy generations that lack a remote-control register
+(SolaX GEN2/GEN3), and off-grid-only lines (Growatt SPF) are out; they are
+served by the script escape hatch, not by a profile.</p>
+<p><strong>Phase 1 (four of seven shipped, one validated, one tested OK):</strong></p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>Route</th>
+<th>Archetype</th>
+<th>Lifetime</th>
+<th>Confidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sungrow SH-RT</td>
+<td>mkaiser Modbus package or <code>ha-modbus-manager</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td>persistent</td>
+<td><strong>shipped</strong>: validated against a live install</td>
+</tr>
+<tr>
+<td>Huawei SUN2000 M1 / MB0</td>
+<td><code>wlcrs/huawei_solar</code></td>
+<td><code>command_with_duration</code></td>
+<td>expires</td>
+<td><strong>shipped, tested OK (user report)</strong>: reported working on M1 + LUNA2000 (PR #94), including opt-in timed 0 W hold</td>
+</tr>
+<tr>
+<td>SolaX X3-Hybrid G4 / X3-Ultra</td>
+<td><code>solax_modbus</code></td>
+<td><code>signed_power</code></td>
+<td>watchdog</td>
+<td><strong>shipped, untested</strong>: one plugin serves both; entity ids may carry a "(mode 1)" suffix on a recent install</td>
+</tr>
+<tr>
+<td>Fox ESS H1 / H3</td>
+<td><code>nathanmarlor/foxess_modbus</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td>watchdog</td>
+<td>not yet shipped (high confidence)</td>
+</tr>
+<tr>
+<td>SolarEdge Home Hybrid</td>
+<td><code>solaredge_modbus_multi</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td>watchdog (writable timeout)</td>
+<td>not yet shipped (high confidence)</td>
+</tr>
+<tr>
+<td>GoodWe ET / EH</td>
+<td><code>goodwe</code></td>
+<td><code>mode_and_magnitude</code> (% of rated)</td>
+<td>persistent</td>
+<td>not yet shipped (medium confidence; <code>eco_mode_power</code> is a percentage, easiest unit trap in the set)</td>
+</tr>
+<tr>
+<td>Sigenergy SigenStor</td>
+<td><code>TypQxQ/Sigenergy-Local-Modbus</code></td>
+<td><code>mode_and_magnitude</code> (kW)</td>
+<td>persistent</td>
+<td><strong>shipped, untested</strong>: deliberately <em>not</em> <code>signed_power</code>: the signed setpoint's sign is undocumented and it targets AC output rather than the battery, so direction comes from the mode select instead</td>
+</tr>
+</tbody>
+</table>
+<p>These seven need only <strong>three</strong> archetypes: <code>signed_power</code>,
+<code>mode_and_magnitude</code>, <code>command_with_duration</code>.</p>
+<p><strong>Phase 2 and additional shipped profiles:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>Route</th>
+<th>Archetype</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deye SUN-5K-25K-SG01HP3-EU</td>
+<td><code>davidrapan/ha-solarman</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td><strong>shipped, tested OK based on a user hardware report.</strong> Toggles global TOU off for charge/idle and on for discharge/self-consumption, without rewriting the six programs, so the user must set all six to Charging = Disabled and a low SOC (reporter: 10) first; the setup step shows this checklist. Current limits are power ceilings; configure pack voltage. Not independently verified across every listed model/firmware</td>
+</tr>
+<tr>
+<td>Ferroamp EnergyHub</td>
+<td><code>jonasbkarlsson/ferroamp_operation_settings</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td><strong>shipped, untested.</strong> Goes through the Portal's operation settings rather than <code>henricm/ha-ferroamp</code>'s charge/discharge services, which sidesteps the undocumented sign: direction is the Battery power mode select, magnitude an unsigned reference. Cloud, so a 30 s write floor. Modelled on a user's working scripts (Manual + Charge/Discharge/Off, Peak Shaving for self-consumption)</td>
+</tr>
+<tr>
+<td>Fronius GEN24</td>
+<td>Core Home Assistant Fronius integration</td>
+<td><code>mode_and_magnitude</code> (% of rated)</td>
+<td><strong>shipped, experimental and untested (revision 3).</strong> Uses the core integration's battery limit numbers and switches with no write read-back. See <a href="#fronius-gen24">Fronius GEN24</a></td>
+</tr>
+<tr>
+<td>Growatt MOD / MID TL3-XH</td>
+<td><code>solax_modbus</code></td>
+<td><code>tou_rewrite</code></td>
+<td><strong>shipped, untested.</strong> Genuinely TOU-based (there is no setpoint register on this family), so it dedicates one slot to the plan and moves that slot's priority mode. Percentages of rated power, so it needs the nameplate rating. No curtailment: two candidate export-limit registers exist, in different units, and which one the family honours is unresolved</td>
+</tr>
+<tr>
+<td>Growatt SPA 3000-6000TL-BL</td>
+<td><code>0xAHA/Growatt_ModbusTCP</code></td>
+<td><code>mode_and_magnitude</code> (% of rated)</td>
+<td><strong>shipped, untested.</strong> AC-coupled battery inverters, one Companion inverter entry per unit. Entity names come from a real SPA3000TL-BL install. Battery First charging at ~2.8 kW is confirmed by the integration developer; Grid First and 0 % Battery First idle hold are untested. Supports <code>no_discharge_to_grid</code> (Load First instead of Grid First) and optional <code>restore_may_be_empty</code></td>
+</tr>
+<tr>
+<td>Solis S6-EH3P Gen6 HV Hybrid</td>
+<td><code>solax_modbus</code> (<code>plugin_solis_fb00</code>)</td>
+<td><code>mode_and_magnitude</code></td>
+<td><strong>shipped, untested.</strong> Separate charge (43136) and discharge (43129) power registers, both capped at 9900 W in the integration. Autorepeat is handled inside the plugin while HA runs, so <code>restore_required</code> still applies. No curtailment</td>
+</tr>
+<tr>
+<td>Sungrow iSolarCloud (Cloud API)</td>
+<td><code>KRoperUK/sungrow-hass</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td><strong>shipped, untested.</strong> Cloud API route for plants without local Modbus access; single combined mode select and 300 s write floor to avoid iSolarCloud E998/E999 rate-limit backoff</td>
+</tr>
+<tr>
+<td>Sungrow SH-T 15-25 kW</td>
+<td>mkaiser Modbus package or <code>ha-modbus-manager</code></td>
+<td><code>mode_and_magnitude</code></td>
+<td><strong>shipped, untested.</strong> Same package and registers as SH-RT, separated because of the 5000 W default <code>sungrow_modbus_battery_max_power</code> ceiling, the SH15T export-limit scaling history, and the SBH pack's Modbus path</td>
+</tr>
+</tbody>
+</table>
+<p>Also not planned: Tesla Powerwall, sonnen, Victron (AC-coupled, and Powerwall
+has no watt setpoint at all).</p>
+<blockquote>
+<p><strong>Note on the archetypes.</strong> Shipping Deye and Growatt did not require the
+executor to learn <code>tou_rewrite</code> semantics after all. Growatt's profile expresses
+the whole slot rewrite (mode, times, enable flag, then the commit button) as
+ordinary service calls, and Deye toggles TOU without rewriting its programs.
+<code>tou_rewrite</code> remains a label on the <code>control:</code> block describing what the
+hardware is, not a code path in the executor.</p>
+</blockquote>
+<h2 id="verification-status">Verification status<a class="headerlink" href="#verification-status" title="Permanent link">&para;</a></h2>
+<p>Verified from source or official docs: entity ids, option strings and register
+semantics for Sungrow, Huawei, SolarEdge, SolaX, Fox ESS, Sigenergy, GoodWe,
+Deye, Growatt; EMHASS's own sign convention (<code>p_batt_forecast</code> negative =
+charging).</p>
+<p><strong>Sungrow SH-RT</strong> is validated against this system. <strong>Deye SG01HP3</strong> and
+<strong>Huawei SUN2000 M1 + LUNA2000</strong> are marked tested OK (<code>untested: false</code>) based
+on user hardware reports. Other profiles retain their existing verification
+status and document open questions in their own notes, where the person setting
+it up will actually read it. The specific gaps, per profile:</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>What is not confirmed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sungrow SH-T</td>
+<td>Register 13052 is Watts per Sungrow's V1.1.9 spec, which lists these models in the same table, but no field report from a T-series owner exists. The export-limit register has had a factor-of-ten bug on SH15T</td>
+</tr>
+<tr>
+<td>Sungrow iSolarCloud</td>
+<td>Exact <code>select.battery_mode</code> option strings and battery/grid power sensor sign conventions on a live plant; rate-limit behaviour under the 300 s write floor</td>
+</tr>
+<tr>
+<td>Huawei</td>
+<td>Reported working on one SUN2000 M1 + LUNA2000 (including opt-in timed 0 W hold and automatic expiry); MB0 models, surplus PV behaviour under timed hold, and behaviour across firmware versions remain unverified</td>
+</tr>
+<tr>
+<td>Deye</td>
+<td>The battery and grid power sign (the two integrations that read this hardware disagree, one negating what the other passes through). The TOU-toggle workaround is reported working with all six programs at Charging = Disabled and SOC 10; program times/power values and behavior across all listed models/firmware remain unverified</td>
+</tr>
+<tr>
+<td>SolaX</td>
+<td>Whether a recent install's entity ids carry the "(mode 1)" suffix the current display names imply</td>
+</tr>
+<tr>
+<td>Solis S6-EH3P</td>
+<td>Whether <code>battery_control_override_switch = Force charge</code> requires the "Self-Use" (grid-charging-allowed) gate open or bypasses it; raw <code>battery_power</code> (33149) and <code>meter_active_power_total</code> (33263) sign conventions relative to EMHASS</td>
+</tr>
+<tr>
+<td>Growatt TL3-XH</td>
+<td>Whether Battery First at a zero charge rate is a true idle; which of the two export-limit registers this family honours</td>
+</tr>
+<tr>
+<td>Growatt SPA</td>
+<td>Grid First forced discharge and Battery First 0 % idle hold (Battery First charging at ~2.8 kW is confirmed by the integration developer)</td>
+</tr>
+<tr>
+<td>Sigenergy</td>
+<td>Nothing load-bearing: the profile avoids the one undocumented fact (the signed setpoint's sign) rather than guessing it. Whether the per-inverter setpoint needs the plant-level enable is unconfirmed, but this profile uses the plant-level entities throughout</td>
+</tr>
+<tr>
+<td>Ferroamp</td>
+<td>Nothing load-bearing. Confirmed on a live install: a Portal Update reported as successful reaches the EnergyHub, and the <code>henricm/ha-ferroamp</code> sensors read battery power positive = discharging and grid power positive = importing, both matching EMHASS. The profile itself has not run yet; the mapping comes from that install's working scripts</td>
+</tr>
+<tr>
+<td>Fronius GEN24</td>
+<td>Shipped as experimental <code>fronius_gen24_native</code> (core integration, no read-back). Hardware confirmation of every mode transition, the fallback timeout, and the capped discharge used when <em>Block battery export to grid</em> is on is still outstanding</td>
+</tr>
+</tbody>
+</table>
+<p>The earlier conclusion here (that shipping an unvalidated profile is worse than
+shipping none) has been replaced by the <code>untested:</code> marking described at the
+top of this document.</p>
+<hr />
+<h2 id="fronius-gen24">Fronius GEN24<a class="headerlink" href="#fronius-gen24" title="Permanent link">&para;</a></h2>
+<h3 id="fronius-gen24-native-profile">Fronius GEN24 native profile<a class="headerlink" href="#fronius-gen24-native-profile" title="Permanent link">&para;</a></h3>
+<p>The core Home Assistant Fronius integration gained Modbus TCP battery control
+(charge/discharge limit numbers and switches, plus an optional revert-if-HA-stops
+fallback). A Symo GEN24 12.0 SC owner measured forced charge at 1,993 W and
+980 W against 2,000 W and 1,000 W targets, and confirmed idle and the return to
+self-consumption by hand.</p>
+<p><code>fronius_gen24_native</code> ships at <code>revision: 3</code> as an <strong>experimental, untested</strong>
+profile supporting:</p>
+<ul>
+<li><code>no_discharge_to_grid</code> capped discharge (when <em>Block battery export to grid</em> is on, charge limit <code>0</code> and discharge limit <code>+power</code> cap battery output to house load without forcing export),</li>
+<li>optional <code>grid_charge_switch</code> (enabled on forced charge, disabled in other modes and on restore), and</li>
+<li>user-tunable write cadence (<code>min_write_interval_s</code>, <code>deadband_w</code>, <code>round_to</code> under <strong>Advanced settings</strong>).</li>
+</ul>
+<p>Its limitation is accepted and documented: there is no read-back of writes, so
+users must monitor the battery. Still to confirm on hardware: every mode
+transition, the capped discharge path, and the fallback timeout.
+Self-consumption and restore write both limits back to 100 % and turn their
+switches off (handing control to the inverter). For a route that reads every
+write back, use the scripts recipe below.</p>
+<h3 id="fronius-gen24-scripts-recipe">Fronius GEN24 scripts recipe<a class="headerlink" href="#fronius-gen24-scripts-recipe" title="Permanent link">&para;</a></h3>
+<p>An alternative to the experimental native profile using the
+<a href="../settings/inverter_profile/#scripts-fallback">Scripts route</a>, wired up for a
+GEN24 specifically. <strong>Every write is read back, and a write that did not stick
+fails loudly</strong> instead of leaving the plan and the hardware quietly disagreeing.</p>
+<div class="admonition warning">
+<p class="admonition-title">Written from source, not from hardware</p>
+<p>The register addresses and semantics below were read out of working
+implementations (see <a href="#provenance">Provenance</a>) and cross-checked against
+the SunSpec model 124 layout. Nobody has run <em>this recipe</em> against a GEN24.
+Work through <a href="#before-you-trust-it">Before you trust it</a> with
+<strong>Control enabled</strong> (for example <code>switch.emhass_companion_control_enabled</code>)
+still <strong>off</strong>.</p>
+</div>
+<h4 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h4>
+<p>In the inverter's web UI (<code>http://&lt;inverter-ip&gt;</code>), under <strong>Communication →
+Modbus</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Required value</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Modbus TCP</td>
+<td><strong>on</strong>, port 502</td>
+<td>The transport</td>
+</tr>
+<tr>
+<td>SunSpec Model Type</td>
+<td><strong>int + SF</strong></td>
+<td>The addresses below are the int+SF map. The float map puts these registers somewhere else entirely, and you will read plausible nonsense</td>
+</tr>
+<tr>
+<td>Inverter control via Modbus</td>
+<td><strong>on</strong></td>
+<td>Without it the writes are accepted and ignored (the first silent-failure mode)</td>
+</tr>
+<tr>
+<td>Restrict control to IP</td>
+<td>your HA host, or off</td>
+<td>If set to something else, same outcome</td>
+</tr>
+</tbody>
+</table>
+<p>Then under <strong>Components → Battery</strong> (naming varies by firmware): if you want
+the plan to ever charge from the grid, <strong>allow battery charging from the grid</strong>
+must be on here <em>as well</em>. The Modbus register alone does not unlock it: the
+two are AND-ed.</p>
+<div class="admonition note">
+<p class="admonition-title">One Modbus client at a time</p>
+<p>A GEN24 accepts a small number of simultaneous Modbus TCP connections. If
+you already run <code>callifo/fronius_modbus</code>, point this recipe at the same
+inverter only after checking both stay connected, or drop that integration
+and read what you need from the sensors below.</p>
+</div>
+<h4 id="the-registers">The registers<a class="headerlink" href="#the-registers" title="Permanent link">&para;</a></h4>
+<p>All addresses are the raw wire addresses HA's <code>modbus:</code> integration expects,
+with no ±1 adjustment. Unit (device) address is <strong>1</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Address</th>
+<th>Name</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>40345</td>
+<td><code>WChaMax</code></td>
+<td>uint16</td>
+<td>Max charge power, W. The denominator for every rate below</td>
+</tr>
+<tr>
+<td>40348</td>
+<td><code>StorCtl_Mod</code></td>
+<td>uint16</td>
+<td>Bitfield: <code>1</code> = charge rate active, <code>2</code> = discharge rate active, <code>3</code> = both, <code>0</code> = Auto (rates ignored)</td>
+</tr>
+<tr>
+<td>40350</td>
+<td><code>MinRsvPct</code></td>
+<td>uint16</td>
+<td>Minimum reserve, % ×100</td>
+</tr>
+<tr>
+<td>40351</td>
+<td><code>ChaState</code></td>
+<td>uint16</td>
+<td>SOC, % ×100</td>
+</tr>
+<tr>
+<td>40355</td>
+<td><code>OutWRte</code></td>
+<td><strong>int16</strong></td>
+<td>Discharge rate, % of <code>WChaMax</code> ×100. <strong>Negative = forced charge</strong></td>
+</tr>
+<tr>
+<td>40356</td>
+<td><code>InWRte</code></td>
+<td><strong>int16</strong></td>
+<td>Charge rate, % of <code>WChaMax</code> ×100</td>
+</tr>
+<tr>
+<td>40358</td>
+<td><code>InOutWRte_RvrtTms</code></td>
+<td>uint16</td>
+<td>Seconds until the inverter reverts the rates on its own. <code>0</code> = never</td>
+</tr>
+<tr>
+<td>40360</td>
+<td><code>ChaGriSet</code></td>
+<td>uint16</td>
+<td><code>0</code> = no grid charging, <code>1</code> = grid charging permitted</td>
+</tr>
+</tbody>
+</table>
+<p>40345, 40348, 40350, 40355, 40356 and 40360 are confirmed against a working
+implementation. <strong>40358 is derived</strong> from the model 124 layout: it sits between
+two confirmed anchors, and no implementation surveyed decodes it, which is
+precisely why it is worth writing. Read it back before relying on it.</p>
+<p>Two conventions worth stating out loud, because both are easy to get wrong:</p>
+<ul>
+<li><strong>The rates are percentages of <code>WChaMax</code>, in hundredths.</strong> 3000 W on a 10 kW
+  <code>WChaMax</code> is <code>3000 / 10000 × 10000</code> = <code>3000</code>. Not watts.</li>
+<li><strong>Forced charge is a <em>negative</em> <code>OutWRte</code></strong>, not a positive <code>InWRte</code>. A
+  positive <code>InWRte</code> is a <em>ceiling</em> on charging, not a command to charge. This
+  sign trick is undocumented by Fronius and cross-confirmed by three
+  independent implementations.</li>
+</ul>
+<h4 id="step-1-the-read-back-sensors">Step 1: the read-back sensors<a class="headerlink" href="#step-1-the-read-back-sensors" title="Permanent link">&para;</a></h4>
+<p>These are not decoration. They are how a write gets verified.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># configuration.yaml</span>
+<span class="nt">modbus</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fronius</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tcp</span>
+<span class="w">    </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">192.168.1.50</span><span class="w">      </span><span class="c1"># your inverter</span>
+<span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">502</span>
+<span class="w">    </span><span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
+<span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
+<span class="w">    </span><span class="nt">sensors</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius WChaMax</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40345</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uint16</span>
+<span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">W</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">300</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius StorCtl Mod</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40348</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uint16</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius OutWRte</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40355</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">int16</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius InWRte</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40356</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">int16</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius RvrtTms</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40358</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uint16</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius ChaGriSet</span>
+<span class="w">        </span><span class="nt">device_address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40360</span>
+<span class="w">        </span><span class="nt">data_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uint16</span>
+<span class="w">        </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30</span>
+</code></pre></div>
+<p><code>data_type: int16</code> on 40355 and 40356 is load-bearing: read as <code>uint16</code>, a
+forced charge of −30 % comes back as 62536 and every check below fails.</p>
+<h4 id="step-2-write-and-verify">Step 2: write-and-verify<a class="headerlink" href="#step-2-write-and-verify" title="Permanent link">&para;</a></h4>
+<p>One helper script, used by all four actions:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># scripts.yaml</span>
+<span class="nt">fronius_write_verify</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s">"Fronius:</span><span class="nv"> </span><span class="s">write</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">register</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">verify</span><span class="nv"> </span><span class="s">it</span><span class="nv"> </span><span class="s">stuck"</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">queued</span>
+<span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10</span>
+<span class="w">  </span><span class="nt">fields</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">number</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> max</span><span class="p">:</span><span class="w"> </span><span class="nv">65535</span><span class="p p-Indicator">}}}</span>
+<span class="w">    </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">number</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> max</span><span class="p">:</span><span class="w"> </span><span class="nv">65535</span><span class="p p-Indicator">}}}</span>
+<span class="w">    </span><span class="nt">expected</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">number</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="nv">-32768</span><span class="p p-Indicator">,</span><span class="nt"> max</span><span class="p">:</span><span class="w"> </span><span class="nv">65535</span><span class="p p-Indicator">}}}</span>
+<span class="w">    </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">selector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">entity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}}}</span>
+<span class="w">  </span><span class="nt">sequence</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">modbus.write_register</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">hub</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fronius</span>
+<span class="w">        </span><span class="nt">slave</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">address</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">value</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">wait_template</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">        </span><span class="no">{{ states(readback) | int(-99999) == expected | int }}</span>
+<span class="w">      </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="s">"00:00:20"</span>
+<span class="w">      </span><span class="nt">continue_on_timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">if</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">template</span>
+<span class="w">          </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">not</span><span class="nv"> </span><span class="s">wait.completed</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">      </span><span class="nt">then</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">persistent_notification.create</span>
+<span class="w">          </span><span class="nt">data</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fronius write did not stick</span>
+<span class="w">            </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">              </span><span class="no">Wrote {{ value }} to register {{ address }}; {{ readback }} still</span>
+<span class="w">              </span><span class="no">reads {{ states(readback) }} after 20 s, expected {{ expected }}.</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">stop</span><span class="p">:</span><span class="w"> </span><span class="s">"Fronius</span><span class="nv"> </span><span class="s">register</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">address</span><span class="nv"> </span><span class="s">}}</span><span class="nv"> </span><span class="s">did</span><span class="nv"> </span><span class="s">not</span><span class="nv"> </span><span class="s">accept</span><span class="nv"> </span><span class="s">the</span><span class="nv"> </span><span class="s">write"</span>
+<span class="w">          </span><span class="nt">error</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div>
+<p>Two things about this that matter:</p>
+<ul>
+<li><code>modbus.write_register</code> validates its <code>value</code> as a <strong>positive</strong> integer, so a
+  negative <code>OutWRte</code> has to be sent as its two's complement (<code>65536 - rate</code>).
+  <code>expected</code> is separate from <code>value</code> for exactly this reason: you send 62536
+  and read back −3000.</li>
+<li>Calling it as <code>action: script.fronius_write_verify</code> <strong>waits</strong> for it to
+  finish, so a failed verification aborts the caller. <code>script.turn_on</code> would
+  not, and the sequence would carry on writing into the dark.</li>
+</ul>
+<h4 id="step-3-the-four-actions">Step 3: the four actions<a class="headerlink" href="#step-3-the-four-actions" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code><span class="c1"># scripts.yaml</span>
+<span class="nt">emhass_fronius_charge</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s">"EMHASS:</span><span class="nv"> </span><span class="s">Fronius</span><span class="nv"> </span><span class="s">force</span><span class="nv"> </span><span class="s">charge"</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">queued</span>
+<span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<span class="w">  </span><span class="nt">sequence</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">variables</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">wmax</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">states('sensor.fronius_wchamax')</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">float(0)</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">rate</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">          </span><span class="no">{% set w = power_w | float(0) %}</span>
+<span class="w">          </span><span class="no">{% if wmax &gt; 0 %}</span>
+<span class="w">            </span><span class="no">{{ [[ (w / wmax * 10000) | round(0) | int, 10000 ] | min, 0 ] | max }}</span>
+<span class="w">          </span><span class="no">{% else %}0{% endif %}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">template</span>
+<span class="w">      </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">wmax</span><span class="nv"> </span><span class="s">&gt;</span><span class="nv"> </span><span class="s">0</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">    </span><span class="c1"># The dead man's handle goes first: if the sequence dies after this point,</span>
+<span class="w">    </span><span class="c1"># the inverter releases by itself instead of staying pinned.</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40358</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_rvrttms</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40360</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_chagriset</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40355</span>
+<span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">(65536</span><span class="nv"> </span><span class="s">-</span><span class="nv"> </span><span class="s">rate</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int)</span><span class="nv"> </span><span class="s">%</span><span class="nv"> </span><span class="s">65536</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">expected</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">0</span><span class="nv"> </span><span class="s">-</span><span class="nv"> </span><span class="s">rate</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.fronius_outwrte</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40348</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_storctl_mod</span><span class="p p-Indicator">}</span>
+
+<span class="nt">emhass_fronius_discharge</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s">"EMHASS:</span><span class="nv"> </span><span class="s">Fronius</span><span class="nv"> </span><span class="s">discharge"</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">queued</span>
+<span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<span class="w">  </span><span class="nt">sequence</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">variables</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">wmax</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">states('sensor.fronius_wchamax')</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">float(0)</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">rate</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">          </span><span class="no">{% set w = power_w | float(0) %}</span>
+<span class="w">          </span><span class="no">{% if wmax &gt; 0 %}</span>
+<span class="w">            </span><span class="no">{{ [[ (w / wmax * 10000) | round(0) | int, 10000 ] | min, 0 ] | max }}</span>
+<span class="w">          </span><span class="no">{% else %}0{% endif %}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">template</span>
+<span class="w">      </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">wmax</span><span class="nv"> </span><span class="s">&gt;</span><span class="nv"> </span><span class="s">0</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40358</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_rvrttms</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40355</span>
+<span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">rate</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">expected</span><span class="p">:</span><span class="w"> </span><span class="s">"{{</span><span class="nv"> </span><span class="s">rate</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">int</span><span class="nv"> </span><span class="s">}}"</span>
+<span class="w">        </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sensor.fronius_outwrte</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40348</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_storctl_mod</span><span class="p p-Indicator">}</span>
+
+<span class="nt">emhass_fronius_idle</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s">"EMHASS:</span><span class="nv"> </span><span class="s">Fronius</span><span class="nv"> </span><span class="s">idle"</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">queued</span>
+<span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<span class="w">  </span><span class="nt">sequence</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40358</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">900</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_rvrttms</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40355</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_outwrte</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40356</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_inwrte</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40348</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">3</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">3</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_storctl_mod</span><span class="p p-Indicator">}</span>
+
+<span class="nt">emhass_fronius_self_consume</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s">"EMHASS:</span><span class="nv"> </span><span class="s">Fronius</span><span class="nv"> </span><span class="s">self-consumption"</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">queued</span>
+<span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<span class="w">  </span><span class="nt">sequence</span><span class="p">:</span>
+<span class="w">    </span><span class="c1"># Release control first, then tidy up behind it.</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40348</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_storctl_mod</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40355</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">10000</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">10000</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_outwrte</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40356</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">10000</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">10000</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_inwrte</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script.fronius_write_verify</span>
+<span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">40360</span><span class="p p-Indicator">,</span><span class="nt"> value</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> expected</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">,</span><span class="nt"> readback</span><span class="p">:</span><span class="w"> </span><span class="nv">sensor.fronius_chagriset</span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p><code>emhass_fronius_self_consume</code> is the one that earns the whole design. The
+reported GEN24 desync (<em>inverter stays in forced recharge after Auto was
+written</em>) is a failed write to 40348. Here that write is read back, and if the
+inverter did not take it you get a notification and a failed script instead of
+a battery quietly doing the opposite of the plan.</p>
+<h5 id="why-900-seconds">Why 900 seconds<a class="headerlink" href="#why-900-seconds" title="Permanent link">&para;</a></h5>
+<p><code>InOutWRte_RvrtTms</code> is a dead man's handle. At 900 s the inverter releases
+control by itself roughly 15 minutes after HA stops writing: a crashed
+Companion, a failed add-on, or a pulled network cable all end in Auto rather
+than in a forced mode held forever. Set it comfortably longer than your
+optimisation interval so a normal cycle always renews it before it fires; <code>0</code>
+disables the revert entirely and is the wrong choice here, however tempting.</p>
+<p>This is the register no surveyed implementation writes at all.</p>
+<h4 id="step-4-wire-it-into-the-companion">Step 4: wire it into the Companion<a class="headerlink" href="#step-4-wire-it-into-the-companion" title="Permanent link">&para;</a></h4>
+<p><strong>Settings → Devices &amp; Services → EMHASS Companion → Configure → Inverter
+profile → Scripts</strong>, then point the four fields at
+<code>script.emhass_fronius_self_consume</code>, <code>script.emhass_fronius_charge</code>,
+<code>script.emhass_fronius_discharge</code> and <code>script.emhass_fronius_idle</code>.</p>
+<p>Only self-consumption is mandatory (it is what the executor falls back to when
+a plan goes stale). Each script is called with <code>power_w</code>, <code>soc</code> and <code>soc_target</code>
+as variables, and <code>force_discharge_script</code> also receives <code>no_discharge_to_grid</code>;
+the scripts above use <code>power_w</code>.</p>
+<h4 id="before-you-trust-it">Before you trust it<a class="headerlink" href="#before-you-trust-it" title="Permanent link">&para;</a></h4>
+<p>With <strong>Control enabled</strong> (for example <code>switch.emhass_companion_control_enabled</code>)
+<strong>off</strong>, from Developer Tools → Actions:</p>
+<ol>
+<li>Call <code>script.emhass_fronius_self_consume</code>. It should complete cleanly. If it
+   raises here, nothing below is worth trying: fix the prerequisites first.</li>
+<li>Call <code>script.emhass_fronius_charge</code> with <code>power_w: 2000</code>. Watch the actual
+   battery power. Two failure modes to separate: the script raising (the write
+   was refused, which is the design working) versus the script succeeding
+   while the battery does nothing (the register took the value but the inverter
+   is ignoring it; check <em>Inverter control via Modbus</em> and the grid-charge
+   permission).</li>
+<li>Check what you actually got. There is a live report of firmware <strong>capping
+   grid charge at roughly 500 W</strong> on a GEN24 paired with a BYD HVM, with
+   external control correctly enabled. If you ask for 2000 W and get 500 W,
+   that is hardware, not this recipe, and the plan will be wrong by the
+   difference every time it schedules a charge.</li>
+<li>Call <code>script.emhass_fronius_discharge</code> with <code>power_w: 2000</code> while the house
+   is drawing less than that, and watch. See below.</li>
+<li>Leave it in a forced mode and stop touching it for 20 minutes. It should
+   return to Auto on its own: that verifies 40358 really is the revert timer.</li>
+</ol>
+<p>Only then turn control on, and read
+<a href="../install/handing_over_control/">Handing over control</a> first.</p>
+<h4 id="what-this-does-not-do">What this does not do<a class="headerlink" href="#what-this-does-not-do" title="Permanent link">&para;</a></h4>
+<ul>
+<li><strong>Discharge is a ceiling, not a target.</strong> <code>StorCtl_Mod = 2</code> with a positive
+  <code>OutWRte</code> caps how fast the battery <em>may</em> discharge; it does not force it to
+  export. The battery will still only discharge to serve house load. If your
+  plan expects forced discharge to grid, this recipe does not deliver it:
+  Fronius exposes that as a separate extended control mode not reachable from
+  these registers.</li>
+<li><strong>No curtailment.</strong> PV export limiting lives in a different SunSpec model and
+  is not wired up here.</li>
+<li><strong>No <code>WChaMax</code> management.</strong> The recipe reads it as the denominator and never
+  writes it.</li>
+</ul>
+<h4 id="provenance">Provenance<a class="headerlink" href="#provenance" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Register addresses, types and scale factors: read from
+  <a href="https://github.com/callifo/fronius_modbus"><code>callifo/fronius_modbus</code></a>'s
+  Modbus client at HEAD (2026-08-01), which reads 24 registers from 40345;
+  40358 falls inside that window and is never decoded.</li>
+<li>The mode/sign mapping, including forced charge as a negative <code>OutWRte</code>
+  alongside <code>ChaGriSet = 1</code>:
+  <a href="https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/fronius-gen24.yaml">evcc's <code>fronius-gen24.yaml</code></a>.</li>
+<li>The web-UI AND-gate on grid charging, and the ~500 W firmware cap: field
+  reports from Fronius GEN24 owners.</li>
+<li><code>modbus.write_register</code> argument validation and the <code>device_address</code> /
+  <code>slave</code> split: Home Assistant core 2026.8.1.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.indexes", "navigation.top", "navigation.tracking", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
